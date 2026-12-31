@@ -1,14 +1,22 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { assert, describe, it } from '@effect/vitest'
+import { assert, beforeAll, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import { createServer } from 'vite'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { StylesheetSources, webViteConfig } from '../src/vite-config.ts'
 
 /**
- * The web stylesheet guards that scan every UI source against a 30 s budget, apart from `styles.test.ts` so their
- * quarantine (plans/17 Q10: the scan timed out on a loaded gate host) keeps the build's guards in the gate.
+ * The web stylesheet guards, apart from `styles.test.ts` so the build's guards stay in the gate. One scan of every UI
+ * source pays the CPU cost once for the whole file, outside the cases' own budgets: on a loaded gate host the same scan
+ * alone took 32 s (plans/17 Q10).
  */
+const extractor = StylesheetSources.extractor()
+let sheet = ''
+
+beforeAll(() => {
+  sheet = extractor.load('\0yumcss:css.css') ?? ''
+}, 120_000)
+
 describe('web styles: the source scan', () => {
   it.layer(NodeServices.layer)(it => {
     // The button classes are shared: every Effect UI component uses one as its `class`, so all draw the same button. The
@@ -18,7 +26,6 @@ describe('web styles: the source scan', () => {
     it(
       'folds every shared button class into the atomic stylesheet',
       () => {
-        const sheet = StylesheetSources.extractor().load('\0yumcss:css.css') ?? ''
         /** A class name that starts with a digit is written as its hex escape (`3obni5` → `\33 obni5`). */
         const selector = (name: string) => name.replace(/^\d/u, digit => `\\${digit.codePointAt(0)!.toString(16)} `)
         const unfolded = Object.entries(buttonClasses).flatMap(([name, classes]) =>
@@ -47,10 +54,13 @@ describe('web styles: the source scan', () => {
         const path = yield* Path.Path
         const root = path.resolve(import.meta.dirname, '../../..')
         const files = yield* fs.glob('plugins/*/src/**/*.ts', { root })
-        const outside = yield* Effect.forEach(files, file =>
-          Effect.map(fs.readFileString(path.join(root, file)), source =>
-            /\bfrom\s+['"]@notrecode\/design\/css['"]/u.test(source) && !/^plugins\/(?:[^/]+\/src\/(?:ui|web)\/|docklayout\/src\/)/u.test(file) ? [file] : [],
-          ),
+        const outside = yield* Effect.forEach(
+          files,
+          file =>
+            Effect.map(fs.readFileString(path.join(root, file)), source =>
+              /\bfrom\s+['"]@notrecode\/design\/css['"]/u.test(source) && !/^plugins\/(?:[^/]+\/src\/(?:ui|web)\/|docklayout\/src\/)/u.test(file) ? [file] : [],
+            ),
+          { concurrency: 32 },
         )
         assert.deepStrictEqual(
           outside.flat(),
@@ -70,9 +80,10 @@ describe('web styles: the source scan', () => {
         Effect.gen(function* () {
           const path = yield* Path.Path
           const root = path.resolve(import.meta.dirname, '..')
-          const extractor = StylesheetSources.extractor()
           const server = yield* Effect.acquireRelease(
-            Effect.promise(() => createServer({ ...webViteConfig({ root }), plugins: [extractor], server: { middlewareMode: true, hmr: false, watch: null } })),
+            Effect.promise(() =>
+              createServer({ ...webViteConfig({ root, extractor }), plugins: [extractor], server: { middlewareMode: true, hmr: false, watch: null } }),
+            ),
             server => Effect.promise(() => server.close()),
           )
           yield* Effect.promise(() => server.transformRequest('yumcss:css'))
