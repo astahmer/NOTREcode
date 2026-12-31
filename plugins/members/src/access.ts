@@ -1572,9 +1572,7 @@ export const makeAccess = (options: AccessOptions) => {
       const decision = decide({ ...who, ...needs, thread: facts, project: facts.project })
 
       return decision.allowed ? Verdict.allow : Verdict.deny(decision.reason)
-    }).pipe(
-      Effect.catch(error => Effect.succeed(Verdict.deny(`what was allowed could not be checked, so nothing was taken back: ${error.message}. Retry.`))),
-    )
+    }).pipe(Effect.catch(error => Effect.succeed(Verdict.deny(`what was allowed could not be checked, so nothing was taken back: ${error.message}. Retry.`))))
 
   /**
    * A live subscription to one thread: it ends with `OperationDenied` as soon as a membership or sharing change takes

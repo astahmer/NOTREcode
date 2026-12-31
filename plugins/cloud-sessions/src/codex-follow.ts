@@ -68,7 +68,8 @@ class CodexWords {
     const doubtful = /Check Cloud thread (\S+) \(message ([^\s)]+)\) before retrying submission/u.exec(errors)
     if (doubtful !== null)
       return { event: 'lost', remote: doubtful[1] ?? seen.remote, message: doubtful[2] ?? null, detail: 'Codex lost its connection while it sent the message.' }
-    if (/is waiting for approval or user input/u.test(errors)) return { event: 'asked', detail: 'Codex waits for a permission request or an answer in the session.' }
+    if (/is waiting for approval or user input/u.test(errors))
+      return { event: 'asked', detail: 'Codex waits for a permission request or an answer in the session.' }
     if (/Could not recover the Cloud reply/u.test(errors)) return { event: 'completed', detail: 'The turn ended, and its answer could not be read here.' }
     const last = errors
       .split('\n')

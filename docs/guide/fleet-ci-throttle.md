@@ -12,7 +12,7 @@ disagree about what was spent.
 | `ciThrottle.tick`       | One decision: hold the state lock, read this period's credits, start at most one pipeline, answer the receipt or a hold.      |
 | the timer trigger       | The durable clock: one `timer` source firing every 15 minutes, whose whole action is `Invoke ciThrottle.tick`.                |
 | the state file          | The ledger: `~/.cache/notrecode/ci-throttle.json` unless you point `stateFile` elsewhere. It is the same file `--once` wrote. |
-| `secret:CIRCLECI_TOKEN` | The credential, resolved host-side at each tick from the runner's environment, the home's secrets folder or a backend.     |
+| `secret:CIRCLECI_TOKEN` | The credential, resolved host-side at each tick from the runner's environment, the home's secrets folder or a backend.        |
 | the policy              | At most one dispatch an hour, a 15-minute debounce on a young `main`, and the day's run count against the month's credits.    |
 
 The tick refuses a caller that is not the owner, before the credential is resolved or the network is touched: an agent, a

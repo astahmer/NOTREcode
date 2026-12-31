@@ -51,8 +51,7 @@ const phoneLockStep = Effect.fn('phone lock step')(function* (input: {
   }).pipe(
     Effect.timeoutOrElse({
       duration: '8 seconds',
-      orElse: () =>
-        Effect.fail(new PhoneLockFailed({ message: 'this server did not answer in time', hint: 'Check the connection, then retry.', status: 0 })),
+      orElse: () => Effect.fail(new PhoneLockFailed({ message: 'this server did not answer in time', hint: 'Check the connection, then retry.', status: 0 })),
     }),
   )
   if (!answered.ok) {

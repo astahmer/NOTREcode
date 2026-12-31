@@ -57,7 +57,11 @@ export const entries: ReadonlyArray<Exposure> = [
     },
   },
 
-  { _tag: 'Internal', operation: 'config.changes', reason: 'subscription: live readers and live-applying plugins follow it; the exposed read shows what differs' },
+  {
+    _tag: 'Internal',
+    operation: 'config.changes',
+    reason: 'subscription: live readers and live-applying plugins follow it; the exposed read shows what differs',
+  },
 
   { _tag: 'Internal', operation: 'config.values', reason: 'the page reads its declared settings together. Use config.get for one setting.' },
 

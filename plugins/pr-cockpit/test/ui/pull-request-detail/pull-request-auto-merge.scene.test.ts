@@ -412,11 +412,11 @@ describe('auto-merge confirmation on the primary button', () => {
         forgeName: 'GitHub',
         unknown: true,
         message:
-          'GitHub did not confirm turning on auto-merge for octo-org/octo-repo#7, which may have happened: GitHub request failed: graphql answered 502. Read the pull request again before you retry.',
+          'GitHub did not confirm enabling auto-merge for octo-org/octo-repo#7, which may have happened: GitHub request failed: graphql answered 502. Read the pull request again before you retry.',
       })
         .expect(HtmlLocator.role('alert'))
         .toHaveText(
-          'Could not enable auto-merge: GitHub could not do it: GitHub did not confirm turning on auto-merge for octo-org/octo-repo#7, which may have happened: GitHub request failed: graphql answered 502. Read the pull request again before you retry. The result is unknown: look at the pull request list first.',
+          'Could not enable auto-merge: GitHub could not do it: GitHub did not confirm enabling auto-merge for octo-org/octo-repo#7, which may have happened: GitHub request failed: graphql answered 502. Read the pull request again before you retry. The result is unknown: look at the pull request list first.',
         )
         .expect(button('Retry'))
         .toExist()
@@ -439,7 +439,7 @@ describe('auto-merge confirmation on the primary button', () => {
         host,
         forgeName: 'GitHub',
         unknown: true,
-        message: 'GitHub did not confirm turning on auto-merge for octo-org/octo-repo#7, which may have happened.',
+        message: 'GitHub did not confirm enabling auto-merge for octo-org/octo-repo#7, which may have happened.',
       })
       enableFailure.expect(HtmlLocator.role('alert')).toExist().expect(button('Retry')).toExist()
       settleDetailReads(enableFailure, {
@@ -465,7 +465,7 @@ describe('auto-merge confirmation on the primary button', () => {
             host,
             forgeName: 'GitHub',
             unknown: true,
-            message: 'GitHub did not confirm turning off auto-merge for octo-org/octo-repo#7, which may have happened.',
+            message: 'GitHub did not confirm disabling auto-merge for octo-org/octo-repo#7, which may have happened.',
           },
         }),
       )
@@ -518,7 +518,7 @@ describe('auto-merge confirmation on the primary button', () => {
         host,
         forgeName: 'GitHub',
         unknown: true,
-        message: 'GitHub did not confirm turning on auto-merge for octo-org/octo-repo#7, which may have happened.',
+        message: 'GitHub did not confirm enabling auto-merge for octo-org/octo-repo#7, which may have happened.',
       })
       failure.expect(button('Retry')).toExist()
       settleDetailReads(failure, {
@@ -555,7 +555,7 @@ describe('auto-merge confirmation on the primary button', () => {
         host,
         forgeName: 'GitHub',
         unknown: true,
-        message: 'GitHub did not confirm turning on auto-merge for octo-org/octo-repo#7, which may have happened.',
+        message: 'GitHub did not confirm enabling auto-merge for octo-org/octo-repo#7, which may have happened.',
       })
       const settled = settleDetailReads(failed, {
         detail: makeFoundDetailPage(detailOf({ autoMerge: { method: 'rebase' } }), undefined, capabilities),
@@ -844,7 +844,7 @@ describe('auto-merge in the actions menu', () => {
         host,
         forgeName: 'GitHub',
         unknown: true,
-        message: 'GitHub did not confirm turning on auto-merge for octo-org/octo-repo#7, which may have happened.',
+        message: 'GitHub did not confirm enabling auto-merge for octo-org/octo-repo#7, which may have happened.',
       })
       const settled = settleDetailReads(failed, {
         detail: makeFoundDetailPage(detailOf(), undefined, capabilities),
@@ -972,13 +972,13 @@ describe('auto-merge in the actions menu', () => {
               forgeName: 'GitHub',
               unknown: true,
               message:
-                'GitHub did not confirm turning off auto-merge for octo-org/octo-repo#7, which may have happened: GitHub request failed: graphql answered 502. Read the pull request again before you retry.',
+                'GitHub did not confirm disabling auto-merge for octo-org/octo-repo#7, which may have happened: GitHub request failed: graphql answered 502. Read the pull request again before you retry.',
             },
           }),
         )
         .expect(HtmlLocator.role('alert'))
         .toHaveText(
-          'Could not disable auto-merge: GitHub could not do it: GitHub did not confirm turning off auto-merge for octo-org/octo-repo#7, which may have happened: GitHub request failed: graphql answered 502. Read the pull request again before you retry. The result is unknown: look at the pull request list first.',
+          'Could not disable auto-merge: GitHub could not do it: GitHub did not confirm disabling auto-merge for octo-org/octo-repo#7, which may have happened: GitHub request failed: graphql answered 502. Read the pull request again before you retry. The result is unknown: look at the pull request list first.',
         )
         .expect(button('Retry'))
         .toExist()

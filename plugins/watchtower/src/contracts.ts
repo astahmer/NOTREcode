@@ -240,9 +240,7 @@ export class UnknownSource extends Schema.TaggedError<UnknownSource>()('UnknownS
   known: Schema.Array(Schema.String),
   message: Schema.String,
   hint: Schema.String.pipe(
-    Schema.withConstructorDefault(
-      Effect.succeed('Use one of the source ids in `known` (watchtower.sources), or add the source to the watchtower settings.'),
-    ),
+    Schema.withConstructorDefault(Effect.succeed('Use one of the source ids in `known` (watchtower.sources), or add the source to the watchtower settings.')),
   ),
 }) {}
 

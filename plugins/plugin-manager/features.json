@@ -775,7 +775,7 @@
         {
           "kind": "unit",
           "file": "plugins/plugin-manager/test/share-entry-ui.effect.test.ts",
-          "test": "a press lists what sharing turns on; Cancel writes nothing, Turn on sharing starts it and steps aside"
+          "test": "a press lists what sharing enables; Cancel writes nothing, Enable sharing starts it and steps aside"
         },
         {
           "kind": "unit",
@@ -824,12 +824,12 @@
         {
           "kind": "unit",
           "file": "plugins/plugin-manager/test/sharing-settings-ui.effect.test.ts",
-          "test": "a solo home reads \"Solo\", lists what sharing adds and offers Turn on sharing, which is the only write"
+          "test": "a solo home reads \"Solo\", lists what sharing adds and offers Enable sharing, which is the only write"
         },
         {
           "kind": "unit",
           "file": "plugins/plugin-manager/test/sharing-settings-ui.effect.test.ts",
-          "test": "a shared home reads \"Shared\" with its reason and offers no Turn on sharing"
+          "test": "a shared home reads \"Shared\" with its reason and offers no Enable sharing"
         },
         {
           "kind": "unit",
@@ -988,7 +988,7 @@
         {
           "kind": "unit",
           "file": "plugins/plugin-manager/test/sharing.test.ts",
-          "test": "sharing.status lists what solo leaves off and what team turns on, with the person’s own switches marked"
+          "test": "sharing.status lists what solo leaves off and what team enables, with the person’s own switches marked"
         },
         {
           "kind": "unit",
@@ -1013,7 +1013,7 @@
         {
           "kind": "unit",
           "file": "plugins/plugin-manager/test/sharing-settings-ui.effect.test.ts",
-          "test": "Turn on for a team asks for the team profile with sharing, and reads \"team\" once it holds"
+          "test": "Enable for a team asks for the team profile with sharing, and reads \"team\" once it holds"
         },
         {
           "kind": "unit",
@@ -1048,7 +1048,7 @@
         {
           "kind": "unit",
           "file": "plugins/plugin-manager/test/tui-sharing.test.ts",
-          "test": "lists what solo leaves off and what team turns on, with the person’s own switches, after the offers"
+          "test": "lists what solo leaves off and what team enables, with the person’s own switches, after the offers"
         },
         {
           "kind": "unit",

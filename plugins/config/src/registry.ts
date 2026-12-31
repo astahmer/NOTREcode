@@ -351,7 +351,8 @@ const builtinFieldNotes = {
   },
   // `ai-accounts` checks `timeZone` with a `makeFilter` of its own, so its description is lost the same way.
   'ai-accounts.timeZone': {
-    description: 'The time zone the days in a sign-in notification are written in, for example `Europe/Paris`. Default: the time zone of the machine that serves.',
+    description:
+      'The time zone the days in a sign-in notification are written in, for example `Europe/Paris`. Default: the time zone of the machine that serves.',
   },
 } satisfies Readonly<Record<string, FieldNote>>
 

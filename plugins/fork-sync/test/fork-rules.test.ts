@@ -4,7 +4,7 @@ import { ForkRules } from '../src/fork-rules.ts'
 /**
  * Owner round 26 (item 5): notrecode knows when it runs from a fork (GitHub's fork model: origin is yours, upstream is
  * theirs), groups what upstream landed as a changelog, and suggests a sync after a release, a security fix or enough
- * change a person can sees.
+ * visible changes.
  */
 const upstreamUrl = 'https://github.com/astahmer/notrecode.git'
 
@@ -58,13 +58,13 @@ describe('fork-sync: when to sync', () => {
     assert.deepStrictEqual(ForkRules.suggest(base), [])
   })
 
-  it('suggests a sync after a release, a security fix or enough change a person can sees', () => {
+  it('suggests a sync after a release, a security fix or enough visible changes', () => {
     assert.deepStrictEqual(
       ForkRules.suggest({ ...base, releases: ['v0.4.0', 'v0.3.2'], security: 1, userVisible: 10 }).map(reason => [reason.kind, reason.text]),
       [
         ['security', '1 security fix landed upstream'],
         ['release', 'Upstream released v0.4.0 and 1 more'],
-        ['changes', '10 change a person can sees landed upstream'],
+        ['changes', '10 visible changes landed upstream'],
       ],
     )
   })

@@ -124,7 +124,9 @@ export const Step = Schema.Struct({
   run: Schema.optionalKey(Schema.NonEmptyArray(TriggerAction)).annotate({
     description: 'Declarative work, run before the instruction: the trigger action union.',
   }),
-  do: Schema.optionalKey(Statement(4_000)).annotate({ description: 'The instruction an agent round follows; empty for a step that only waits for a plan approval.' }),
+  do: Schema.optionalKey(Statement(4_000)).annotate({
+    description: 'The instruction an agent round follows; empty for a step that only waits for a plan approval.',
+  }),
   condition: Condition,
   needs: Schema.optionalKey(Schema.Array(StepKey)).annotate({
     description:

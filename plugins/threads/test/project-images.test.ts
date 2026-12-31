@@ -63,7 +63,7 @@ const listed = (kernel: Effect.Success<ReturnType<typeof makeKernelWithBus>>, fo
 describe('projects.setImage', () => {
   it('serves only a full interactive client (the web app, the TUI): never a paired token or a guest', () => {
     assert.deepStrictEqual(projectsSetImage.exposure, ['ui'])
-    assert.include(projectsSetImage.description, 'Runs only when the user asked')
+    assert.include(projectsSetImage.description, 'Runs only when the person asked')
   })
 
   it.live('sets the picture projects.list returns, and clears it', () =>

@@ -248,7 +248,8 @@ export const AiAccountsOptions = Schema.Struct({
     description: 'How often the stored sign-in dates are looked at for a notification to send or close. Default: 10 minutes.',
   }),
   timeZone: Schema.optionalKey(Schema.String.check(isZone)).annotate({
-    description: 'The time zone the days in a sign-in notification are written in, for example `Europe/Paris`. Default: the time zone of the machine that serves.',
+    description:
+      'The time zone the days in a sign-in notification are written in, for example `Europe/Paris`. Default: the time zone of the machine that serves.',
   }),
   /** Override a CLI binary (and leading args) per kind. */
   cli: Schema.optionalKey(CliOverrides).annotate({
@@ -256,7 +257,7 @@ export const AiAccountsOptions = Schema.Struct({
       'Override a CLI binary (and leading args) per kind; `models` replaces the model ids it offers, `extraModels` adds ids to the ones it lists, `only` is the models that kind may run at all.',
   }),
   vibeAppServer: Schema.optionalKey(CliOverride).annotate({
-    description: "Override the vibe-app-server binary (and leading args) on the machine of the account for status reads.",
+    description: 'Override the vibe-app-server binary (and leading args) on the machine of the account for status reads.',
   }),
   /**
    * How long one profile's model catalog read may take before `agents.list { includeModels: true }` answers with what it

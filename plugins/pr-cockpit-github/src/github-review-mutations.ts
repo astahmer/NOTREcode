@@ -100,7 +100,7 @@ export const reviewRefusalOf = (refusal: Exclude<GitHubActionRefusal, { readonly
   /pending review/i.test(refusal.message)
     ? {
         _tag: 'Blocked',
-        message: `You have a review of this pull request on GitHub that you never submitted, and GitHub takes one at a time. Submit or discard it on GitHub, then submit this one. (${refusal.message})`,
+        message: `You have a review of this pull request on GitHub that you never submitted, and GitHub takes one at a time. Submit or delete it on GitHub, then submit this one. (${refusal.message})`,
       }
     : resultOfGitHubRefusal(refusal)
 

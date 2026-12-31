@@ -56,7 +56,8 @@ const rowsOf = Effect.fnUntraced(function* (config: QueueConfig, hosts: Readonly
       state,
       detail,
     })
-    if (!LandingScripts.installs(host.command)) return row('own', `this machine runs its own land command: ${host.command === '' ? 'none is set' : host.command}`)
+    if (!LandingScripts.installs(host.command))
+      return row('own', `this machine runs its own land command: ${host.command === '' ? 'none is set' : host.command}`)
     const reason = Option.flatMap(drift, found => Option.fromNullishOr(found.reasons.get(host.name)))
 
     return Option.match(reason, {

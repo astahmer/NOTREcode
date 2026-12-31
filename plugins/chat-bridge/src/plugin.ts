@@ -141,7 +141,9 @@ const failedNote = (runId: string) => `The turn failed. \`notre runs show ${runI
 
 /** The line a parked turn posts above its Approve and Deny buttons: the other two ways to answer, and what it asks. */
 const approvalNote = (runId: string, reason: string | null) =>
-  [`The turn waits for a person's permission in notrecode: \`notre runs approve ${runId.slice(0, 8)}\`, or approve it in the web app.`, ...quoted(reason)].join('\n')
+  [`The turn waits for a person's permission in notrecode: \`notre runs approve ${runId.slice(0, 8)}\`, or approve it in the web app.`, ...quoted(reason)].join(
+    '\n',
+  )
 
 const quoted = (reason: string | null) => (reason === null || reason === '' ? [] : [`> ${reason.replaceAll('\n', ' ')}`])
 

@@ -626,7 +626,7 @@ describe('wake', () => {
           assert.include(summary, `wakes ${mine.id} (mine), on messages in ${other.id} (other)`)
 
           const refused = yield* Effect.flip(kernel.invoke(wakeMe, { ...wake, threadId: mine.id, target: other.id.slice(0, 7) }))
-          assert.deepInclude(refused, { _tag: 'InvalidTrigger', message: `no thread ${other.id.slice(0, 7)} here, so this wake could never fire` })
+          assert.deepInclude(refused, { _tag: 'InvalidTrigger', message: `no thread ${other.id.slice(0, 7)} here, so this wake could never run` })
         }),
       )
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

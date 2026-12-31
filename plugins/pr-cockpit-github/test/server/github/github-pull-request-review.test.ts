@@ -724,7 +724,7 @@ describe('GitHubStrategy.runReviewWrite', () => {
         { _tag: 'Answer', data: { addPullRequestReview: null }, errors: [{ type: 'UNPROCESSABLE', message: refusal }] },
       ])
       expect(outcome).toMatchObject({ _tag: 'Blocked' })
-      expect('message' in outcome ? outcome.message : '').toContain('Submit or discard it on GitHub')
+      expect('message' in outcome ? outcome.message : '').toContain('Submit or delete it on GitHub')
       expect('message' in outcome ? outcome.message : '').toContain(refusal)
     }),
   )

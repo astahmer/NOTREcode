@@ -62,7 +62,7 @@ const makeFakeKernel = (options: FakeKernelOptions) => {
   return { kernel, calls }
 }
 
-const generic = 'PR Cockpit has no code host to read. Turn on a code host plugin for PR Cockpit in Settings › Plugins, then select Refresh.'
+const generic = 'PR Cockpit has no code host to read. Enable a code host plugin for PR Cockpit in Settings › Plugins, then select Refresh.'
 
 const pluginStatuses = ['enabled', 'settings-only', 'not-installed', 'disabled', 'failed', 'pending'] as const
 
@@ -123,7 +123,7 @@ describe('CodeHostGuidance', () => {
       })
 
       expect(yield* CodeHostGuidance.read(kernel)).toBe(
-        'PR Cockpit has no code host to read. Turn on Example forge with `notre plugins enable example-forge` or in Settings › Plugins, then select Refresh.',
+        'PR Cockpit has no code host to read. Enable Example forge with `notre plugins enable example-forge` or in Settings › Plugins, then select Refresh.',
       )
       expect(calls.map(call => call.operation).toSorted()).toEqual(['plugins.info', 'plugins.info', 'plugins.list'])
       expect(calls.find(call => call.operation === 'plugins.list')?.input).toEqual({ onboarding: false })
@@ -147,7 +147,7 @@ describe('CodeHostGuidance', () => {
       })
 
       expect(yield* CodeHostGuidance.read(kernel)).toBe(
-        'PR Cockpit has no code host to read. Turn on Alpha forge with `notre plugins enable alpha` or Beta forge with `notre plugins enable beta` or in Settings › Plugins, then select Refresh.',
+        'PR Cockpit has no code host to read. Enable Alpha forge with `notre plugins enable alpha` or Beta forge with `notre plugins enable beta` or in Settings › Plugins, then select Refresh.',
       )
     }),
   )
@@ -229,7 +229,7 @@ describe('CodeHostGuidance', () => {
         _tag: 'UnsupportedHost',
         host: target.host,
         message:
-          'PR Cockpit has no code host to read. Turn on Example forge with `notre plugins enable example-forge` or in Settings › Plugins, then select Refresh.',
+          'PR Cockpit has no code host to read. Enable Example forge with `notre plugins enable example-forge` or in Settings › Plugins, then select Refresh.',
       })
       expect(calls.map(call => call.operation).toSorted()).toEqual(['plugins.info', 'plugins.list'])
 
@@ -275,7 +275,7 @@ describe('CodeHostGuidance', () => {
         _tag: 'UnsupportedHost',
         host: 'github.com',
         message:
-          'PR Cockpit has no code host to read. Turn on Example forge with `notre plugins enable example-forge` or in Settings › Plugins, then select Refresh.',
+          'PR Cockpit has no code host to read. Enable Example forge with `notre plugins enable example-forge` or in Settings › Plugins, then select Refresh.',
       }
 
       expect(yield* read()).toEqual(expected)

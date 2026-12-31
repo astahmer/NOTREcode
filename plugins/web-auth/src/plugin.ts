@@ -943,8 +943,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
               'Add it to the web-auth `tailnetLogins` setting, or sign in with a link from `notre web login`.',
             )
           const owner = options.ownerParticipant
-          if (owner === undefined)
-            return yield* failure('this server names no owner for the tailnet sign-in', 'Sign in with a link from `notre web login`.')
+          if (owner === undefined) return yield* failure('this server names no owner for the tailnet sign-in', 'Sign in with a link from `notre web login`.')
           const at = yield* now
           const token = `${tokenPrefix}${yield* randomToken(32)}`
           const sessionId = yield* randomToken(16)

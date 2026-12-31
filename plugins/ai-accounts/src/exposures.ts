@@ -340,8 +340,7 @@ export const entries: ReadonlyArray<Exposure> = [
   {
     _tag: 'Internal',
     operation: 'harness.versionTargets',
-    reason:
-      'composition seam: each agent CLI lists the versions a check reads; argv can carry private settings, so it is never exposed as a tool',
+    reason: 'composition seam: each agent CLI lists the versions a check reads; argv can carry private settings, so it is never exposed as a tool',
   },
 
   {
@@ -534,7 +533,8 @@ export const entries: ReadonlyArray<Exposure> = [
   {
     _tag: 'Internal',
     operation: 'peers.accounts.holderQuota',
-    reason: 'call from another installation under its own peers.accounts.holderQuota grant: projected quota reading of one account; never a key or profile path',
+    reason:
+      'call from another installation under its own peers.accounts.holderQuota grant: projected quota reading of one account; never a key or profile path',
   },
 
   {

@@ -17,5 +17,5 @@ page stays the only pull request view until you enable it.
 
 ## Key settings
 
-1. The plugin has no settings of its own: `notre plugins enable pr-cockpit-github` turns on PR Cockpit and its GitHub plugin together, or `notre plugins enable pr-cockpit` turns on the panels alone. Without a code host plugin, the panels say: PR Cockpit has no code host to read. Turn on PR Cockpit for GitHub with `notre plugins enable pr-cockpit-github` or in Settings › Plugins, then select Refresh.
+1. The plugin has no settings of its own: `notre plugins enable pr-cockpit-github` enables PR Cockpit and its GitHub plugin together, or `notre plugins enable pr-cockpit` enables the panels alone. Without a code host plugin, the panels say: PR Cockpit has no code host to read. Enable PR Cockpit for GitHub with `notre plugins enable pr-cockpit-github` or in Settings › Plugins, then select Refresh.
 2. It needs `git` (and `ssh` for host aliases in `~/.ssh/config`). A code host plugin connects by registering its strategy with `registerForge` from `@notrecode/pr-cockpit/forge` and naming `pr-cockpit` in its `requires.plugins`.

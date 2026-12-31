@@ -267,8 +267,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   },
   {
     path: 'server stop',
-    summary:
-      'Drain the shared server of this home: it takes no new session and exits once idle. --now stops the turns it runs, asking first (--yes answers).',
+    summary: 'Drain the shared server of this home: it takes no new session and exits once idle. --now stops the turns it runs, asking first (--yes answers).',
     target: local('drains the running server and, with --now, signals only its own pid: SIGTERM, then SIGKILL ten seconds later'),
     json: 'not applicable (prints each server it drained or stopped)',
     repl: false,

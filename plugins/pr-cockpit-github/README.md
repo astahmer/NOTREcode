@@ -12,15 +12,15 @@ notre plugins enable pr-cockpit-github
 ```
 
 Turn it on once if PR Cockpit was already on before this plugin existed, or use the switch in **Settings › Plugins**.
-Turning this plugin on turns PR Cockpit on with it. Your settings, thread links, drafts and saved views stay, because
+Enabling this plugin enables PR Cockpit with it. Your settings, thread links, drafts and saved views stay, because
 they belong to PR Cockpit.
 
-This plugin is off by default because it reads GitHub on its own with your `gh` login. While it is off, it makes no `gh`
+This plugin is off by default because it reads GitHub on its own with your `gh` sign-in. While it is off, it makes no `gh`
 calls, and PR Cockpit still boots and shows:
 
-> PR Cockpit has no code host to read. Turn on PR Cockpit for GitHub with `notre plugins enable pr-cockpit-github` or in Settings › Plugins, then select Refresh.
+> PR Cockpit has no code host to read. Enable PR Cockpit for GitHub with `notre plugins enable pr-cockpit-github` or in Settings › Plugins, then select Refresh.
 
-To turn it off, run `notre plugins disable pr-cockpit-github`; to turn off PR Cockpit too, run
+To disable it, run `notre plugins disable pr-cockpit-github`; to disable PR Cockpit too, run
 `notre plugins disable pr-cockpit --with-dependents`.
 
 ## Requirements

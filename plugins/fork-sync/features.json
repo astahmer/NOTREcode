@@ -27,7 +27,7 @@
         {
           "kind": "unit",
           "file": "plugins/fork-sync/test/fork-rules.test.ts",
-          "test": "suggests a sync after a release, a security fix or enough user-visible changes"
+          "test": "suggests a sync after a release, a security fix or enough visible changes"
         },
         {
           "kind": "system",

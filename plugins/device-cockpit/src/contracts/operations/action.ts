@@ -7,7 +7,7 @@ export const deviceCockpitActionRun = defineOperation({
   id: 'deviceCockpit.action.run',
   kind: 'mutation',
   exposure: ['ui'],
-  description: 'Run one typed device action and read the device detail again. Runs only when the user asked.',
+  description: 'Run one typed device action and read the device detail again. Runs only when the person asked.',
   input: DeviceActionRequest,
   output: DeviceDetail,
   error: DeviceCockpitOperationError,

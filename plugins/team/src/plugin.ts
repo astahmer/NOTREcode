@@ -1584,7 +1584,8 @@ export const teamPlugin = definePlugin({
             {
               _tag: 'Internal',
               operation: teamPeerAdmin.id,
-              reason: 'served to member installations over the signed federation channel; an admin of a joined team calls team.invite and friends, which forward here',
+              reason:
+                'served to member installations over the signed federation channel; an admin of a joined team calls team.invite and friends, which forward here',
             },
             {
               _tag: 'Internal',

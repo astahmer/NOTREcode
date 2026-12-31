@@ -1415,9 +1415,7 @@ const doneScreen = (h: H, screens: ReadonlyArray<SetupScreen>) => [
 const screenBody = (h: H, model: Model, screens: ReadonlyArray<SetupScreen>, screen: SetupScreen) => {
   switch (screen.kind) {
     case 'welcome':
-      return [
-        h.p.class(page.lead).children('Add your accounts, pick a project and try a first task. Every step can be skipped and found again in Settings.'),
-      ]
+      return [h.p.class(page.lead).children('Add your accounts, pick a project and try a first task. Every step can be skipped and found again in Settings.')]
     case 'theme':
       return themeScreen(h, model)
     case 'accounts':

@@ -118,7 +118,7 @@ const unsupportedHost: PullRequestListProblem = {
   message: 'No forge serves gitlab.example',
 }
 const noCodeHostSentence =
-  'PR Cockpit has no code host to read. Turn on Example forge with `notre plugins enable example-forge` or in Settings › Plugins, then select Refresh.'
+  'PR Cockpit has no code host to read. Enable Example forge with `notre plugins enable example-forge` or in Settings › Plugins, then select Refresh.'
 const noCodeHost: PullRequestListProblem = { _tag: 'NoCodeHost', message: noCodeHostSentence }
 const gheRequestFailed: PullRequestListProblem = {
   _tag: 'ForgeRequestFailed',

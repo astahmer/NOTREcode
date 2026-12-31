@@ -4,7 +4,7 @@
     {
       "id": "github-host",
       "title": "PR Cockpit reads and acts on GitHub through your signed-in gh CLI",
-      "summary": "Registers github.com on PR Cockpit's forge seam: PR Cockpit lists, reads and reviews GitHub pull requests and sends the comments, reviews, labels, edits and actions a person confirms. With this plugin off, PR Cockpit still boots and shows: PR Cockpit has no code host to read. Turn on PR Cockpit for GitHub with `notre plugins enable pr-cockpit-github` or in Settings › Plugins, then select Refresh. No gh call starts.",
+      "summary": "Registers github.com on PR Cockpit's forge seam: PR Cockpit lists, reads and reviews GitHub pull requests and sends the comments, reviews, labels, edits and actions a person confirms. With this plugin off, PR Cockpit still boots and shows: PR Cockpit has no code host to read. Enable PR Cockpit for GitHub with `notre plugins enable pr-cockpit-github` or in Settings › Plugins, then select Refresh. No gh call starts.",
       "surfaces": ["server"],
       "operations": [],
       "proof": [

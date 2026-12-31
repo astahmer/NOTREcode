@@ -376,7 +376,9 @@ export const teamVisibility = defineOperation({
     thread: Schema.optionalKey(Schema.NonEmptyString).annotate({
       description: 'A thread this installation hosts: its id, or its `notre://<this installation>/thread/<id>` link.',
     }),
-    level: TeamVisibilityLevel.annotate({ description: '`private` hides it, `team` lets them read and comment on it, `steerable` also lets teammates prompt in it.' }),
+    level: TeamVisibilityLevel.annotate({
+      description: '`private` hides it, `team` lets them read and comment on it, `steerable` also lets teammates prompt in it.',
+    }),
   }).check(visibilityTarget),
   output: TeamVisibilityRow,
   error: TeamFailure,

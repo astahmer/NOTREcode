@@ -174,8 +174,7 @@ const discoveryWith = (options: DiscoveryOptions, fs: FileSystem.FileSystem, pat
         hint: 'pass the absolute folder the work happens in',
       })
     const cwd = path.resolve(input.cwd)
-    if (!(yield* isDirectory(fs, cwd)))
-      return yield* new InstructionsError({ message: `cwd ${cwd} is not a folder`, hint: 'pass an existing folder as cwd' })
+    if (!(yield* isDirectory(fs, cwd))) return yield* new InstructionsError({ message: `cwd ${cwd} is not a folder`, hint: 'pass an existing folder as cwd' })
     const workspaceRoot = input.workspaceRoot === undefined ? yield* findWorkspaceRoot(fs, path, cwd) : path.resolve(cwd, input.workspaceRoot)
     if (!isWithin(workspaceRoot, cwd, path))
       return yield* new InstructionsError({

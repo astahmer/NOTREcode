@@ -218,7 +218,7 @@ export const mcpServersRestore = defineOperation({
   asksAs: 'puts back the earlier settings of an MCP server',
   exposure: ['admin'],
   description:
-    "Put back the settings an MCP server had before a change made with `keep` (a pack does that), and forget the kept copy. Refused when the server changed again since. Only the settings come back: a server switched off stays off. Without `confirm: true` it answers what would change and changes nothing; it never answers a setting's value. Runs only when the user asked.",
+    "Revert the settings an MCP server had before a change made with `keep` (a pack does that), and forget the kept copy. Refused when the server changed again since. Only the settings come back: a server switched off stays off. Without `confirm: true` it answers what would change and changes nothing; it never answers a setting's value. Runs only when the person asked.",
   input: Schema.Struct({
     name: Schema.String.annotate({ description: 'The MCP server, as `notre mcp list` names it.' }),
     confirm: Schema.optionalKey(Schema.Literal(true)),

@@ -12,10 +12,10 @@ store, the two lanes below, a failed run, a completed run of another thread, and
 
 Two lanes finish a batch, and neither one asks for a landing:
 
-| Lane                             | The run ends as | The notification says                     |
-| -------------------------------- | --------------- | ----------------------------------------- |
+| Lane                             | The run ends as | The notification says                         |
+| -------------------------------- | --------------- | --------------------------------------------- |
 | the work needs a person's review | `waiting`       | a candidate is not landed, waiting for review |
-| the work needs no review         | `completed`     | a candidate is ready; read it and decide  |
+| the work needs no review         | `completed`     | a candidate is ready; read it and decide      |
 
 A **failed** run is out of scope on purpose. A failure is a person's to read in the thread, and a notification on it
 would turn "the build broke" into "the fleet wants this landed". Leave `failed` out of `states` and a broken run

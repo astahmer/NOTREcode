@@ -42,7 +42,7 @@ and credentials are the installation's own, the same as `notre -p`; stdio is spa
 | `session/list {cwd?, cursor?}`       | `threads.list {project, cursor}` → `{sessions: [{sessionId, cwd, title, updatedAt}], nextCursor?}`                                                              |
 | `session/prompt {sessionId, prompt}` | `Text` parts, `resource_link` as `@<uri>`, embedded `resource` text; then `messages.send` + `agent.run {wait:false}`                                            |
 | `agent.events` deltas                | `agent_message_chunk` / `agent_thought_chunk`; `ToolCalled` → `tool_call` (`pending`), `ToolFinished` → `tool_call_update`                                      |
-| Run waiting `waitingApproval`         | `session/request_permission` with `approve` (allow once) and `reject` (reject once); anything but `approve` is a rejection                                      |
+| Run waiting `waitingApproval`        | `session/request_permission` with `approve` (allow once) and `reject` (reject once); anything but `approve` is a rejection                                      |
 | `session/cancel {sessionId}`         | `agent.interrupt` on the session's active run; the prompt then answers `cancelled`                                                                              |
 | Turn end                             | `stop`, `max-steps`, `interrupted`, `rejected` → `end_turn`, `max_turn_requests`, `cancelled`, `end_turn`; a failed run is `-32603` with `notre runs show <id>` |
 

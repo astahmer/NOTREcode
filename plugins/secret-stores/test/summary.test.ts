@@ -14,6 +14,9 @@ describe('the doctor line naming where a new key goes', () => {
   })
 
   it('keeps the backend label in front of a location that does not name it', () => {
-    assert.strictEqual(secretStoreSummary('a plain file', '/home/me/.notrecode/secrets.json'), 'new secrets go to a plain file (/home/me/.notrecode/secrets.json)')
+    assert.strictEqual(
+      secretStoreSummary('a plain file', '/home/me/.notrecode/secrets.json'),
+      'new secrets go to a plain file (/home/me/.notrecode/secrets.json)',
+    )
   })
 })

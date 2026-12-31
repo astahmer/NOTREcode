@@ -73,9 +73,14 @@ export const federationExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Internal',
     operation: 'peers.watch',
-    reason: 'subscription: shared other installation resources stream their changes to the panels that follow them; the unary other installations reads are the exposed tools',
+    reason:
+      'subscription: shared other installation resources stream their changes to the panels that follow them; the unary other installations reads are the exposed tools',
   },
-  { _tag: 'Internal', operation: 'peers.ask', reason: 'a signed resource-free call to another installation; discovery and pre-move probes use it, never people' },
+  {
+    _tag: 'Internal',
+    operation: 'peers.ask',
+    reason: 'a signed resource-free call to another installation; discovery and pre-move probes use it, never people',
+  },
   { _tag: 'Internal', operation: 'peers.offers', reason: 'served to other installations; people and agents reach it through peers.discover' },
   {
     _tag: 'Internal',
@@ -83,7 +88,11 @@ export const federationExposures: ReadonlyArray<Exposure> = [
     reason: "other installations call it before a move; people see its effect as hosting.export's preview and unknownSettings",
   },
   { _tag: 'Internal', operation: 'peers.authorize', reason: 'the check for calls from other installations after the envelope checks' },
-  { _tag: 'Internal', operation: 'peers.redact', reason: 'the app other installations call applies the redaction rules to answers; redaction.preview is the exposed read' },
+  {
+    _tag: 'Internal',
+    operation: 'peers.redact',
+    reason: 'the app other installations call applies the redaction rules to answers; redaction.preview is the exposed read',
+  },
   {
     _tag: 'Internal',
     operation: 'peers.thread.room',
@@ -107,7 +116,8 @@ export const federationExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Internal',
     operation: 'peers.thread.approve',
-    reason: 'the host side of a shared thread’s permission requests; people call runs.approve and runs.reject on the remote run id instead, under their own grant',
+    reason:
+      'the host side of a shared thread’s permission requests; people call runs.approve and runs.reject on the remote run id instead, under their own grant',
   },
   {
     _tag: 'Internal',

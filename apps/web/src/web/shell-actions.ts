@@ -2826,8 +2826,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     destructive: true,
     title: 'Delete the layout shown',
-    description:
-      'Deletes the named layout shown; the layout stays on screen, unnamed. Destructive: call it only when the person asked, with `confirm: true`.',
+    description: 'Deletes the named layout shown; the layout stays on screen, unnamed. Destructive: call it only when the person asked, with `confirm: true`.',
     input: Schema.Struct({ confirm: Schema.Literal(true) }),
     run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.DeletedPreset() })],
   }),
@@ -3092,7 +3091,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     name: 'tab.rename',
     affects: ['layout.editing'],
     webmcpLocal: true,
-    title: "Rename a tab",
+    title: 'Rename a tab',
     description:
       "Turns a tab's title into a field, as its menu's Rename does: Enter renames the thread (page.thread.rename) or, for any other tab, its panel kind (page.panel.rename); Escape leaves it. To rename outright, run page.thread.rename or page.panel.rename.",
     input: tabInput,

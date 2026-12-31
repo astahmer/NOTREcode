@@ -512,7 +512,8 @@ export const rejectCommand = {
   id: 'page.agentloop.reject',
   aliases: ['page.approval.reject'],
   title: 'Reject the pending tool call',
-  description: "Rejects the tool call the focused thread's run waits on, as its Reject button does; the run goes on without it. Run only when the person asked.",
+  description:
+    "Rejects the tool call the focused thread's run waits on, as its Reject button does; the run goes on without it. Run only when the person asked.",
   input: takesNothing,
   authority: 'human',
   when: 'approval',

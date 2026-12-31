@@ -226,7 +226,7 @@
         {
           "kind": "system",
           "file": "plugins/comments/test/comments.system.test.ts",
-          "test": "Lee edits her comment on her phone and it reads edited; Sam quotes it into his composer, and nothing is sent"
+          "test": "Lee edits her comment on her phone and it reads edited; Sam quotes it into his message box, and nothing is sent"
         },
         {
           "kind": "screenshot",

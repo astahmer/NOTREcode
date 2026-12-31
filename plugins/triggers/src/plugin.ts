@@ -352,7 +352,10 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- the first invalid wake ends the check
           for (const wake of wakes) {
             if (wake.queue && (wake.agent !== undefined || wake.model !== undefined))
-              return yield* new InvalidTrigger({ message: 'A wake that waits behind the thread’s live turn uses the thread’s route.', hint: 'Omit agent and model, or set `queue` to false.' })
+              return yield* new InvalidTrigger({
+                message: 'A wake that waits behind the thread’s live turn uses the thread’s route.',
+                hint: 'Omit agent and model, or set `queue` to false.',
+              })
             if (wake.threadId.includes('{{')) continue
             yield* kernel.invoke(threadsGet, { thread: wake.threadId }).pipe(
               Effect.mapError(

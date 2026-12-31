@@ -53,7 +53,8 @@ export const dropBuiltin = {
           {
             _tag: 'Internal',
             operation: 'drop.peer.deliver',
-            reason: 'inbound federation seam: the allowlist of other installations admits it for another installation’s signed hand-over; never a tool of its own',
+            reason:
+              'inbound federation seam: the allowlist of other installations admits it for another installation’s signed hand-over; never a tool of its own',
           },
           {
             _tag: 'Internal',

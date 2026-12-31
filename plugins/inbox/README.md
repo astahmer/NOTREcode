@@ -14,7 +14,7 @@ Ported from the first milestone's gap rows M6–M8 / G19 ([plan 14](../../plans/
 | `@notrecode/inbox/contracts` | Operation definitions, Schemas (`AttentionItem`, `InboxEvent`, `InboxCounts`, `AttentionKind`, `ItemStatus`, `NotificationSource`, `NotificationCategory`, `NotificationChannel`, `NotificationRoute`), errors, `operations` |
 | `@notrecode/inbox/osc`       | `makeOscScanner`, `scanOsc`: the terminal notification escape parser (OSC 9, 99, 777) other plugins run over program output                                                                                                  |
 | `@notrecode/inbox/web-push`  | The `push.*` operation definitions and their views/errors, for a plugin implementing or exposing them                                                                                                                        |
-| `@notrecode/inbox/tui/inbox` | The TUI's Inbox page (`/inbox`): Enter opens the row's thread, `r` reads it, `a`/`d` answer a notification's one-press action, `u` runs its confirmed action on the second press                                                 |
+| `@notrecode/inbox/tui/inbox` | The TUI's Inbox page (`/inbox`): Enter opens the row's thread, `r` reads it, `a`/`d` answer a notification's one-press action, `u` runs its confirmed action on the second press                                             |
 
 The status-line badge is two `StatusItem`s on `inbox.counts` (`✉ {unread}`, `!{needsYou}`), drawn by the TUI and
 `notre status`; hidden on the web, where the rail's bell counts the same rows.
@@ -286,12 +286,12 @@ desktop browsers subscribe directly.
 
 Each id is applied once and recorded in `_migrations`; never rename or edit one.
 
-| Id                         | What it does                                                                                                  |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `001-inbox-items`          | `inbox_items` with its four indexes, and `inbox_state` holding the monotonic change cursor                    |
-| `002-inbox-source`         | `inbox_items.source`: JSON `{ kind, id }` of what produced a notification (null for earlier rows)             |
-| `007-inbox-anchor`         | `inbox_items.anchor`: where a comment's row opens in its thread (multiplayer M27), as JSON                    |
-| `008-inbox-from`           | `inbox_items.from_participant`: who wrote what a mention or reply is about (multiplayer M37)                  |
+| Id                         | What it does                                                                                                        |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `001-inbox-items`          | `inbox_items` with its four indexes, and `inbox_state` holding the monotonic change cursor                          |
+| `002-inbox-source`         | `inbox_items.source`: JSON `{ kind, id }` of what produced a notification (null for earlier rows)                   |
+| `007-inbox-anchor`         | `inbox_items.anchor`: where a comment's row opens in its thread (multiplayer M27), as JSON                          |
+| `008-inbox-from`           | `inbox_items.from_participant`: who wrote what a mention or reply is about (multiplayer M37)                        |
 | `007-inbox-tabs-decisions` | Ready notifications that declare decision actions become `needsApproval`, and `needs_you` is recomputed from `kind` |
 
 `web-push` (the `web-push` plugin) migrates `push_subscriptions`: one row per endpoint, an index on `participant`, the

@@ -22,7 +22,7 @@ const CANDIDATE_CONCURRENCY = 4
 const requiresPrCockpit = (requirement: string): boolean => requirement === 'pr-cockpit' || requirement.startsWith('pr-cockpit@')
 
 export class CodeHostGuidance {
-  static readonly genericMessage = 'PR Cockpit has no code host to read. Turn on a code host plugin for PR Cockpit in Settings › Plugins, then select Refresh.'
+  static readonly genericMessage = 'PR Cockpit has no code host to read. Enable a code host plugin for PR Cockpit in Settings › Plugins, then select Refresh.'
 
   static readonly unreadable = (error: WireError): string => {
     const reason = describeWireError(error)
@@ -52,7 +52,7 @@ export class CodeHostGuidance {
       }
       const named = candidates.map(plugin => `${plugin.name} with \`notre plugins enable ${plugin.id}\``).join(' or ')
 
-      return `PR Cockpit has no code host to read. Turn on ${named} or in Settings › Plugins, then select Refresh.`
+      return `PR Cockpit has no code host to read. Enable ${named} or in Settings › Plugins, then select Refresh.`
     }).pipe(
       Effect.catch(() => Effect.succeed(CodeHostGuidance.genericMessage)),
       Effect.withSpan('code host plugins read'),

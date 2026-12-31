@@ -6,7 +6,7 @@ notification reaches the inbox once per window, running runs pause at the next s
 raises the limit, lets one call through, or resumes what the budget held. Adapted from Paperclip's budgets and peons'
 "refuse before spending" ([plans/15-inspiration.md](../../plans/15-inspiration.md) PC1, PE1); covers gap R5.
 
-| Settings › Budgets (desktop)                                         | Phone: the header chip at 84 % (notification)                           |
+| Settings › Budgets (desktop)                                         | Phone: the header chip at 84 % (notification)                    |
 | -------------------------------------------------------------------- | ---------------------------------------------------------------- |
 | ![](../../plugins/budgets/artifacts/budgets-desktop-02-settings.png) | ![](../../plugins/budgets/artifacts/budgets-phone-01-header.png) |
 

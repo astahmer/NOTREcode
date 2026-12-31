@@ -203,7 +203,7 @@ describe('the PR Cockpit GitHub plugin', () => {
           {
             _tag: 'NoCodeHost',
             message:
-              'PR Cockpit has no code host to read. Turn on PR Cockpit for GitHub with `notre plugins enable pr-cockpit-github` or in Settings › Plugins, then select Refresh.',
+              'PR Cockpit has no code host to read. Enable PR Cockpit for GitHub with `notre plugins enable pr-cockpit-github` or in Settings › Plugins, then select Refresh.',
           },
         ],
       })

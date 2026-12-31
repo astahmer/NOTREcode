@@ -812,7 +812,15 @@ const scopeName = (scope: {
   readonly by?: string
   readonly creatorFaces?: Readonly<Record<string, CreatorFace>>
 }) => {
-  const stateWords = { 'needs-you': 'Needs you', working: 'Running', unread: 'Unread', idle: 'Idle', done: 'Done', settled: 'Done automatically', archived: 'Archived' }
+  const stateWords = {
+    'needs-you': 'Needs you',
+    working: 'Running',
+    unread: 'Unread',
+    idle: 'Idle',
+    done: 'Done',
+    settled: 'Done automatically',
+    archived: 'Archived',
+  }
   const states = ListScope.states(scope.filter).map(state => stateWords[state])
   const projects = ListScope.projects(scope.project).map(project => (project === noProject ? 'No project' : ThreadRow.projectLabel(project)))
   const creators = ListScope.creators(scope.by ?? '').map(key => creatorWord(key, scope.creatorFaces ?? {}))

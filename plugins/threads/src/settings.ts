@@ -33,8 +33,7 @@ export const ThreadsConfig = Schema.Struct({
     default: true,
   }),
   settleAfterHours: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 8760 }))).annotate({
-    description:
-      'Hours without a write before a thread counts as done: the thread list draws it under Done, and `threads.housekeeping` reports it. Default 6.',
+    description: 'Hours without a write before a thread counts as done: the thread list draws it under Done, and `threads.housekeeping` reports it. Default 6.',
     default: 6,
   }),
   waitingAfterMinutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1440 }))).annotate({

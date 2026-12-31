@@ -10,7 +10,8 @@ export const FederationSettings = Schema.Struct({
   publicUrl: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^(?:https?|relays?):\/\/[^\s]+$/))),
   /** What is redacted before anything leaves through federation. Default: on, built-in secret shapes plus the home path as `~`. */
   redaction: Schema.optionalKey(RedactionSettings).annotate({
-    description: 'What federation redacts from every call to another installation, answer and stream: on by default with credential shapes and the home folder as ~.',
+    description:
+      'What federation redacts from every call to another installation, answer and stream: on by default with credential shapes and the home folder as ~.',
   }),
   /**
    * How long one request to a peer may take before it fails as unreachable, in milliseconds. Default 10 000; a wedged

@@ -135,8 +135,7 @@ const bunPty = Effect.fn('pty spawn bun')(function* (bun: BunRuntime, options: P
           },
         },
       }),
-    catch: error =>
-      new PtyUnavailable({ message: messageOf(error), hint: 'Check that the shell and the working folder exist, then open the terminal again.' }),
+    catch: error => new PtyUnavailable({ message: messageOf(error), hint: 'Check that the shell and the working folder exist, then open the terminal again.' }),
   })
   const terminal = spawned.terminal
   if (terminal === undefined) {
@@ -200,8 +199,7 @@ const nodePty = Effect.fn('pty spawn node')(function* (options: PtyOptions) {
         cwd: options.cwd,
         env: terminalEnv(options.env),
       }),
-    catch: error =>
-      new PtyUnavailable({ message: messageOf(error), hint: 'Check that the shell and the working folder exist, then open the terminal again.' }),
+    catch: error => new PtyUnavailable({ message: messageOf(error), hint: 'Check that the shell and the working folder exist, then open the terminal again.' }),
   })
 
   const opened: Pty = {

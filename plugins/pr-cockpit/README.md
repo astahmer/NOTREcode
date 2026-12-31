@@ -27,17 +27,17 @@ timers or polls. The distribution still includes the plugin and its assets, so t
 notre plugins enable pr-cockpit-github
 ```
 
-This turns on PR Cockpit and its GitHub plugin together. You can also use the switch in **Settings › Plugins**. To turn
+This enables PR Cockpit and its GitHub plugin together. You can also use the switch in **Settings › Plugins**. To turn
 on the panels alone, run `notre plugins enable pr-cockpit`: PR Cockpit then has no code host to read, and the panels
 say:
 
-> PR Cockpit has no code host to read. Turn on PR Cockpit for GitHub with `notre plugins enable pr-cockpit-github` or in Settings › Plugins, then select Refresh.
+> PR Cockpit has no code host to read. Enable PR Cockpit for GitHub with `notre plugins enable pr-cockpit-github` or in Settings › Plugins, then select Refresh.
 
 Then press **Pull requests** in the left rail, or run **Open pull requests** from the palette (⌘K).
 
 ## Requirements
 
-1. **A code host plugin**, to read pull requests. Without one the panels name the plugin to turn on. Today only GitHub
+1. **A code host plugin**, to read pull requests. Without one the panels name the plugin to enable. Today only GitHub
    on `github.com` has one: PR Cockpit for GitHub (`pr-cockpit-github`).
 2. **`git`**, to read each project's `origin` remote, and **`ssh`** when that remote uses a host alias from
    `~/.ssh/config` (`git@github-work:acme/app.git`): `ssh -G` names the real host.
@@ -69,10 +69,10 @@ changing labels, editing the title or description, and marking files viewed. Lin
 thread is written in NOTREcode's own store on this server; nothing goes to the code host. The plugin gives no agent tool,
 no MCP tool and no generated command at all: every operation is for the interface only.
 
-## Turn it off
+## Disable it
 
-Turning off PR Cockpit while a code host plugin requires it is refused with the names of the plugins that require it.
-Turn off the code host plugin first with `notre plugins disable pr-cockpit-github`, or turn off PR Cockpit and every
+Disabling PR Cockpit while a code host plugin requires it is refused with the names of the plugins that require it.
+Disable the code host plugin first with `notre plugins disable pr-cockpit-github`, or disable PR Cockpit and every
 plugin that requires it with:
 
 ```sh
