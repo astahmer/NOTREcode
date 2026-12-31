@@ -162,6 +162,11 @@ export const Dock = Schema.Struct({
    * key or the palette brings it back. Omitted means the rail shows.
    */
   rail: Schema.optionalKey(Schema.Boolean),
+  /**
+   * `false`: the dock's list draws no group header (title, grip, menu): its panel is the whole column, as t3code's thread
+   * sidebar; the area's top bar keeps the hide button. Omitted means the header shows.
+   */
+  header: Schema.optionalKey(Schema.Boolean),
 })
 export type Dock = typeof Dock.Type
 

@@ -18,7 +18,7 @@ import { emptyDocument, registerDemoKinds } from './ui-host.ts'
  */
 
 /** A thread in the stage, two views in the left dock, folded or open. */
-const layoutOf = (options: { readonly collapsed: boolean; readonly rail?: boolean; readonly tabs?: boolean }): Layout => {
+const layoutOf = (options: { readonly collapsed: boolean; readonly rail?: boolean; readonly header?: boolean; readonly tabs?: boolean }): Layout => {
   const center = Layouts.openPanel(emptyLayout, { kind: 'thread', params: { threadId: 't1' } })
   const first = Layouts.openPanel(center, { kind: 'thread', params: { threadId: 't2' }, to: { _tag: 'Dock', side: 'left', index: 0 } })
   const second = Layouts.openPanel(first, { kind: 'thread', params: { threadId: 't3' }, to: { _tag: 'Dock', side: 'left', index: 1 } })
@@ -27,7 +27,14 @@ const layoutOf = (options: { readonly collapsed: boolean; readonly rail?: boolea
   return {
     ...folded,
     ...(options.tabs === undefined ? {} : { tabs: options.tabs }),
-    docks: { ...docks, left: { ...docks.left, ...(options.rail === undefined ? {} : { rail: options.rail }) } },
+    docks: {
+      ...docks,
+      left: {
+        ...docks.left,
+        ...(options.rail === undefined ? {} : { rail: options.rail }),
+        ...(options.header === undefined ? {} : { header: options.header }),
+      },
+    },
   }
 }
 
@@ -93,6 +100,17 @@ describe('a layout without rail or tab strips', () => {
       const s = yield* resolve(layoutOf({ collapsed: true, rail: false }))
       s.expect(Locator.attr('data-wb-rail', 'left')).toBeAbsent()
       s.expect(Locator.attr('data-wb-dock-stack', 'left')).toBeAbsent()
+    }),
+  )
+
+  it.effect('`header: false` draws the dock’s panels without their group header, and the header shows by default', () =>
+    Effect.gen(function* () {
+      const bare = yield* resolve(layoutOf({ collapsed: false, rail: false, header: false }))
+      bare.expect(Locator.attr('data-wb-dock-stack', 'left')).toExist()
+      bare.expect(Locator.attr('data-wb-dock-header', 'left')).toBeAbsent()
+      bare.expect(Locator.inside(Locator.attr('data-wb-dock', 'left'), Locator.attr('data-wb-body'))).toExist()
+      const headed = yield* resolve(layoutOf({ collapsed: false, rail: false }))
+      headed.expect(Locator.attr('data-wb-dock-header', 'left')).toExist()
     }),
   )
 

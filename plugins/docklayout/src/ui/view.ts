@@ -2491,6 +2491,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       readonly size: number
       readonly stacked: boolean
       readonly hideButton: boolean
+      /** `false` when the dock says `header: false`: the pane is its panel alone. */
+      readonly header: boolean
     }): Out => {
       const { side, group, shown } = options
       const title = titleOf(shown)
@@ -2507,73 +2509,74 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         .attr('data-active-group', String(model.layout.active === group.id))
         .attr('aria-label', `${title} sidebar`)
         .children(
-          h.div
-            .class(styles.dockHeader)
-            .attr('data-wb-dock-header', side)
-            // JetBrains' tool-window title: a right click opens the sidebar's own menu, Hide the sidebar in it (its rail icon's
-            // own menu and × hide the view from the rail).
-            .attr('data-menu-point', openedAt(model.menu === menuKey))
-            .on('contextmenu', rightClicked(menuKey), { preventDefault: true })
-            .children(
-              h.span
-                .class(styles.dockHandle, grabHandle)
-                .attr('data-wb-dock-handle', '')
-                .attr('aria-hidden', 'true')
-                .on('pointerdown', pointer =>
-                  pointer.button === 0 ? wrap(LayoutMessage.PressedTab({ panel: shown.id, x: pointer.x, y: pointer.y, button: 0 })) : undefined,
-                )
-                .children(h.span.class(gripGlyph).attr('data-grip-glyph', ''), inputs.tabLabel?.(shown) ?? h.span.class(styles.grow).children(title)),
-              h.div.class(styles.actions).children(
-                panelActions.shown.map(actionButton),
-                h.button
-                  .attr('type', 'button')
-                  .class(styles.iconButton)
-                  .attr('id', `wb-menu-${group.id}-button`)
-                  .attr('aria-label', 'Sidebar actions')
-                  .attr('aria-haspopup', 'menu')
-                  .attr('aria-expanded', String(model.menu === menuKey))
-                  .attr('data-wb-menu', group.id)
-                  .on('click', wrap(LayoutMessage.ToggledMenu({ menu: menuKey })))
-                  .children(glyph('more')),
-                // The area's top bar, when there is one, owns the hide button (DSH draws one, at the top left).
-                options.hideButton &&
+          options.header &&
+            h.div
+              .class(styles.dockHeader)
+              .attr('data-wb-dock-header', side)
+              // JetBrains' tool-window title: a right click opens the sidebar's own menu, Hide the sidebar in it (its rail icon's
+              // own menu and × hide the view from the rail).
+              .attr('data-menu-point', openedAt(model.menu === menuKey))
+              .on('contextmenu', rightClicked(menuKey), { preventDefault: true })
+              .children(
+                h.span
+                  .class(styles.dockHandle, grabHandle)
+                  .attr('data-wb-dock-handle', '')
+                  .attr('aria-hidden', 'true')
+                  .on('pointerdown', pointer =>
+                    pointer.button === 0 ? wrap(LayoutMessage.PressedTab({ panel: shown.id, x: pointer.x, y: pointer.y, button: 0 })) : undefined,
+                  )
+                  .children(h.span.class(gripGlyph).attr('data-grip-glyph', ''), inputs.tabLabel?.(shown) ?? h.span.class(styles.grow).children(title)),
+                h.div.class(styles.actions).children(
+                  panelActions.shown.map(actionButton),
                   h.button
                     .attr('type', 'button')
                     .class(styles.iconButton)
-                    .attr('aria-label', side === 'left' ? 'Hide the left sidebar' : 'Hide the right sidebar')
-                    .attr('data-tip', 'Ctrl+Alt+B')
-                    .attr('data-wb-dock-toggle', side)
-                    .on('click', wrap(LayoutMessage.ToggledDock({ side })))
-                    .children(glyph('sidebar')),
-                model.menu === menuKey &&
-                  kitMenu({
-                    id: `wb-menu-${group.id}`,
-                    label: 'Sidebar actions',
-                    actions: panelActions.folded,
-                    entries: [
-                      ...dockActions[side].filter(offers(shown)).map(item => ({
-                        label: item.title,
-                        icon: menuIcon(item.action),
-                        mark: ['data-wb-action', item.action] as const,
-                        message: wrap(LayoutMessage.ChoseGroupAction({ group: group.id, action: item.action })),
-                      })),
-                      // Collapse folds the column, its icon staying; the rail icon's own menu has Hide from rail.
-                      {
-                        label: 'Collapse',
-                        icon: menuIcon('toLeft'),
-                        mark: ['data-wb-dock-toggle', side] as const,
-                        message: wrap(LayoutMessage.ToggledDock({ side })),
-                      },
-                      {
-                        label: `Close ${title}`,
-                        icon: menuIcon('close'),
-                        mark: ['data-wb-action', 'closeTab'] as const,
-                        message: wrap(LayoutMessage.ClosedTab({ panel: shown.id })),
-                      },
-                    ],
-                  }),
+                    .attr('id', `wb-menu-${group.id}-button`)
+                    .attr('aria-label', 'Sidebar actions')
+                    .attr('aria-haspopup', 'menu')
+                    .attr('aria-expanded', String(model.menu === menuKey))
+                    .attr('data-wb-menu', group.id)
+                    .on('click', wrap(LayoutMessage.ToggledMenu({ menu: menuKey })))
+                    .children(glyph('more')),
+                  // The area's top bar, when there is one, owns the hide button (DSH draws one, at the top left).
+                  options.hideButton &&
+                    h.button
+                      .attr('type', 'button')
+                      .class(styles.iconButton)
+                      .attr('aria-label', side === 'left' ? 'Hide the left sidebar' : 'Hide the right sidebar')
+                      .attr('data-tip', 'Ctrl+Alt+B')
+                      .attr('data-wb-dock-toggle', side)
+                      .on('click', wrap(LayoutMessage.ToggledDock({ side })))
+                      .children(glyph('sidebar')),
+                  model.menu === menuKey &&
+                    kitMenu({
+                      id: `wb-menu-${group.id}`,
+                      label: 'Sidebar actions',
+                      actions: panelActions.folded,
+                      entries: [
+                        ...dockActions[side].filter(offers(shown)).map(item => ({
+                          label: item.title,
+                          icon: menuIcon(item.action),
+                          mark: ['data-wb-action', item.action] as const,
+                          message: wrap(LayoutMessage.ChoseGroupAction({ group: group.id, action: item.action })),
+                        })),
+                        // Collapse folds the column, its icon staying; the rail icon's own menu has Hide from rail.
+                        {
+                          label: 'Collapse',
+                          icon: menuIcon('toLeft'),
+                          mark: ['data-wb-dock-toggle', side] as const,
+                          message: wrap(LayoutMessage.ToggledDock({ side })),
+                        },
+                        {
+                          label: `Close ${title}`,
+                          icon: menuIcon('close'),
+                          mark: ['data-wb-action', 'closeTab'] as const,
+                          message: wrap(LayoutMessage.ClosedTab({ panel: shown.id })),
+                        },
+                      ],
+                    }),
+                ),
               ),
-            ),
           h.div
             .attr('role', 'tabpanel')
             .attr('id', `wb-panel-${group.id}`)
@@ -2729,7 +2732,14 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         .children(
           ...panes.flatMap(pane => [
             pane.top ? null : stackSplitter(side, split),
-            dockPane({ side, ...pane, size: stacked ? (pane.top ? split : 1 - split) : 1, stacked, hideButton: pane.top && top === null }),
+            dockPane({
+              side,
+              ...pane,
+              size: stacked ? (pane.top ? split : 1 - split) : 1,
+              stacked,
+              hideButton: pane.top && top === null,
+              header: dock.header !== false,
+            }),
           ]),
           railed === null && foot !== null && h.div.class(styles.dockFoot).attr('data-wb-dock-foot', side).children(foot),
         )
