@@ -35,6 +35,7 @@ import { mcpServersCommand, mcpServersPopover, mcpServersSettingsSection } from 
 
 const server = (name: string, over: Partial<ServerStatus> = {}): ServerStatus => ({
   name,
+  source: 'configured',
   transport: 'stdio',
   target: 'npx -y @modelcontextprotocol/server-filesystem /work',
   state: 'connected',

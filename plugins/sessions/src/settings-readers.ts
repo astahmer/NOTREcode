@@ -44,6 +44,8 @@ export type HarnessTransport = StdioHarnessServer | HttpHarnessServer
 export interface HarnessMcpServer {
   readonly name: string
   readonly transport: HarnessTransport
+  /** The transport kind the file declares (`stdio`, `http`, `sse`, `ws`, …), when it names one; never a value. */
+  readonly declaredType?: string | undefined
 }
 
 export interface HarnessSettings {
@@ -105,13 +107,16 @@ const readToml = (text: string): { readonly value: Schema.Json } | { readonly in
 const claudeServer = (name: string, raw: Schema.Json): HarnessMcpServer | undefined => {
   const server = asObject(raw)
   if (server === undefined) return undefined
+  const declaredType = asString(server.type)
+  const declared = declaredType === undefined ? {} : { declaredType }
   const url = asString(server.url)
-  if (url !== undefined) return { name, transport: { kind: 'http', url, headerKeys: keysOf(server.headers), bearerEnv: undefined } }
+  if (url !== undefined) return { name, transport: { kind: 'http', url, headerKeys: keysOf(server.headers), bearerEnv: undefined }, ...declared }
   const command = asString(server.command)
   if (command === undefined) return undefined
   return {
     name,
     transport: { kind: 'stdio', command, args: asStrings(server.args), envKeys: keysOf(server.env), cwd: asString(server.cwd) },
+    ...declared,
   }
 }
 

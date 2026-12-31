@@ -47,12 +47,17 @@ export const ServerProblem = Schema.Struct({
 })
 export type ServerProblem = typeof ServerProblem.Type
 
+export const ServerSource = Schema.Literals(['configured', 'project'])
+export type ServerSource = typeof ServerSource.Type
+
 export const ServerStatus = Schema.Struct({
   name: Schema.String,
-  transport: Schema.Literals(['stdio', 'http']),
+  /** Where the server comes from: stored with mcp.servers.add (`configured`), or read from the project's `.mcp.json` (`project`). */
+  source: ServerSource,
+  transport: Schema.Literals(['stdio', 'http', 'sse', 'websocket', 'unknown']),
   /** The command (stdio) or URL (http); never header or environment values. */
   target: Schema.String,
-  state: Schema.Literals(['connected', 'failed', 'disconnected']),
+  state: Schema.Literals(['connected', 'failed', 'disconnected', 'unsupported', 'untrusted']),
   error: Schema.NullOr(Schema.String),
   /** Why it is not connected, for a person; `null` while it is connected or switched off. */
   problem: Schema.NullOr(ServerProblem),
@@ -61,6 +66,8 @@ export const ServerStatus = Schema.Struct({
   serverInfo: Schema.NullOr(Schema.Struct({ name: Schema.String, version: Schema.String })),
   /** `false`: switched off with mcp.servers.disable: kept configured, never connected, no tools until mcp.servers.enable. */
   enabled: Schema.Boolean,
+  /** Why a project server is unsupported or not loaded (unsupported transport, untrusted project, invalid file); omitted otherwise. */
+  reason: Schema.optionalKey(Schema.String),
 })
 export type ServerStatus = typeof ServerStatus.Type
 
@@ -236,7 +243,8 @@ export const mcpServersList = defineOperation({
   id: 'mcp.servers.list',
   kind: 'query',
   exposure: ['ui'],
-  description: 'Configured MCP servers: connection state, the operations their tools registered, and the last connection error.',
+  description:
+    'Configured MCP servers and, with projectMcpJson on for a trusted project, the servers in its .mcp.json (source project, or unsupported/untrusted with the reason): connection state, the operations their tools registered, and the last connection error.',
   input: Schema.Struct({}),
   output: Schema.Array(ServerStatus),
   error: ServersError,

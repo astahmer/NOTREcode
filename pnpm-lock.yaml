@@ -8032,6 +8032,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
+      '@notrecode/sessions':
+        specifier: workspace:*
+        version: link:../sessions
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../packages/storage

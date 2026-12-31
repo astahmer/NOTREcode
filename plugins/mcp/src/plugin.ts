@@ -7,12 +7,13 @@ import { type AnyOperation } from '@notrecode/kernel/operation'
 import { type Plugin } from '@notrecode/kernel/plugin'
 import { processState } from '@notrecode/kernel/process-state'
 import { secretsRemove, secretsSet } from '@notrecode/runtime-contracts/secret-backends'
+import { PluginControl, RuntimeConfig } from '@notrecode/runtime-contracts/services'
 import { effectiveMode } from '@notrecode/runtime-contracts/approval-mode'
 import { ApprovalModes } from '@notrecode/runtime-contracts/approvals'
 import { Secrets } from '@notrecode/runtime-contracts/secrets'
 import { HostLifetime } from '@notrecode/runtime-contracts/services'
 import { migrate, rewriteInBatches } from '@notrecode/storage'
-import { type Duration, Effect, Option, Record, Redacted, Schema, Stream } from 'effect'
+import { type Duration, Effect, type FileSystem, Option, type Path, Record, Redacted, Schema, Stream } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import { defaultExposures, listTools, ToolCatalog } from './catalog.ts'
@@ -51,6 +52,7 @@ import {
 import { codemodeRunId } from '@notrecode/runtime-contracts/codemode-turn'
 import { toolsCall, toolsDescribe, toolsIds, toolsSurface, type SurfaceChannel, type ToolSurface } from './contracts/tools.ts'
 import { type EventHub, makeEventHub } from './events.ts'
+import { loadProjectServers } from './project-servers.ts'
 import { versionOf } from './version.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { McpServerAsks, type ReadStored, ServerAliases, type TurnOperations } from '@notrecode/runtime-contracts/mcp-server-asks'
@@ -70,6 +72,12 @@ export interface McpPluginOptions {
   readonly callerWrites?: 'ask' | 'guards'
   /** How each channel lists tools (`tools.surface`): every tool, or a core plus search/describe/call past a size. Default `auto`. */
   readonly surfaces?: Partial<Record.ReadonlyRecord<SurfaceChannel, ToolSurface>>
+  /** Load the servers in a trusted project's `.mcp.json`. Default false. */
+  readonly projectMcpJson?: boolean
+  /** The project whose `.mcp.json` may load; default: the runtime's `RuntimeConfig.project`. */
+  readonly project?: string | null
+  /** Whether that project is trusted; default: the runtime's `PluginControl.projectTrusted` (untrusted when absent). */
+  readonly projectTrusted?: Effect.Effect<boolean>
 }
 
 /** The name the MCP client reports (`clientInfo.name`): its participant id without the `mcp:` prefix. */
@@ -432,7 +440,9 @@ type Loaded = {
  */
 const loadedLast = processState({ key: '@notrecode/mcp/plugin#loadedLast', make: () => new WeakMap<SqlClient.SqlClient, Loaded>() })
 
-export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlClient | ChildProcessSpawner.ChildProcessSpawner | Secrets> => {
+export const mcpPlugin = (
+  options: McpPluginOptions = {},
+): Plugin<SqlClient.SqlClient | ChildProcessSpawner.ChildProcessSpawner | Secrets | FileSystem.FileSystem | Path.Path> => {
   const events: EventHub = makeEventHub({ retain: options.retainEvents ?? 256 })
   /** The store and secrets of the generation that set up last: a token refresh between calls reads them. */
   let signIn: { readonly store: ReturnType<typeof makeStore>; readonly secrets: Secrets['Service'] } | undefined
@@ -490,20 +500,41 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
       const standing = makeStandingApprovals(sql)
       const stored = yield* store.all
       const switchedOff = yield* store.disabled
-      const configs = stored.filter(config => !switchedOff.has(config.name))
+      const runtime = yield* Effect.serviceOption(RuntimeConfig)
+      const control = yield* Effect.serviceOption(PluginControl)
+      let project: string | null = null
+      if (options.projectMcpJson === true) {
+        if (options.project !== undefined) project = options.project
+        else if (Option.isSome(runtime)) project = runtime.value.project
+        else if (Option.isSome(control)) project = control.value.project
+      }
+      let trusted = false
+      if (options.projectMcpJson === true && project !== null) {
+        const verdict = options.projectTrusted ?? (Option.isSome(control) ? control.value.projectTrusted : Effect.succeed(false))
+        trusted = yield* verdict.pipe(Effect.orElseSucceed(() => false))
+      }
+      const projectLoad = options.projectMcpJson === true && project !== null ? yield* loadProjectServers({ project, trusted }) : { configs: [], statuses: [] }
+      const storedNames = new Set(stored.map(config => config.name))
+      const projectServers = projectLoad.configs.filter(server => !storedNames.has(server.config.name))
+      const projectStatuses = projectLoad.statuses.filter(status => !storedNames.has(status.name))
+      const projectNames = new Set(projectServers.map(server => server.config.name))
+      const all = [...stored.filter(config => !switchedOff.has(config.name)).map(config => ({ config, source: 'configured' as const })), ...projectServers]
+      const allConfigs = all.map(entry => entry.config)
       // A one-shot command rarely calls an MCP tool, and it would wait at its end for every server it started to exit.
       const short = (yield* HostLifetime).takesRuns === false
-      const saved = configs.length === 0 ? new Map<string, string>() : yield* store.savedTools(configs)
+      const saved = allConfigs.length === 0 ? new Map<string, string>() : yield* store.savedTools(allConfigs)
       const leased =
-        configs.length === 0
+        all.length === 0
           ? []
           : yield* Effect.flatMap(poolFor, connections =>
-              Effect.forEach(configs, config => connections.lease({ config, saved: saved.get(config.name), deferred: short }), { concurrency: 'unbounded' }),
+              Effect.forEach(all, entry => connections.lease({ config: entry.config, saved: saved.get(entry.config.name), deferred: short, source: entry.source }), {
+                concurrency: 'unbounded',
+              }),
             )
       yield* Effect.forEach(
-        configs.flatMap((config, index) => {
+        all.flatMap((entry, index) => {
           const listed = leased[index]?.listed
-          return listed === undefined || listed === saved.get(config.name) ? [] : [{ config, listed }]
+          return listed === undefined || listed === saved.get(entry.config.name) ? [] : [{ config: entry.config, listed }]
         }),
         each => store.saveTools(each.config, each.listed),
       )
@@ -515,6 +546,7 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
       /** A server switched off: what it is, and nothing connected. */
       const offStatus = (config: ServerConfig): ServerStatus => ({
         name: config.name,
+        source: 'configured',
         transport: config.transport._tag === 'Stdio' ? 'stdio' : 'http',
         target: McpServerAsks.displayTarget(config),
         state: 'disconnected',
@@ -526,7 +558,8 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
       })
       switchedOffStatuses = stored.filter(config => switchedOff.has(config.name)).map(offStatus)
       /** Every server as the generation loaded last reports it (a refresh replaces both lists before it returns). */
-      const everyStatus = () => [...leases.map(lease => lease.status), ...switchedOffStatuses].toSorted((left, right) => left.name.localeCompare(right.name))
+      const everyStatus = () =>
+        [...leases.map(lease => lease.status), ...switchedOffStatuses, ...projectStatuses].toSorted((left, right) => left.name.localeCompare(right.name))
       const statusOf = (name: string) => everyStatus().find(status => status.name === name)
       /** Connects the servers this command only listed so far; true when their tools are not the ones listed. */
       const connectDeferred = (name?: string) => (short ? Effect.flatMap(poolFor, connections => connections.connectDeferred(name)) : Effect.succeed(false))
@@ -700,7 +733,7 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
           name: 'pool',
           run: input =>
             Effect.gen(function* () {
-              if (input.name !== undefined && !(yield* store.has(input.name)))
+              if (input.name !== undefined && !(yield* store.has(input.name)) && !projectNames.has(input.name))
                 return yield* new McpServerNotFound({
                   name: McpServerAsks.displayName(input.name),
                   message: `no MCP server named ${McpServerAsks.displayName(input.name)}; mcp.servers.list shows the configured ones`,

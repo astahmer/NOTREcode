@@ -153,6 +153,31 @@
       ]
     },
     {
+      "id": "project-mcp-json",
+      "title": "A trusted project's .mcp.json loads its MCP servers",
+      "summary": "With projectMcpJson on (off by default; the NOTREclaude pack turns it on), a trusted project's .mcp.json is read through the sessions plugin's Claude settings reader and its servers join mcp.servers.list with source project and register their tools as mcp.<name>.<tool> operations, without being stored in mcp_servers. Environment and header values are never copied in clear: each becomes the same secret:ALIAS reference the settings importer uses, and a server whose secret is unset waits with the notre secrets set <ALIAS> command in its problem. An unsupported transport (SSE, WebSocket) is listed as unsupported with its reason, never dropped; an untrusted project loads nothing and lists a notice naming notre trust; turning the setting off removes the project servers again.",
+      "surfaces": ["agent", "mcp", "cli", "server"],
+      "operations": ["mcp.servers.list"],
+      "settings": ["mcp.projectMcpJson"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/mcp/test/project-mcp.test.ts",
+          "test": "trusted: loads its servers, marks them project, never shows a secret value, reports missing secrets and unsupported transports"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/mcp/test/project-mcp.test.ts",
+          "test": "untrusted: loads nothing and says which trust command to run"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/mcp/test/project-mcp.test.ts",
+          "test": "off: loads no project server, and turning the setting off removes servers already loaded"
+        }
+      ]
+    },
+    {
       "id": "oauth-sign-in",
       "title": "Sign in to a remote MCP server once",
       "summary": "`notre mcp sign-in <name>` signs in to a remote MCP server with OAuth in a browser, as Claude Code, Codex and t3code do: the server's protected-resource and authorization-server metadata name the endpoints, notrecode registers itself as a client when the provider allows it, and the code comes back to a loopback redirect through PKCE. The tokens are stored as secret references (MCP_<NAME>_TOKEN, MCP_<NAME>_REFRESH), never answered, printed or traced; the server's Authorization header points at the reference, a refused access token is refreshed once on the next connect, and `notre mcp sign-out <name>` deletes both. Only a person signs in.",

@@ -348,6 +348,7 @@ interface PlannedTransport {
   readonly secrets: ReadonlyArray<string>
 }
 
+/** The mcp server transport a harness file describes, with every environment or header value a `secret:ALIAS` reference. */
 const transportInput = (name: string, transport: HarnessTransport): PlannedTransport => {
   if (transport.kind === 'stdio') {
     const secrets = transport.envKeys.map(key => secretAlias(name, key))
@@ -465,6 +466,11 @@ const reasonOfServer = (status: ImportStatus, bearer: string | null): string | n
   if (status === 'same') return bearer ?? 'an MCP server with the same transport is already configured'
   if (status === 'differs') return bearer ?? 'importing replaces this server configuration and uses all its tools without resource subscriptions'
   return bearer
+}
+
+/** The `mcp.servers.add` transport a harness file's server maps to, shared with the mcp plugin's project `.mcp.json` loader. */
+export class PlannedTransports {
+  static readonly fromHarness = transportInput
 }
 
 /** Everything importing `settings` would do, in a stable order: MCP servers, deny rules, approval mode, model. */

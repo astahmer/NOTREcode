@@ -25,5 +25,10 @@ export const McpConfig = Schema.Struct({
       description: 'The Streamable HTTP MCP endpoint on the server profile, authenticated by `server.tokens`; `notre mcp serve` forwards to it. On by default.',
     },
   ),
+  projectMcpJson: Schema.optionalKey(Schema.Boolean).annotate({
+    description:
+      "Load the servers in a trusted project's `.mcp.json` automatically: their tools become `mcp.<name>.<tool>` operations and they show in mcp.servers.list with source `project`. Environment and header values become `secret:ALIAS` references (never copied in clear); an unsupported transport (SSE, WebSocket) is listed as unsupported; an untrusted project loads nothing and names `notre trust`. Off by default: only a NOTREclaude pack or a person turns it on.",
+    default: false,
+  }),
 })
 export type McpConfig = typeof McpConfig.Type

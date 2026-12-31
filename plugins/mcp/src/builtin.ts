@@ -32,7 +32,7 @@ export const mcpBuiltin = {
   description: 'Tool exposure (tools.list), MCP servers as mcp.<server>.<tool> operations (mcp.servers.*), events.watch, and the MCP endpoint.',
   enabledByDefault: true,
   config: McpConfig,
-  personSettings: ['enabled', 'callerWrites'],
+  personSettings: ['enabled', 'callerWrites', 'projectMcpJson'],
   manifest: {
     tags: ['integrations', 'agents'] as const,
     area: 'models' as const,
@@ -46,6 +46,7 @@ export const mcpBuiltin = {
     if (config.exposeReadToolsFrom !== undefined) options.exposeReadToolsFrom = config.exposeReadToolsFrom
     if (config.defaultExposures !== undefined) options.defaultExposures = config.defaultExposures
     if (config.callerWrites !== undefined) options.callerWrites = config.callerWrites
+    if (config.projectMcpJson !== undefined) options.projectMcpJson = config.projectMcpJson
     if (config.surface !== undefined) options.surfaces = { mcp: config.surface }
 
     return [withCatalog((await import('./plugin.ts')).mcpPlugin(options))]

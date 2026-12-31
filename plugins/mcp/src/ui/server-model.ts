@@ -9,12 +9,12 @@ import { type HttpServer, ServerConfig, type ServerConfigReport, type ServerStat
  */
 
 /** Where a state sits: what needs a person first. */
-const stateRank = { failed: 0, disconnected: 1, connected: 2 } satisfies Readonly<Record<ServerStatus['state'], number>>
+const stateRank = { failed: 0, unsupported: 1, untrusted: 1, disconnected: 2, connected: 3 } satisfies Readonly<Record<ServerStatus['state'], number>>
 
 const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? '' : 's'}`
 
 /** A server switched off sits after every live one: nobody needs to act on it. */
-const rankOf = (row: ServerStatus) => (row.enabled ? stateRank[row.state] : 3)
+const rankOf = (row: ServerStatus) => (row.enabled ? stateRank[row.state] : 4)
 
 const sorted = (rows: ReadonlyArray<ServerStatus>): ReadonlyArray<ServerStatus> =>
   rows.toSorted((left, right) => rankOf(left) - rankOf(right) || left.name.localeCompare(right.name))
@@ -23,6 +23,8 @@ const sorted = (rows: ReadonlyArray<ServerStatus>): ReadonlyArray<ServerStatus> 
 const statusLine = (row: ServerStatus): string => {
   if (!row.enabled) return 'Off'
   if (row.state === 'connected') return `Connected · ${plural(row.operations.length, 'tool')}`
+  if (row.state === 'unsupported') return row.problem?.summary ?? 'Unsupported'
+  if (row.state === 'untrusted') return row.problem?.summary ?? 'Project not trusted'
   return row.problem?.summary ?? (row.state === 'disconnected' ? 'Disconnected' : 'Couldn’t connect')
 }
 
