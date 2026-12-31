@@ -7,39 +7,60 @@ import { packsInstall, packsList, packsPreview, packsRemove, pluginsConfigure, p
 import { managerBuiltins, scratch, session } from './harness.ts'
 import { decodePack, packFolder } from './pack-skeleton.ts'
 
-/** The plugins Codex has an equivalent of that this runtime ships as built-ins. */
+/** The plugins that match a Codex feature, in the order of the README table that names each one's source. */
 const enabledIds = [
   'cli-repl',
   'cli-headless',
   'threads',
   'sessions',
+  'runs',
   'agent-loop',
   'agent-runtimes',
   'ai-accounts',
   'models',
   'policies',
+  'decide',
+  'tools',
+  'web-tools',
+  'artifacts',
   'workspace',
-  'checkpoints',
   'reviews',
   'code-viewer',
+  'diagrams',
   'processes',
+  'processes-supervisor',
   'delegation',
+  'agent-presets',
   'side-chat',
   'agent-plan',
   'goals',
   'triggers',
   'instructions',
   'skills',
+  'prompt-stash',
   'external-hooks',
   'mcp',
   'memory',
   'usage',
+  'thread-titles',
+  'config',
+  'plugin-manager',
+  'doctor',
+  'health',
+  'secrets',
+  'secret-stores',
+  'cloud-sessions',
+  'web-app',
+  'web-auth',
+  'web',
+  'ui-host',
+  'docklayout',
+  'themes',
 ]
 
-/** The core and TUI surface plugins the pack must never disable (audit §3). */
+/** The core and surface plugins the pack must never disable: boot, the TUI and the desktop-app shell need them. */
 const neverDisabled = [
   'cli-repl',
-  'participants',
   'config',
   'storage-libsql',
   'threads',
@@ -109,8 +130,8 @@ describe('the NOTREcodex pack', () => {
       assert.deepStrictEqual(ids, [...new Set(ids)], 'no plugin is named twice')
       const enabled = plugins.filter(plugin => plugin.enabled !== false).map(plugin => plugin.id)
       const disabled = plugins.filter(plugin => plugin.enabled === false).map(plugin => plugin.id)
-      assert.deepStrictEqual(enabled, enabledIds, 'the Codex-equivalent built-ins stay on')
-      assert.strictEqual(disabled.length, 99, 'every Phase 0 audit §3 disable candidate is turned off')
+      assert.deepStrictEqual(enabled, enabledIds, 'only the built-ins that match a Codex feature are on')
+      assert.strictEqual(disabled.length, 110, 'every built-in with no Codex feature is turned off')
       assert.deepStrictEqual(disabled, [...new Set(disabled)])
       assert.deepStrictEqual(disabled, disabled.toSorted(), 'the disabled list reads in a stable order')
       assert.deepStrictEqual(ids, [...enabled, ...disabled])
@@ -122,11 +143,51 @@ describe('the NOTREcodex pack', () => {
         'approvals.mode': 'auto-edit',
         'approvals.cycle': ['ask', 'auto-edit', 'full-access'],
         'approvals.cycleFullAccess': 'always',
+        'tui.statusLine': { items: ['model', 'effort', 'folder', 'thread-name'] },
       })
       assert.deepStrictEqual(plugins.find(plugin => plugin.id === 'cli-repl')?.config, { aliases: expectedAliases })
       for (const plugin of plugins) {
         assert.isUndefined(plugin.source, `${plugin.id}: a built-in needs no source`)
       }
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('names every built-in, and turns one on only when the README table names the Codex feature it matches and its source', () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path
+      const { document, readme } = yield* decodePack(packFolder(path, 'notrecodex'))
+      const plugins = document.plugins ?? []
+      const enabled = plugins.filter(plugin => plugin.enabled !== false).map(plugin => plugin.id)
+
+      const rows = readme
+        .split('\n')
+        .map(line => /^\| `([a-z0-9-]+)` +\| (.+?) +\| `(codex-rs\/[^`]+)` +\|$/.exec(line))
+        .filter(match => match !== null)
+      for (const [line, , feature] of rows) assert.isAbove(feature?.trim().length ?? 0, 2, `${line}: the row names a Codex feature`)
+      assert.deepStrictEqual(
+        rows.map(([, id]) => id),
+        enabled,
+        'a plugin is on exactly when the README table has its row, in the same order',
+      )
+      assert.include(readme, 'openai/codex at `cfbdbdc` on 2026-12-31', 'the table says which Codex revision it was read in, and when')
+
+      const builtinIds = withConfigBuiltin(managerBuiltins).map(builtin => builtin.id)
+      assert.sameMembers(
+        plugins.map(plugin => plugin.id),
+        builtinIds,
+        'the pack names every built-in of this runtime and nothing else, so a new built-in is decided, never left on by default',
+      )
+
+      const on = new Set(enabled)
+      const gaps = withConfigBuiltin(managerBuiltins)
+        .filter(builtin => on.has(builtin.id))
+        .flatMap(builtin =>
+          (builtin.manifest?.requires?.plugins ?? [])
+            .map(required => (typeof required === 'string' ? required : required.id))
+            .filter(required => builtinIds.includes(required) && !on.has(required))
+            .map(required => `${builtin.id} needs ${required}`),
+        )
+      assert.deepStrictEqual(gaps, [], 'a plugin the pack turns on never needs one it turns off: it would fail to load on install')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
@@ -177,14 +238,20 @@ describe('the NOTREcodex pack', () => {
             )
             assert.deepStrictEqual(
               plan.items.filter(item => item.kind === 'setting').map(item => `${item.action} ${item.id}`),
-              ['change cli.defaultInterface', 'add approvals.mode', 'add approvals.cycle', 'add approvals.cycleFullAccess'],
+              ['change cli.defaultInterface', 'add approvals.mode', 'add approvals.cycle', 'add approvals.cycleFullAccess', 'add tui.statusLine'],
             )
             assert.isTrue(plan.items.some(item => item.id === 'reviews' && item.action === 'change'))
 
             const listed = (yield* kernel.invoke(packsList, {})).find(pack => pack.name === 'notrecodex')
             assert.strictEqual(listed?.origin, 'builtin')
             assert.strictEqual(listed?.readme, document.readme)
-            assert.deepStrictEqual(listed?.contents.settings, ['cli.defaultInterface', 'approvals.mode', 'approvals.cycle', 'approvals.cycleFullAccess'])
+            assert.deepStrictEqual(listed?.contents.settings, [
+              'cli.defaultInterface',
+              'approvals.mode',
+              'approvals.cycle',
+              'approvals.cycleFullAccess',
+              'tui.statusLine',
+            ])
 
             const installed = yield* kernel.invoke(packsInstall, { source: folder, confirm: true })
             assert.deepStrictEqual(installed.installed, [], 'every plugin is a built-in')
