@@ -8,7 +8,7 @@ import { capture } from '../src/lkg/process.ts'
 import { ReleaseSwap } from '../src/lkg/swap.ts'
 
 /**
- * `notre upgrade` on a released binary: a local release fixture (the GitHub releases shape, over loopback) stands in for
+ * `notre update` on a released binary: a local release fixture (the GitHub releases shape, over loopback) stands in for
  * the repository, so what is proven is the swap itself — the newest `cli-v*` release is picked, its bytes are verified
  * against `SHA256SUMS`, they replace the running binary only after they boot, the bytes it replaced stay as the last
  * known good binary, and `--rollback` puts them back. A digest that does not match leaves the binary alone.
@@ -101,7 +101,7 @@ const installation = () =>
     return { scratch, target, store: path.join(scratch, 'lkg') }
   })
 
-describe('notre upgrade: the release binary', () => {
+describe('notre update: the release binary', () => {
   it.effect('installs the newest cli-v release over the running binary, keeps it as LKG, and --rollback restores it', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem

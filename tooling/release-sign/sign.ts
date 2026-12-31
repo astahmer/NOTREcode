@@ -6,7 +6,7 @@ import { SecureRandom, Signature } from 'effect/crypto'
  * beside it as `SHA256SUMS.sig` — base64 of the 64-byte signature, then a newline. The same primitive and key shape as
  * the task cache's per-machine keys (`tooling/cache/keys.ts`): one base64 seed is the secret, one base64 public key is
  * what a reader trusts. Here the seed is the release workflow's `secrets.NOTRECODE_RELEASE_SIGNING_KEY` and the public half
- * is the constant in `apps/cli/src/release-key.ts`, so `notre upgrade` can refuse a release nobody signed.
+ * is the constant in `apps/cli/src/release-key.ts`, so `notre update` can refuse a release nobody signed.
  *
  * A checksum published beside the bytes proves only that the two agree: whoever can publish can publish both. The
  * signature is what a keyholder had to make, so a leaked upload token, a compromised bucket or a rerouted mirror cannot

@@ -3,7 +3,7 @@ import { Host, type HostShape } from '@notrecode/host'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Option, Path, Ref, type Scope, Sink, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
-import { upgradeCommand } from '../src/commands/upgrade.ts'
+import { updateCommand } from '../src/commands/update.ts'
 import { serveRestart } from '../src/commands/serve-restart.ts'
 import { bufferedOutput } from '../src/output.ts'
 
@@ -52,7 +52,7 @@ const recordingSpawner = (ran: Ref.Ref<ReadonlyArray<string>>) =>
   )
 
 /**
- * A machine that reports itself as an npm install with a managed systemd unit in `home`: `notre upgrade --run --yes` then
+ * A machine that reports itself as an npm install with a managed systemd unit in `home`: `notre update --run --yes` then
  * has one update command to run and one unit that must be restarted, and both go through the recording spawner.
  */
 const machine = (host: HostShape, home: string): HostShape => ({
@@ -159,7 +159,7 @@ describe('serve restart after an update', () => {
     }),
   )
 
-  live('notre upgrade --run --yes restarts the unit that serves the machine, and prints the receipt', () =>
+  live('notre update --run --yes restarts the unit that serves the machine, and prints the receipt', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
@@ -172,8 +172,8 @@ describe('serve restart after an update', () => {
       const buffered = yield* bufferedOutput
       const host = machine(yield* Host, userHome)
 
-      yield* upgradeCommand
-        .upgrade({ version: '0.0.1', mode: 'apply', from: Option.none(), source: Option.none(), binaries: false, run: true, yes: true })
+      yield* updateCommand
+        .update({ version: '0.0.1', mode: 'apply', from: Option.none(), source: Option.none(), binaries: false, run: true, yes: true })
         .pipe(
           Effect.provide(buffered.layer),
           Effect.provideService(Host, host),
@@ -189,7 +189,7 @@ describe('serve restart after an update', () => {
     }),
   )
 
-  live('notre upgrade --run --yes says nothing about a service where no unit manages this machine', () =>
+  live('notre update --run --yes says nothing about a service where no unit manages this machine', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
@@ -197,8 +197,8 @@ describe('serve restart after an update', () => {
       const ran = yield* recorded()
       const buffered = yield* bufferedOutput
 
-      yield* upgradeCommand
-        .upgrade({ version: '0.0.1', mode: 'apply', from: Option.none(), source: Option.none(), binaries: false, run: true, yes: true })
+      yield* updateCommand
+        .update({ version: '0.0.1', mode: 'apply', from: Option.none(), source: Option.none(), binaries: false, run: true, yes: true })
         .pipe(
           Effect.provide(buffered.layer),
           Effect.provideService(Host, machine(yield* Host, path.join(root, 'home'))),

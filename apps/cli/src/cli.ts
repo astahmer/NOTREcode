@@ -514,10 +514,10 @@ const tool = Command.make(
 
 const lkgModule = () => import('./commands/lkg.ts')
 
-const upgradeModule = () => import('./commands/upgrade.ts')
+const updateModule = () => import('./commands/update.ts')
 
-const upgrade = Command.make(
-  'upgrade',
+const update = Command.make(
+  'update',
   {
     check: Flag.Boolean('check').pipe(Flag.withDefault(false), Flag.withDescription('Detect, build and preview only; change nothing.')),
     from: Flag.optional(Flag.String('from')).pipe(Flag.withDescription('A built dist folder (apps/cli/dist) instead of building the checkout.')),
@@ -534,8 +534,8 @@ const upgrade = Command.make(
     ),
   },
   config =>
-    run(upgradeModule, module =>
-      module.upgradeCommand.upgrade({
+    run(updateModule, module =>
+      module.updateCommand.update({
         version,
         mode: config.check ? 'check' : 'apply',
         from: config.from,
@@ -546,7 +546,7 @@ const upgrade = Command.make(
         allowUnsigned: config.allowUnsigned,
       }),
     ),
-).pipe(described('upgrade'))
+).pipe(described('update'))
 
 const lkg = (generated: Generated) =>
   Command.make('lkg').pipe(
@@ -901,7 +901,7 @@ const builders = [
   ['tools', (generated: Generated) => toolsGroup(generated)],
   ['tool', (generated: Generated) => generatedCommands.attach(generated, tool)],
   ['lkg', (generated: Generated) => lkg(generated)],
-  ['upgrade', () => upgrade],
+  ['update', () => update],
 ] as const
 
 /** The top-level words the hand-written tree builds: a contributed row under one of them is a verb, never a second root. */

@@ -720,7 +720,7 @@ export const doctorPlugin = definePlugin({
       return warn(
         'network',
         `the network is unreachable (${probed.reason}), so nothing that fetches will run; every local command still answers`,
-        'Nothing to fix for local work. The commands that reach out are `notre upgrade`, `notre setup` and `notre models catalog refresh`: check the connection and the DNS resolver when one of them is needed, then run `notre doctor` again.',
+        'Nothing to fix for local work. The commands that reach out are `notre update`, `notre setup` and `notre models catalog refresh`: check the connection and the DNS resolver when one of them is needed, then run `notre doctor` again.',
       )
     })
 

@@ -40,14 +40,14 @@ export const hostAbsence = (host: {
       cause: 'worker-outdated',
       sentence: 'Its NOTREcode is too old for this server, so its worker was refused.',
       next: 'Update NOTREcode on that machine, then start its worker again:',
-      command: 'notre upgrade',
+      command: 'notre update',
     }
   if (host.refused?.cause === 'server-outdated')
     return {
       cause: 'server-outdated',
       sentence: 'Its NOTREcode is newer than this server, so its worker was refused.',
       next: 'Update NOTREcode on this server, then restart it:',
-      command: 'notre upgrade',
+      command: 'notre update',
     }
   if (host.refused === null && host.lastSeenAt === 0)
     return {

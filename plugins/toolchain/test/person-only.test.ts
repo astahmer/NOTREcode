@@ -12,7 +12,7 @@ const upgradeAs = (participant: Invocation['participant']) =>
     Effect.map(refused => refused.message),
   )
 
-describe('toolchain.upgrade', () => {
+describe('toolchain.update', () => {
   it.effect('is for a person: an agent and someone acting for a person are refused before anything is read', () =>
     Effect.gen(function* () {
       const owner = { id: 'local', kind: 'human' } as const

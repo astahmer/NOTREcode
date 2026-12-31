@@ -172,14 +172,14 @@ shows the composition in one line (`full + web[plugins]`). `profiles.create --us
 
 Anything a reader cannot honour fails with its own error and a next step, never a raw Schema message:
 
-| Refused                                     | Error tag                   | The hint says                                                   |
-| ------------------------------------------- | --------------------------- | --------------------------------------------------------------- |
-| a loop, or a chain deeper than 8            | `ProfileCycle`              | which entry closes the loop, in the file that closes it         |
-| a profile that does not exist               | `ProfileMissing`            | create it, or pick one from `notre profiles list`               |
-| a `format`/`version` this build cannot read | `ProfileVersionUnsupported` | `notre upgrade`, or ask for a version 1 `notre profiles export` |
-| an unknown part (`full[nope]`)              | `ProfileOverlayIncomplete`  | the parts a profile has: `plugins, approvals, accounts`         |
-| a part the named profile never sets         | `ProfileOverlayIncomplete`  | keep only what it defines, or drop the brackets                 |
-| `extends` and `use` on one document         | `ProfileOverlayIncomplete`  | `extends` for one parent, `use` for several                     |
+| Refused                                     | Error tag                   | The hint says                                                  |
+| ------------------------------------------- | --------------------------- | -------------------------------------------------------------- |
+| a loop, or a chain deeper than 8            | `ProfileCycle`              | which entry closes the loop, in the file that closes it        |
+| a profile that does not exist               | `ProfileMissing`            | create it, or pick one from `notre profiles list`              |
+| a `format`/`version` this build cannot read | `ProfileVersionUnsupported` | `notre update`, or ask for a version 1 `notre profiles export` |
+| an unknown part (`full[nope]`)              | `ProfileOverlayIncomplete`  | the parts a profile has: `plugins, approvals, accounts`        |
+| a part the named profile never sets         | `ProfileOverlayIncomplete`  | keep only what it defines, or drop the brackets                |
+| `extends` and `use` on one document         | `ProfileOverlayIncomplete`  | `extends` for one parent, `use` for several                    |
 
 At boot these fold into one `InvalidConfig` (`config_invalid`) with the same message and hint, so `notre doctor` and a failed
 `notre` command name the same fix; `profiles.*` reports them in its own error family. The plan and its resolved order are in

@@ -3,7 +3,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { Effect, FileSystem, Option, Path } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
-import { toolchainPackageManagers, toolchainPlan, toolchainRequirements, toolchainUpgrade } from './contracts.ts'
+import { toolchainPackageManagers, toolchainPlan, toolchainRequirements, toolchainUpdate } from './contracts.ts'
 import { ToolchainOperations } from './operations.ts'
 import { Toolchain } from './toolchain.ts'
 
@@ -62,14 +62,14 @@ export const toolchainExposures = exposeTools({
             ],
           },
           '',
-          '{upgrades|yes:`notre toolchain upgrade <tool>` previews the chosen step; --apply runs it}{upgrades|no:`notre toolchain upgrade <tool>` previews a step; `notre config set toolchain.toolchainUpgrade true` lets --apply run it}',
+          '{upgrades|yes:`notre toolchain update <tool>` previews the chosen step; --apply runs it}{upgrades|no:`notre toolchain update <tool>` previews a step; `notre config set toolchain.toolchainUpdate true` lets --apply run it}',
         ],
       },
     },
     {
       _tag: 'Tool',
-      operation: toolchainUpgrade.id,
-      cli: { path: ['toolchain', 'upgrade'], positional: ['tool'] },
+      operation: toolchainUpdate.id,
+      cli: { path: ['toolchain', 'update'], positional: ['tool'] },
       render: {
         _tag: 'Text',
         lines: [
@@ -85,12 +85,12 @@ export const toolchainExposures = exposeTools({
 })
 
 /** The operations the plugin declares, so a loader that wraps it declares the same ones. */
-export const toolchainOperations = [toolchainRequirements, toolchainPackageManagers, toolchainPlan, toolchainUpgrade]
+export const toolchainOperations = [toolchainRequirements, toolchainPackageManagers, toolchainPlan, toolchainUpdate]
 
 /**
  * The developer tools a host is held to, as operations every channel reaches: the same `Toolchain` the doctor's `tools`
  * check reads, so a person, an agent and the doctor see one table, and the fix side of that check (`toolchain.plan`,
- * `toolchain.upgrade`). Loaded by its own `toolchain` built-in; `upgrades` is its `toolchainUpgrade` setting and
+ * `toolchain.update`). Loaded by its own `toolchain` built-in; `upgrades` is its `toolchainUpdate` setting and
  * `project` the directory whose `package.json` may raise a floor.
  */
 export const toolchainPlugin = (settings: { readonly upgrades: boolean; readonly project: string | null }) =>
@@ -123,7 +123,7 @@ export const toolchainPlugin = (settings: { readonly upgrades: boolean; readonly
           name: 'toolchain',
           run: () => ToolchainOperations.plan({ spawner, project, upgrades: settings.upgrades }).pipe(Effect.provideContext(services)),
         }),
-        contribute(toolchainUpgrade).impl({
+        contribute(toolchainUpdate).impl({
           name: 'toolchain',
           run: input => ToolchainOperations.upgrade({ spawner, project, upgrades: settings.upgrades, input }).pipe(Effect.provideContext(services)),
         }),

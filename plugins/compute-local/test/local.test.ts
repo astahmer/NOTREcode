@@ -54,7 +54,7 @@ describe('compute-local', () => {
       const [info] = yield* kernel.invoke(computeProviders, {})
       assert.deepStrictEqual([info?.provider, info?.configured], ['local', false])
       const error = yield* Effect.flip(kernel.invoke(computeProvision, { provider: 'local' }))
-      assert.include(error._tag === 'ComputeNotConfigured' ? error.hint : error._tag, 'notre upgrade')
+      assert.include(error._tag === 'ComputeNotConfigured' ? error.hint : error._tag, 'notre update')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

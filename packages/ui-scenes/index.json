@@ -19496,7 +19496,7 @@
                       "cause": "worker-outdated",
                       "sentence": "Its NOTREcode is too old for this server, so its worker was refused.",
                       "next": "Update NOTREcode on that machine, then start its worker again:",
-                      "command": "notre upgrade"
+                      "command": "notre update"
                     },
                     "landing": [],
                     "usedOverSsh": null,
@@ -19699,7 +19699,7 @@
                       "cause": "worker-outdated",
                       "sentence": "Its NOTREcode is too old for this server, so its worker was refused.",
                       "next": "Update NOTREcode on that machine, then start its worker again:",
-                      "command": "notre upgrade"
+                      "command": "notre update"
                     },
                     "landing": [],
                     "usedOverSsh": null,

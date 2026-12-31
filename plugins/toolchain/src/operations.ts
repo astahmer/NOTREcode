@@ -1,22 +1,22 @@
 import { CallerGrant, callerRootedAtOwner, CurrentInvocation, Participants } from '@notrecode/kernel/invocation'
 import { Effect, Option } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
-import { type ToolchainPlan, type ToolchainUpgrade, ToolchainUpgradeRefused, toolchainUpgrade } from './contracts.ts'
+import { type ToolchainPlan, type ToolchainUpdate, ToolchainUpdateRefused, toolchainUpdate } from './contracts.ts'
 import { ToolchainFix } from './fix.ts'
 import { ToolInstaller } from './installer.ts'
 import { Toolchain, type ToolRow } from './toolchain.ts'
 
 type ProcessSpawner = ChildProcessSpawner.ChildProcessSpawner['Service']
 
-type UpgradeInput = typeof toolchainUpgrade.input.Type
+type UpgradeInput = typeof toolchainUpdate.input.Type
 
 /** What a manager's failure leaves for the person to read: its last lines, bounded, since a manager explains itself last. */
 const outputTailCharacters = 2000
 
-/** The setting that lets toolchain.upgrade run a step, as a person turns it on. */
-const enableCommand = 'notre config set toolchain.toolchainUpgrade true'
+/** The setting that lets toolchain.update run a step, as a person turns it on. */
+const enableCommand = 'notre config set toolchain.toolchainUpdate true'
 
-const refused = (message: string, hint: string) => new ToolchainUpgradeRefused({ message, hint })
+const refused = (message: string, hint: string) => new ToolchainUpdateRefused({ message, hint })
 
 const spawnerOf = (spawner: Option.Option<ProcessSpawner>) =>
   Option.match(spawner, {
@@ -38,11 +38,11 @@ const personOnly = Effect.gen(function* () {
   const participant = (yield* CurrentInvocation).participant
   const refusal = refused(
     `only a person at this installation may upgrade its tools (${participant.kind} ${participant.id} asked)`,
-    'Run `notre toolchain upgrade <tool>` yourself; `notre toolchain plan` shows what it would run.',
+    'Run `notre toolchain update <tool>` yourself; `notre toolchain plan` shows what it would run.',
   )
   if (!Participants.actsAsPerson(participant)) return yield* refusal
   if (yield* callerRootedAtOwner) return
-  if ((yield* CallerGrant)?.has(toolchainUpgrade.id) === true) return
+  if ((yield* CallerGrant)?.has(toolchainUpdate.id) === true) return
   return yield* refusal
 })
 
@@ -87,7 +87,7 @@ const noPlan = (row: ToolRow) => {
 const tailOf = (text: string) => (text.length <= outputTailCharacters ? text : text.slice(-outputTailCharacters)).trim()
 
 /**
- * `toolchain.plan` and `toolchain.upgrade`: the fix side of the doctor's `tools` check. The floors stay in
+ * `toolchain.plan` and `toolchain.update`: the fix side of the doctor's `tools` check. The floors stay in
  * `Toolchain.requirements` and the recipes in `ToolchainFix`; this module asks the host and, for upgrade, runs one argv a
  * person chose and reads the version again, because an exit code is not proof that the tool on `PATH` changed.
  */
@@ -145,7 +145,7 @@ export class ToolchainOperations {
         `Run \`sudo ${step.command.join(' ')}\` yourself, then \`notre doctor\` to check ${row.tool} again.`,
       )
     const view = { manager: step.manager, command: [...step.command], needsRoot: step.needsRoot, note: step.note }
-    const apply = `notre toolchain upgrade ${row.tool}${deps.input.manager === undefined ? '' : ` --manager ${step.manager}`} --apply`
+    const apply = `notre toolchain update ${row.tool}${deps.input.manager === undefined ? '' : ` --manager ${step.manager}`} --apply`
     if (deps.input.apply !== true)
       return {
         tool: row.tool,
@@ -159,11 +159,11 @@ export class ToolchainOperations {
         met: false,
         output: '',
         next: deps.upgrades ? `Run \`${apply}\` to run it.` : `Run \`${enableCommand}\`, then \`${apply}\` to run it.`,
-      } satisfies ToolchainUpgrade
+      } satisfies ToolchainUpdate
     if (!deps.upgrades)
       return yield* refused(
         'toolchain upgrades are off on this installation, so nothing ran',
-        `Run \`${enableCommand}\` to let \`notre toolchain upgrade\` run a package manager here, or run \`${step.command.join(' ')}\` yourself.`,
+        `Run \`${enableCommand}\` to let \`notre toolchain update\` run a package manager here, or run \`${step.command.join(' ')}\` yourself.`,
       )
     const outcome = yield* ToolchainFix.apply({ spawner, command: step.command }).pipe(
       Effect.mapError(error => refused(`${step.manager} could not start: ${error.message}`, `Run \`${step.command.join(' ')}\` yourself to see why.`)),
@@ -189,6 +189,6 @@ export class ToolchainOperations {
       met,
       output: met ? '' : tailOf(outcome.stderr.length > 0 ? outcome.stderr : outcome.stdout),
       next: nextOf(),
-    } satisfies ToolchainUpgrade
+    } satisfies ToolchainUpdate
   })
 }

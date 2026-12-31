@@ -502,7 +502,7 @@ describe('Update NOTREcode', () => {
             checkout: null,
             commands: [],
             fetchedAt: null,
-            unavailable: 'This notrecode does not run from a checkout: `notre upgrade` updates it.',
+            unavailable: 'This notrecode does not run from a checkout: `notre update` updates it.',
           },
           now,
         }),

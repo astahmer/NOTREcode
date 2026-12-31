@@ -325,7 +325,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
       writer.write(new Socket.CloseEvent(unreadableFrameCloseCode, `unreadable ${unread.frame}`)).pipe(Effect.ignore),
       new WorkerError({
         message: `${unread.message} from the coordinator at ${options.url}`,
-        hint: 'This worker and the coordinator disagree on a fleet frame: update NOTREcode on both (notre upgrade) to the same build, then run notre worker join again.',
+        hint: 'This worker and the coordinator disagree on a fleet frame: update NOTREcode on both (notre update) to the same build, then run notre worker join again.',
       }),
     )
   /**
@@ -421,7 +421,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
        * or already spent token, an id a live worker holds — needs the fresh one `fleet.enroll` issues.
        */
       hint: welcome.reason.startsWith(noCommonWireVersionPrefix)
-        ? `Update NOTREcode on this machine (notre upgrade), or on the coordinator, so both speak a common fleet protocol version, then run notre worker join ${options.url} again with the same token: a version refusal does not spend an enrollment.`
+        ? `Update NOTREcode on this machine (notre update), or on the coordinator, so both speak a common fleet protocol version, then run notre worker join ${options.url} again with the same token: a version refusal does not spend an enrollment.`
         : `Ask the coordinator for a fresh token (notre fleet enroll --worker-id ${options.workerId}), then run notre worker join ${options.url} --token <token> --id ${options.workerId}.`,
     })
   if (welcome._tag !== 'Welcome') return yield* new WorkerError({ message: `expected Welcome, got ${welcome._tag}` })
@@ -434,7 +434,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
   if (!speaksFleetWireVersion(wireVersion))
     return yield* new WorkerError({
       message: `the coordinator chose fleet protocol version ${wireVersion}, which this worker does not speak (it speaks ${fleetWireVersions.join(', ')})`,
-      hint: 'Update NOTREcode on this machine (notre upgrade), or on the coordinator, so both speak a common version, then run notre worker join again.',
+      hint: 'Update NOTREcode on this machine (notre update), or on the coordinator, so both speak a common version, then run notre worker join again.',
     })
   if (options.onWelcome !== undefined) yield* options.onWelcome(welcome)
   /**

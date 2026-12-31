@@ -197,7 +197,7 @@ Cells are `plugins booted · generations built · wall ms`. † boots every buil
 | `notre lkg rollback`                  | hand local               |           skipped |        skipped |          skipped |        skipped |
 | `notre lkg install-shim`              | hand local               |           skipped |        skipped |          skipped |        skipped |
 | `notre lkg config`                    | hand local               |           skipped |        skipped |          skipped |        skipped |
-| `notre upgrade`                       | hand local               |           skipped |        skipped |          skipped |        skipped |
+| `notre update`                        | hand local               |           skipped |        skipped |          skipped |        skipped |
 | `notre acp`                           | hand mutation            |     78 · 2 · 2549 |  78 · 2 · 3638 |    78 · 2 · 2223 |  78 · 2 · 3169 |
 | `notre activity`                      | hand query               |     78 · 2 · 2299 |  78 · 2 · 3161 |    78 · 2 · 1940 |  78 · 2 · 3162 |
 | `notre threads steer`                 | hand query               |     78 · 2 · 2226 |  78 · 2 · 2920 |    78 · 2 · 2109 |  78 · 2 · 2775 |
@@ -772,7 +772,7 @@ Cells are `plugins booted · generations built · wall ms`. † boots every buil
 | `notre todos write`                   | gen mutation             |     80 · 2 · 1783 |  80 · 2 · 2756 |     5 · 1 · 1733 |    5 · 1 · 859 |
 | `notre toolchain plan`                | gen query                |     80 · 2 · 2169 |  80 · 2 · 2758 |     3 · 1 · 1977 |   3 · 1 · 1605 |
 | `notre toolchain requirements`        | gen query                |     80 · 2 · 2108 |  80 · 2 · 2178 |     3 · 1 · 1239 |    3 · 1 · 850 |
-| `notre toolchain upgrade`             | gen mutation             |     80 · 2 · 2434 |  80 · 2 · 2528 |     5 · 1 · 2895 |   5 · 1 · 1622 |
+| `notre toolchain update`              | gen mutation             |     80 · 2 · 2434 |  80 · 2 · 2528 |     5 · 1 · 2895 |   5 · 1 · 1622 |
 | `notre toolkit describe` †            | gen query                |     80 · 2 · 3575 |  80 · 2 · 3296 |    78 · 2 · 1759 | (as no server) |
 | `notre tools call`                    | gen mutation             |     80 · 2 · 3092 |  80 · 2 · 3083 |    80 · 2 · 5035 |  80 · 2 · 4691 |
 | `notre tools describe`                | gen query                |     80 · 2 · 2426 |  80 · 2 · 2287 |    80 · 2 · 3199 |  80 · 2 · 1598 |

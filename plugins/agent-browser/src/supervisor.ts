@@ -264,7 +264,7 @@ export const makeBrowserSupervisor = Effect.fn('browser supervisor make')(functi
           `the browser profile root "${options.profileRoot}" is a browser people sign in to`,
           'Leave agent-browser.profileRoot unset (the system temp directory is used), or name a directory of its own: a worker browser never borrows your profile.',
         )
-      if (sidecar === undefined) return yield* refused('this installation has no browser sidecar to start', 'Run `notre upgrade`, then restart the server.')
+      if (sidecar === undefined) return yield* refused('this installation has no browser sidecar to start', 'Run `notre update`, then restart the server.')
       const chosen = options.engineOf === undefined ? ownChromium : yield* options.engineOf(engine)
       const wire: Wire = {
         pending: new Map(),
@@ -301,7 +301,7 @@ export const makeBrowserSupervisor = Effect.fn('browser supervisor make')(functi
               error =>
                 new BrowserRefused({
                   message: `the browser sidecar (${sidecar.join(' ')}) could not start: ${describe(error)}`,
-                  hint: 'Run `notre upgrade`, then restart the server.',
+                  hint: 'Run `notre update`, then restart the server.',
                 }),
             ),
           )
@@ -322,7 +322,7 @@ export const makeBrowserSupervisor = Effect.fn('browser supervisor make')(functi
 
           return yield* refused(
             `the browser sidecar for thread ${threadId} ended${Option.isSome(code) ? ` with code ${code.value}` : ''}${words === '' ? '' : `: ${words}`}`,
-            'Open the page again with `browser.navigate`: it starts a new browser. If that one ends too, run `notre upgrade`.',
+            'Open the page again with `browser.navigate`: it starts a new browser. If that one ends too, run `notre update`.',
           )
         })
         const outbox = yield* Queue.unbounded<string>()

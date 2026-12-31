@@ -177,7 +177,7 @@ export const makeWorkerNotrecode = Effect.fn('worker notrecode make')(function* 
         () =>
           new NotrecodeRefusal({
             message: 'NOTREcode runs, but gave no one-time code',
-            hint: 'Retry. If it fails again, update NOTREcode there with `notre upgrade`.',
+            hint: 'Retry. If it fails again, update NOTREcode there with `notre update`.',
           }),
       ),
     )

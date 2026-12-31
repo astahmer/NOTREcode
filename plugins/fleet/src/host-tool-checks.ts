@@ -106,7 +106,7 @@ const make = Effect.fn('fleet host tool checks load')(function* (options: {
     if (worker.capabilities.readsTools !== true)
       return waitingFor('outdated', 'Its NOTREcode is too old to say which tools it has.', {
         next: 'Update NOTREcode on that machine, then start its worker again:',
-        command: 'notre upgrade',
+        command: 'notre update',
       })
     if (worker.outstanding > 0 || worker.draining) return waitingFor('fleet-work', `It is running fleet work. ${later}`)
     const policy = coordinator.hosts.policy(id, WallClock.currentTimeMillis())

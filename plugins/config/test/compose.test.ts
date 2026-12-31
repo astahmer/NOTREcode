@@ -250,7 +250,7 @@ describe('config composition: named failures', () => {
       const problem = problemOf(yield* Effect.flip(disk.resolve('future')))
       assert.strictEqual(problem._tag, 'ProfileVersionUnsupported')
       assert.include(problem.message, 'version 2')
-      assert.include(problem.hint ?? '', 'notre upgrade')
+      assert.include(problem.hint ?? '', 'notre update')
     }),
   )
 

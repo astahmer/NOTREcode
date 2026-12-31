@@ -451,7 +451,7 @@ export const streamsUnsupported = (workerId: string, capabilities: WorkerCapabil
     : new WorkerUnavailable({
         workerId,
         message: `worker ${workerId} runs a notrecode without streamed commands`,
-        hint: 'Update NOTREcode on that machine (notre upgrade), then rejoin it with notre worker join.',
+        hint: 'Update NOTREcode on that machine (notre update), then rejoin it with notre worker join.',
       })
 
 /**
@@ -907,7 +907,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
           }
           // The queue holds the window this side granted: a full one means the worker sent bytes it was given no credit
           // for. Holding them would make the host's memory the worker's to grow, so the tunnel closes, as a stream fails.
-          const reason = `worker ${session.id} sent tunnel bytes past the credit its tunnel was granted; update it (notre upgrade) and rejoin`
+          const reason = `worker ${session.id} sent tunnel bytes past the credit its tunnel was granted; update it (notre update) and rejoin`
           Queue.failCauseUnsafe(tunnel.queue, Cause.fail(new WorkerUnavailable({ workerId: session.id, message: reason })))
           tunnel.gate.release()
           session.tunnels.delete(message.tunnelId)
@@ -927,7 +927,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         if (!Queue.offerUnsafe(stream.queue, message)) {
           // The queue holds the credit this side granted plus the one-off frames: a full one means the worker sent output
           // it was given no credit for. Holding it would make the host's memory the worker's to grow, so the stream fails.
-          const reason = `worker ${session.id} sent output past the credit its stream was granted; update it (notre upgrade) and rejoin`
+          const reason = `worker ${session.id} sent output past the credit its stream was granted; update it (notre update) and rejoin`
           Queue.failCauseUnsafe(stream.queue, Cause.fail(new WorkerUnavailable({ workerId: session.id, message: reason })))
           session.streams.delete(message.requestId)
           return Effect.as(session.connection.send({ _tag: 'Cancel', requestId: message.requestId }), session)
@@ -1590,7 +1590,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     new WorkerUnavailable({
       workerId,
       message: `worker ${workerId} runs a notrecode that cannot read or update its tools`,
-      hint: 'Update NOTREcode on that machine (notre upgrade), then rejoin it with notre worker join.',
+      hint: 'Update NOTREcode on that machine (notre update), then rejoin it with notre worker join.',
     })
 
   /**
@@ -1605,7 +1605,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       return yield* new WorkerUnavailable({
         workerId: input.workerId,
         message: `worker ${input.workerId} runs a notrecode without machine readings`,
-        hint: 'Update NOTREcode on that machine (notre upgrade), then rejoin it with notre worker join.',
+        hint: 'Update NOTREcode on that machine (notre update), then rejoin it with notre worker join.',
       })
     if (input.ask._tag === 'Tools' && session.capabilities.readsTools !== true) return yield* toolsUnsupported(input.workerId)
     const ask: HostAsk = input.ask._tag === 'Status' && session.capabilities.readsStatus !== true ? { _tag: 'Metrics' } : input.ask
@@ -1645,7 +1645,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       return yield* new WorkerUnavailable({
         workerId: input.workerId,
         message: `worker ${input.workerId} runs a notrecode without placed processes`,
-        hint: 'Update NOTREcode on that machine (notre upgrade), then rejoin it with notre worker join.',
+        hint: 'Update NOTREcode on that machine (notre update), then rejoin it with notre worker join.',
       })
     // A start or a stop still counts, so a drain waits for it; a list is a reading.
     const reply = yield* request(
@@ -1669,7 +1669,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       return yield* new WorkerUnavailable({
         workerId: input.workerId,
         message: `worker ${input.workerId} runs a notrecode without port tunnels`,
-        hint: 'Update NOTREcode on that machine (notre upgrade), then rejoin it with notre worker join.',
+        hint: 'Update NOTREcode on that machine (notre update), then rejoin it with notre worker join.',
       })
     const tunnelId = yield* random.uuidV4()
     // Never full while the worker keeps to the window; a worker that overruns it has its tunnel closed (`receive`).
@@ -1720,7 +1720,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
             new WorkerUnavailable({
               workerId,
               message: `the NOTREcode on ${workerId} is too old to be started from here`,
-              hint: 'Run `notre upgrade` on that machine, then choose it again.',
+              hint: 'Run `notre update` on that machine, then choose it again.',
             }),
           ),
     )
@@ -1811,7 +1811,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
           new WorkerNotBound({
             workerId,
             message: `worker ${workerId} runs a notrecode from before sealed secrets`,
-            hint: 'Update NOTREcode on the worker (`notre upgrade`), then rejoin it.',
+            hint: 'Update NOTREcode on the worker (`notre update`), then rejoin it.',
           }),
         )
       return Effect.succeed(session.capabilities.sealKey)

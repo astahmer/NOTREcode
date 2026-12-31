@@ -891,7 +891,7 @@ const readProfile = Effect.fn('profile read')(function* (options: {
       file,
       version: String(envelope.version),
       message: `${file} is a version ${envelope.version} notrecode.profile; this notrecode reads version 1`,
-      hint: 'Update NOTREcode (`notre upgrade`), or ask whoever shared it for a version 1 `notre profiles export`.',
+      hint: 'Update NOTREcode (`notre update`), or ask whoever shared it for a version 1 `notre profiles export`.',
     })
   if (envelope === undefined && 'format' in raw.value && raw.value['format'] !== 'notrecode.profile')
     return yield* new ProfileVersionUnsupported({

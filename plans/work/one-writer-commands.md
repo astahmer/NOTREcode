@@ -50,7 +50,7 @@ that sent it:
 ## What stays local
 
 - Replace or repair the server: `serve.restart`, `installation.update`, `installation.restore`, `installation.fetchUpdates`,
-  `installation.keepLocalChanges`, `installation.dropLocalChanges`, `toolchain.upgrade`.
+  `installation.keepLocalChanges`, `installation.dropLocalChanges`, `toolchain.update`.
 - Needed when the server hangs: `server.ownerToken`, `processes.shutdown`, `host.kill`, and the ones marked local below.
 - A folder whose project has its own settings or plugins, because the server would apply its own instead (`DrivingSettings`).
 - `serve`, `setup`, and `update` are written by hand and are not in the registry.

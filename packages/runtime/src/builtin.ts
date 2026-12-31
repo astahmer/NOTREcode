@@ -58,7 +58,7 @@ export class BuiltinNotInstalled extends Schema.TaggedError<BuiltinNotInstalled>
   packageName: Schema.String,
   hint: Schema.String.pipe(
     Schema.withConstructorDefault(
-      Effect.succeed('Install the full notrecode build (`notre upgrade` names the command), or turn this plugin off with `notre plugins disable <id>`.'),
+      Effect.succeed('Install the full notrecode build (`notre update` names the command), or turn this plugin off with `notre plugins disable <id>`.'),
     ),
   ),
 }) {}

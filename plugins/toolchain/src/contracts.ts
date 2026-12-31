@@ -49,7 +49,7 @@ const FixStep = Schema.Struct({
   note: Schema.String,
 })
 
-/** The manager toolchain.upgrade runs by default for one tool, and why that one. */
+/** The manager toolchain.update runs by default for one tool, and why that one. */
 const StepChoice = Schema.Struct({
   manager: PackageManagerName,
   /** `installer`: the manager that installed the tool on PATH. `preference`: nothing said who did, or it cannot raise it here. */
@@ -76,12 +76,12 @@ export const ToolchainPlan = Schema.Struct({
   managers: Schema.Array(PackageManagerName),
   tools: Schema.Array(ProbedTool),
   plans: Schema.Array(FixPlan),
-  /** Whether toolchain.upgrade may run a step here (the toolchain built-in's `toolchainUpgrade` setting); otherwise it only previews. */
+  /** Whether toolchain.update may run a step here (the toolchain built-in's `toolchainUpdate` setting); otherwise it only previews. */
   upgrades: Schema.Boolean,
 })
 export type ToolchainPlan = typeof ToolchainPlan.Type
 
-export const ToolchainUpgrade = Schema.Struct({
+export const ToolchainUpdate = Schema.Struct({
   tool: Schema.String,
   minimum: Schema.String,
   /** The version before the step; null when the tool was absent. */
@@ -100,10 +100,10 @@ export const ToolchainUpgrade = Schema.Struct({
   output: Schema.String,
   next: Schema.String,
 })
-export type ToolchainUpgrade = typeof ToolchainUpgrade.Type
+export type ToolchainUpdate = typeof ToolchainUpdate.Type
 
-/** Why toolchain.upgrade ran nothing, with the next step in the user's words. */
-export class ToolchainUpgradeRefused extends Schema.TaggedError<ToolchainUpgradeRefused>()('ToolchainUpgradeRefused', {
+/** Why toolchain.update ran nothing, with the next step in the user's words. */
+export class ToolchainUpdateRefused extends Schema.TaggedError<ToolchainUpdateRefused>()('ToolchainUpdateRefused', {
   message: Schema.String,
   hint: Schema.String,
 }) {}
@@ -171,17 +171,17 @@ export const toolchainPlan = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    "Reads each developer tool's version on this machine (the rows of toolchain.requirements, each run with its own --version) and which package managers it has, then for every tool that is missing or below its floor the commands those managers would run to update it: argv only, never a shell or a downloaded script, with the steps that need root marked. Each plan names the manager `toolchain.upgrade` would pick and why: the one that installed the tool on PATH (read from the executable's real path, or the system manager's owner query), else the first in a fixed order. Runs version and owner probes only. Reads only.",
+    "Reads each developer tool's version on this machine (the rows of toolchain.requirements, each run with its own --version) and which package managers it has, then for every tool that is missing or below its floor the commands those managers would run to update it: argv only, never a shell or a downloaded script, with the steps that need root marked. Each plan names the manager `toolchain.update` would pick and why: the one that installed the tool on PATH (read from the executable's real path, or the system manager's owner query), else the first in a fixed order. Runs version and owner probes only. Reads only.",
   input: Schema.Struct({}),
   output: ToolchainPlan,
 })
 
-export const toolchainUpgrade = defineOperation({
-  id: 'toolchain.upgrade',
+export const toolchainUpdate = defineOperation({
+  id: 'toolchain.update',
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Updates one developer tool (node, pnpm, git, jj) to at least the floor toolchain.requirements names, through a package manager this machine already has: the manager toolchain.plan chose (the one that installed the tool, else the first in a fixed order that needs no root), or the one `manager` names. Never runs a shell, a downloaded script or sudo: a step that writes the system tree is refused with the command to run yourself. Without `apply` it previews the step and changes nothing; with it, and once this installation enables `toolchain.toolchainUpgrade`, it runs the step and proves the result by reading the version again. A person at this installation runs it: agents and remote callers are refused. Runs only when the person asked.',
+    'Updates one developer tool (node, pnpm, git, jj) to at least the floor toolchain.requirements names, through a package manager this machine already has: the manager toolchain.plan chose (the one that installed the tool, else the first in a fixed order that needs no root), or the one `manager` names. Never runs a shell, a downloaded script or sudo: a step that writes the system tree is refused with the command to run yourself. Without `apply` it previews the step and changes nothing; with it, and once this installation enables `toolchain.toolchainUpdate`, it runs the step and proves the result by reading the version again. A person at this installation runs it: agents and remote callers are refused. Runs only when the person asked.',
   input: Schema.Struct({
     tool: Schema.NonEmptyString.annotate({ description: 'The tool to update, as `notre toolchain requirements` lists it: node, pnpm, git or jj.' }),
     manager: Schema.optionalKey(PackageManagerName).annotate({
@@ -190,6 +190,6 @@ export const toolchainUpgrade = defineOperation({
     }),
     apply: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Run the step; without it this is a preview that changes nothing.' }),
   }),
-  output: ToolchainUpgrade,
-  error: ToolchainUpgradeRefused,
+  output: ToolchainUpdate,
+  error: ToolchainUpdateRefused,
 })

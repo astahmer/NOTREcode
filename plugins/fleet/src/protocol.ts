@@ -246,7 +246,7 @@ export const WorkerMessage = Schema.Union([
    * and the snapshot directories still on disk, capped at the newest 200. Unsolicited: nothing answers it. This
    * coordinator closes nothing on it and never treats it as a stale reply, since it carries no request id.
    * A coordinator built before this frame cannot decode it and closes the session (`1003 invalid message`): upgrade the
-   * coordinator together with its workers (`notre upgrade`), then rejoin them.
+   * coordinator together with its workers (`notre update`), then rejoin them.
    */
   Schema.TaggedStruct('CacheReport', { removedBlobs: Schema.Array(Schema.String), runs: Schema.Array(CachedRun) }),
   Schema.TaggedStruct('Need', { requestId: Schema.String, missing: Schema.Array(Schema.String) }),

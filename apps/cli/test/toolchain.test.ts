@@ -84,7 +84,7 @@ describe('notre toolchain', () => {
           plan.stdout,
           `git is below 2.45.0:\n  chose brew: ${host.root}/bin/git → ${host.root}/opt/homebrew/Cellar/git/2.43.0/bin/git resolves into Homebrew's Cellar, so brew raises the git on PATH\n  brew upgrade git\n  nix profile install nixpkgs#git\n`,
         )
-        assert.include(plan.stdout, '`notre config set toolchain.toolchainUpgrade true` lets --apply run it')
+        assert.include(plan.stdout, '`notre config set toolchain.toolchainUpdate true` lets --apply run it')
         yield* recordOutput({
           directory: 'apps/cli/artifacts',
           name: 'toolchain-plan',
@@ -93,28 +93,28 @@ describe('notre toolchain', () => {
           replace: [[host.root, '<host>']],
         })
 
-        const preview = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['toolchain', 'upgrade', 'git'], env: host.env })
+        const preview = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['toolchain', 'update', 'git'], env: host.env })
         assert.isTrue(preview.success, preview.output)
         assert.strictEqual(
           preview.stdout.trimEnd(),
           [
             'would run brew upgrade git (git 2.43.0, floor 2.45.0)',
             `why: ${host.root}/bin/git → ${host.root}/opt/homebrew/Cellar/git/2.43.0/bin/git resolves into Homebrew's Cellar, so brew raises the git on PATH`,
-            'next: Run `notre config set toolchain.toolchainUpgrade true`, then `notre toolchain upgrade git --apply` to run it.',
+            'next: Run `notre config set toolchain.toolchainUpdate true`, then `notre toolchain update git --apply` to run it.',
           ].join('\n'),
         )
         yield* recordOutput({
           directory: 'apps/cli/artifacts',
-          name: 'toolchain-upgrade',
-          command: 'notre toolchain upgrade git',
+          name: 'toolchain-update',
+          command: 'notre toolchain update git',
           text: preview.stdout,
           replace: [[host.root, '<host>']],
         })
 
-        const refused = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['toolchain', 'upgrade', 'git', '--apply'], env: host.env })
+        const refused = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['toolchain', 'update', 'git', '--apply'], env: host.env })
         assert.isFalse(refused.success, 'apply is refused while the installation keeps upgrades off')
         assert.include(refused.failure?.message ?? '', 'toolchain upgrades are off on this installation')
-        assert.include(refused.failure?.hint ?? '', 'notre config set toolchain.toolchainUpgrade true')
+        assert.include(refused.failure?.hint ?? '', 'notre config set toolchain.toolchainUpdate true')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the CLI runtime three times: a second each idle, several on a loaded machine.
     60_000,

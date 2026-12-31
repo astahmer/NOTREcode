@@ -893,8 +893,8 @@ export const connect = Effect.fn('client connect')(function* (
       return yield* versionMismatch(
         `the server chose transport protocol ${version}, outside this client's ${range.min}–${range.max}`,
         version < range.min
-          ? 'Upgrade the server (notre upgrade on that installation) to a version that speaks this protocol.'
-          : 'Upgrade the client (notre upgrade, or @notrecode/sdk to the server version).',
+          ? 'Upgrade the server (notre update on that installation) to a version that speaks this protocol.'
+          : 'Upgrade the client (notre update, or @notrecode/sdk to the server version).',
       )
     negotiated = version
     const limits = first.limits

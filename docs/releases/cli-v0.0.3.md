@@ -6,12 +6,12 @@ Window: from cli-v0.0.2 (2026-11-28) to main on 2026-12-05.
 
 A week of polish across every surface. The web app now reads and feels like DSH: a new composer, a thread list with
 sections, a command palette with nested pages, and a Version control panel. The terminal UI gained a screen for almost
-every feature, and the CLI prints one consistent, readable vocabulary. Releases are now signed, and `notre upgrade`
+every feature, and the CLI prints one consistent, readable vocabulary. Releases are now signed, and `notre update`
 installs only a release the NOTREcode key signed.
 
 ### CLI
 
-- `notre upgrade` swaps in the newest release and refuses one whose checksums the NOTREcode release key did not sign.
+- `notre update` swaps in the newest release and refuses one whose checksums the NOTREcode release key did not sign.
 - `notre --help` lists the everyday commands first and names the groups below them; one-letter aliases are available.
 - `notre status` and `notre doctor` lead with a verdict, then what needs you, then the record.
 - Tables fit the terminal's width, and every command uses the same layout for facts, counts and next steps.

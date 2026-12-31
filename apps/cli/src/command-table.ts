@@ -440,7 +440,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     json: '{autoFallback, keep, gateTests}',
   },
   {
-    path: 'upgrade',
+    path: 'update',
     summary:
       'How this notre was installed (source checkout, npm, Bun binary, nix) and the command that updates it; from a checkout or --from <dist>, preview the migrations the new build applies, refuse a downgrade and promote it through the LKG gate. --check changes nothing; --run prints the update command of this install (npm, pnpm, nix, binary rebuild) and --run --yes runs it.',
     target: local('Install-kind detection, a build of the checkout and the LKG gate (CLI-local: it acts on the running binary, not on installation state)'),

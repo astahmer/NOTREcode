@@ -1,5 +1,5 @@
-$ notre upgrade --run
+$ notre update --run
 installed  source · <checkout> · notre 0.0.1
 update     jj git fetch && jj rebase -d "trunk()"   # or: git pull --ff-only
 update     pnpm install
-next       update the checkout yourself (the commands above), then `notre upgrade` builds and promotes it
+next       update the checkout yourself (the commands above), then `notre update` builds and promotes it

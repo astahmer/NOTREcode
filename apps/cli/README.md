@@ -664,7 +664,7 @@ install -m 755 apps/cli/dist/notre-bun-bytecode ~/.local/bin/notre  # the defaul
 notre lkg promote --from apps/cli/dist && notre lkg install-shim    # pin it as last known good (optional)
 ```
 
-Later updates: `notre upgrade` (see [Updating](#updating)).
+Later updates: `notre update` (see [Updating](#updating)).
 
 ### Release binaries (macOS and Linux)
 
@@ -686,7 +686,7 @@ The compile order matters: Bun 1.4.2 drops an `export * from <external>` binding
 
 `.github/workflows/release-cli.yml` runs that command on a `cli-v*` tag (or by hand with an existing tag), refuses a tag
 that does not match the built binary's `--version`, verifies `SHA256SUMS`, smoke-runs the runner's own asset, then creates
-or updates the GitHub Release with the four assets, `SHA256SUMS` and `SHA256SUMS.sig` (an Ed25519 signature `notre upgrade`
+or updates the GitHub Release with the four assets, `SHA256SUMS` and `SHA256SUMS.sig` (an Ed25519 signature `notre update`
 checks). It builds on one Linux runner (`RELEASE_RUNNER`, else `ubuntu-24.04`): the darwin assets
 are cross-compiled, not built on a Mac (open item 21 below).
 
@@ -843,7 +843,7 @@ migrations to a fresh home; a plugin that migrates lazily on first use is compar
 
 ## Updating
 
-`notre upgrade [--check] [--from <dist>] [--source <checkout>] [--no-binaries] [--run [--yes]]` (`src/commands/upgrade.ts`, CLI-local: it
+`notre update [--check] [--from <dist>] [--source <checkout>] [--no-binaries] [--run [--yes]]` (`src/commands/update.ts`, CLI-local: it
 acts on the running binary, not on installation state, so it is not an operation; plans/09-decisions.md):
 
 1. **Install kind** from where the code runs (`src/lkg/install-kind.ts`, pure): a path under `/nix/store/` is `nix`,
@@ -865,7 +865,7 @@ acts on the running binary, not on installation state, so it is not an operation
    with `--source <checkout>` a rebuild that copies `notre-bun-bytecode` over it) and executes it only with `--yes`. A
    checkout has none: fetching rewrites your history, so that stays with you.
 
-Recorded: [artifacts/upgrade.txt](artifacts/upgrade.txt) (check with a pending migration, promote, refusal of a build
+Recorded: [artifacts/update.txt](artifacts/update.txt) (check with a pending migration, promote, refusal of a build
 older than the data). `notre` does not replace a nix, npm or binary install itself: it prints the command (plans/13-cli.md
 open question 6).
 
@@ -1107,7 +1107,7 @@ environment, `Stdio.layerTest` for stdin, a scripted line-mode `Terminal` for th
 22. `plugins/agent-loop/test/plan-mode-cli.test.ts`: REPL `/plan`, a planning turn offered queries only, `/context`, `/plan approve` posting the plan and running the build turn (`plugins/agent-loop/artifacts/repl-plan.txt`); `notre context <thread>` (generated from the `agent.context` exposure render spec, `plugins/agent-loop/artifacts/context.txt`), `notre mode <thread> plan` (`plugins/agent-loop/artifacts/mode.txt`) and `notre usage --by thread` with the cache hit %.
 23. `test/lifecycle.test.ts` (`artifacts/backup.txt`): `notre backup create` on a home with a thread, `backup preview --home <fresh>` writes nothing, `backup restore` refused without `--yes`, then restored, and `notre threads list` on the fresh home shows the thread.
 24. `test/plugins-create.system.test.ts` (spawns vitest; `plugins/plugin-manager/artifacts/plugins-create.txt`): `notre plugins create notes-demo --activate` scaffolds, its test passes, it is installed, and `notre ops run notes-demo.hello` answers in the next process.
-25. `test/upgrade.test.ts`: install-kind detection for a checkout, its bundle, npm (also run inside a checkout), pnpm, a Bun binary and nix; version order; `--run` names one runnable command per kind, spawns nothing without `--yes` and runs it with `--yes` (exit code and output kept). `test/upgrade.system.test.ts` (one rolldown build; `artifacts/upgrade.txt`): `--check` lists a migration the data misses as pending and promotes nothing, `notre upgrade --from <dist>` promotes through the LKG gate, a migration from a newer build makes `--check` say it would refuse and `notre upgrade` refuse (exit 5) with the `notre lkg rollback` hint.
+25. `test/update.test.ts`: install-kind detection for a checkout, its bundle, npm (also run inside a checkout), pnpm, a Bun binary and nix; version order; `--run` names one runnable command per kind, spawns nothing without `--yes` and runs it with `--yes` (exit code and output kept). `test/update.system.test.ts` (one rolldown build; `artifacts/update.txt`): `--check` lists a migration the data misses as pending and promotes nothing, `notre update --from <dist>` promotes through the LKG gate, a migration from a newer build makes `--check` say it would refuse and `notre update` refuse (exit 5) with the `notre lkg rollback` hint.
 26. `test/page-cli.system.test.ts` (real processes; [`plugins/webmcp/artifacts/page-cli.txt`](../../plugins/webmcp/artifacts/page-cli.txt), `page-cli-revoked.txt`): the dev web app on ephemeral ports and a Chromium the test launched itself; a person clicks Pair WebMCP in the tab, then `notre page tools --remote-url <origin> --pairing <id>` lists the page actions and exposed operation tools that tab registered, never a decision (`page.approval.approve` is absent); `notre page call page.layout.open '{"kind":"settings"}'` adds the Settings panel in the real shell through the paired tab; `notre page call page.layout.reset` without `confirm` is refused (the page's own text, exit 1); after Revoke WebMCP, `notre page call page.state` fails and says the pairing was revoked. The pages the app serves are allowed by default (loopback), and `plugins/webmcp/test/webmcp.test.ts` covers the served-origin rule, the pairing channel and its refusals.
 
 Recorded output (golden rule 9) lives in [`artifacts/`](artifacts): `identity.txt`, `watchtower-scan.txt`, `lkg.txt` (`test/lkg.system.test.ts`), with ids, paths and times replaced by placeholders. Refresh them with `NOTRECODE_SCREENSHOTS=1 pnpm exec vitest run plugins/threads/test/w2-threads.test.ts apps/cli/test/identity.test.ts apps/cli/test/watchtower.test.ts`; a normal run never rewrites them. Sample:

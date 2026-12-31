@@ -10,14 +10,14 @@ import { scratch } from '@notrecode/cli-testing/scratch'
 
 const checkout = '/work/notrecode'
 
-describe('notre upgrade: install kind', () => {
+describe('notre update: install kind', () => {
   it.each([
     {
       name: 'a source checkout',
       facts: {
         script: `${checkout}/apps/cli/src/main.ts`,
         execPath: '/usr/bin/node',
-        moduleUrl: `file://${checkout}/apps/cli/src/commands/upgrade.ts`,
+        moduleUrl: `file://${checkout}/apps/cli/src/commands/update.ts`,
         checkout,
       },
       kind: 'source',
@@ -105,7 +105,7 @@ describe('notre upgrade: install kind', () => {
   })
 })
 
-describe('notre upgrade --run', () => {
+describe('notre update --run', () => {
   it('names one runnable command per kind; a checkout and an unknown install have none', () => {
     const npm = detectInstallation({
       script: '/usr/lib/node_modules/@notrecode/cli/dist/notre.mjs',
@@ -143,7 +143,7 @@ describe('notre upgrade --run', () => {
     expect(launched.run).toEqual(['notre-update'])
     expect(launched.update[0]).toContain('notre-update')
     expect(launched.update[0]).toContain('NOTRE_UPDATE_COMMAND')
-    // `notre upgrade` builds from the evidence of a source install: it must stay the checkout path.
+    // `notre update` builds from the evidence of a source install: it must stay the checkout path.
     expect(launched.evidence).toBe(checkout)
     // Anything but a bare name is never run: no path, no argument, no shell.
     for (const updateCommand of ['rm -rf ~', '/tmp/evil', '../notre-update', 'notre-update;id', ''])
@@ -171,7 +171,7 @@ describe('notre upgrade --run', () => {
   )
 })
 
-/** `notre upgrade --run`'s report: what the kind's update command is, and whether it ran. */
+/** `notre update --run`'s report: what the kind's update command is, and whether it ran. */
 const RunReport = Schema.fromJsonString(Schema.Struct({ command: Schema.NullOr(Schema.String), ran: Schema.Boolean, exitCode: Schema.NullOr(Schema.Number) }))
 
 const CheckReport = Schema.fromJsonString(
@@ -201,7 +201,7 @@ const fixtureDist = (options: { readonly into: string; readonly version: string 
  * The three outcomes a person must be able to tell apart without reading the code: a preview that changed nothing, a
  * promotion the CLI refuses before it touches the store, and an update command that is printed but never run.
  */
-describe('notre upgrade: plan, preview and refusal', () => {
+describe('notre update: plan, preview and refusal', () => {
   it.effect('--check previews without promoting, --from refuses a downgrade before the gate, and --run prints a command it did not run', () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -216,18 +216,18 @@ describe('notre upgrade: plan, preview and refusal', () => {
         const promoted = () => fs.exists(path.join(dirs.home, 'lkg', 'current'))
 
         // 1. A preview: the candidate and its migrations, then plainly that nothing changed.
-        const check = yield* run('upgrade', '--check', '--from', dist)
+        const check = yield* run('update', '--check', '--from', dist)
         assert.isTrue(check.success, `${check.output}${check.failure?.message ?? ''}`)
         assert.include(check.stdout, 'candidate  notre 0.0.1')
         assert.include(check.stdout, 'changed    nothing · --check stops after the preview')
-        assert.include(check.stdout, 'next       `notre upgrade` would refuse it', 'the preview names what promoting would do')
+        assert.include(check.stdout, 'next       `notre update` would refuse it', 'the preview names what promoting would do')
         assert.isFalse(yield* promoted(), 'a check promotes nothing')
-        const previewed = yield* Schema.decodeUnknownEffect(CheckReport)((yield* run('upgrade', '--check', '--from', dist, '--json')).stdout)
+        const previewed = yield* Schema.decodeUnknownEffect(CheckReport)((yield* run('update', '--check', '--from', dist, '--json')).stdout)
         assert.deepInclude(previewed, { downgrade: true, applied: false })
         assert.strictEqual(previewed.candidate.version, '0.0.1')
 
         // 2. The promotion refuses the same build, before the gate: not_applied, and the store did not move.
-        const refused = yield* run('upgrade', '--from', dist)
+        const refused = yield* run('update', '--from', dist)
         assert.isFalse(refused.success)
         assert.strictEqual(refused.failure?.code, 'not_applied')
         assert.strictEqual(refused.failure?.message, `refusing a downgrade to notre 0.0.1 (running ${notrecodeVersion})`)
@@ -236,12 +236,12 @@ describe('notre upgrade: plan, preview and refusal', () => {
         assert.isFalse(yield* promoted(), 'a refusal promotes nothing')
 
         // 3. `--run` without `--yes` stays print-only: the command is named, and the report says it did not run.
-        const sealed = yield* run('upgrade', '--run', '--json')
+        const sealed = yield* run('update', '--run', '--json')
         assert.isTrue(sealed.success, sealed.output)
         const report = yield* Schema.decodeUnknownEffect(RunReport)(sealed.stdout)
         assert.isFalse(report.ran, 'nothing runs before the confirm')
         assert.isNull(report.exitCode)
-        const printed = yield* run('upgrade', '--run')
+        const printed = yield* run('update', '--run')
         assert.isTrue(printed.success, printed.output)
         // The install kind is this test process's: a git or jj checkout that holds the test runner is `source`, which has
         // no update command (fetching rewrites the user's history), while a runner outside the checkout reads as npm.
@@ -272,7 +272,7 @@ const tooWide = (stdout: string, except: RegExp) =>
  * install kind and version in a key/value block, and a value column that lines up across the blocks. `--json` carries
  * the encoded report only — no word that goes stale and no glyph.
  */
-describe('notre upgrade: the verdict a person reads', () => {
+describe('notre update: the verdict a person reads', () => {
   it.effect('says up to date or update available, then the one command that changes it', () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -285,29 +285,29 @@ describe('notre upgrade: the verdict a person reads', () => {
         yield* fixtureDist({ into: same, version: running })
 
         // The candidate is this build: nothing to fetch, and the report says which build that is before it says so.
-        const upToDate = yield* run('upgrade', '--check', '--from', same)
+        const upToDate = yield* run('update', '--check', '--from', same)
         assert.isTrue(upToDate.success, `${upToDate.output}${upToDate.failure?.message ?? ''}`)
         assert.match(upToDate.stdout, /^status {5}✓ up to date$/mu)
         assert.match(upToDate.stdout, /^installed {2}\S+ · \S+ · notre \d+\.\d+\.\d+$/mu, upToDate.stdout)
-        assert.include(upToDate.stdout, 'next       `notre upgrade` gates and promotes it')
+        assert.include(upToDate.stdout, 'next       `notre update` gates and promotes it')
         // A version, an id, a path and a command are printed whole; only the prose rows are short enough to promise 80
         // cells. A checkout's update route (`jj git fetch && jj rebase …`) is wider than 80 once its key is in front of it.
         assert.deepStrictEqual(tooWide(upToDate.stdout, /^(installed|update|candidate|migrations) +|^ {11}\S/u), [])
 
         const newer = path.join(dirs.root, 'newer')
         yield* fixtureDist({ into: newer, version: '99.0.0' })
-        const available = yield* run('upgrade', '--check', '--from', newer)
+        const available = yield* run('update', '--check', '--from', newer)
         assert.isTrue(available.success, available.output)
         assert.match(available.stdout, /^status {5}› update available$/mu)
 
         // `--json` is the report, not the block: the words above never leak into what a script reads.
-        const json = yield* run('upgrade', '--check', '--from', newer, '--json')
+        const json = yield* run('update', '--check', '--from', newer, '--json')
         assert.notInclude(json.stdout, 'update available')
         assert.notInclude(json.stdout, '›')
 
         // Every block of this command lines its values up in one column, whichever branch answered: `status` starts it,
         // and `installed`, `changed` and `next` are the same width apart whether the kind has a command or not.
-        const printed = yield* run('upgrade', '--run')
+        const printed = yield* run('update', '--run')
         assert.isTrue(printed.success, printed.output)
         assert.match(printed.stdout, /^status {5}\S/mu)
         assert.match(printed.stdout, /^installed {2}\S/mu)
@@ -325,11 +325,11 @@ describe('notre upgrade: the verdict a person reads', () => {
 })
 
 /**
- * The command a person is told to run, per install kind (plans/17 row T10): `notre upgrade` prints these lines as its
+ * The command a person is told to run, per install kind (plans/17 row T10): `notre update` prints these lines as its
  * `update` rows and `--run` executes the matching argv, so the kind's own command is the whole answer a kind that cannot
  * replace itself gives. A wrong kind here prints a command that would reinstall the wrong thing.
  */
-describe('notre upgrade: the command it prints for each install kind', () => {
+describe('notre update: the command it prints for each install kind', () => {
   const cases: ReadonlyArray<{
     readonly name: string
     readonly facts: Parameters<typeof detectInstallation>[0]
@@ -376,7 +376,7 @@ describe('notre upgrade: the command it prints for each install kind', () => {
       name: 'a Bun binary is rebuilt in a checkout and copied over itself',
       facts: { script: undefined, execPath: '/usr/local/bin/notre', moduleUrl: 'file:///$bunfs/root/notre.mjs', checkout: undefined },
       update: [
-        'node apps/cli/build.ts   # in a NOTREcode checkout; then notre upgrade --from <checkout>/apps/cli/dist',
+        'node apps/cli/build.ts   # in a NOTREcode checkout; then notre update --from <checkout>/apps/cli/dist',
         'cp <checkout>/apps/cli/dist/notre-bun-bytecode /usr/local/bin/notre',
       ],
       run: null,

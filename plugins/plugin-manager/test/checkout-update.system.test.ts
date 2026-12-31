@@ -258,8 +258,8 @@ describe('Update notrecode: the checkout it runs from', () => {
         const none = yield* make(null)
         const status = yield* none.status()
         assert.isNull(status.checkout)
-        assert.include(status.unavailable ?? '', 'notre upgrade')
-        assert.strictEqual((yield* Effect.flip(none.apply())).hint, 'Run `notre upgrade` for this kind of install.')
+        assert.include(status.unavailable ?? '', 'notre update')
+        assert.strictEqual((yield* Effect.flip(none.apply())).hint, 'Run `notre update` for this kind of install.')
         // A configured checkout that is not there names the setting that points at it.
         const gone = yield* (yield* make('/nonexistent/notrecode')).status()
         assert.include(gone.unavailable ?? '', 'notre config set plugin-manager.updates')
