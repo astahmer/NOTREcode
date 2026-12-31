@@ -9,3 +9,19 @@ export const modelShortName = (name: string): string => {
   const short = name.replace(noise, '')
   return short.length < 2 ? name : short
 }
+
+/**
+ * The short name as words (`web.looks` `model-names`): each word capitalised and a version's numbers joined by dots, so
+ * `claude-opus-4-6` reads `Opus 4.6` and `gpt-5.1-codex` reads `Gpt 5.1 Codex`. A name with spaces is already words.
+ */
+export const modelDisplayName = (name: string): string => {
+  const short = modelShortName(name)
+  if (/\s/u.test(short)) return short
+  const words: Array<string> = []
+  for (const part of short.split('-').filter(each => each !== '')) {
+    const previous = words.at(-1)
+    if (/^\d+(?:\.\d+)*$/u.test(part) && previous !== undefined && /^\d+(?:\.\d+)*$/u.test(previous)) words[words.length - 1] = `${previous}.${part}`
+    else words.push(/^[a-z]/u.test(part) ? `${part.charAt(0).toUpperCase()}${part.slice(1)}` : part)
+  }
+  return words.length === 0 ? short : words.join(' ')
+}

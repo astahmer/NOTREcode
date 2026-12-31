@@ -32,7 +32,7 @@ import {
   PickerPick as Applied,
 } from '../picker-contracts.ts'
 import { loadCatalog, readCatalogCache } from './catalog-cache.ts'
-import { modelShortName } from './model-short-name.ts'
+import { modelDisplayName, modelShortName } from './model-short-name.ts'
 import { AccountView, emptyCatalog, Picker, type PickerAccount, PickerAgent, PickerCatalog, type PickerRow } from './picker-rows.ts'
 
 /**
@@ -619,6 +619,7 @@ const styles = {
     composerMark: { position: 'absolute', width: '1px', minWidth: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)' },
     touch: { composerBare: { position: 'absolute', width: '1px', minWidth: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)' } },
   }),
+  chipDisplayName: css.class({ display: 'none', whiteSpace: 'nowrap', color: 'fg' }),
   // Narrow, the model's name keeps the room (`gpt-6.3… · Low`, QA rerun 2026-12-12 N7): the tip and the picker name the effort.
   chipEffort: css.class({
     flex: 'none',
@@ -1443,6 +1444,8 @@ export const PickerNoDeps = PickerDef.make({
         .children(drawn),
       // A tight pane swaps in the short name, whole (`paneTight`): the mark and a name, never one letter.
       ...(customEmpty || fullRoute ? [] : [h.span.class(styles.chipShort).attr('data-part', 'chip-short').children(modelShortName(label))]),
+      // The name as words, drawn only where a page look asks for it (`web.looks` `model-names`).
+      ...(customEmpty || fullRoute ? [] : [h.span.class(styles.chipDisplayName).attr('data-part', 'chip-name').children(modelDisplayName(label))]),
       ...(effort === ''
         ? []
         : [
