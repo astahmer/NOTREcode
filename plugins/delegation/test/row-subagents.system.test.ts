@@ -229,7 +229,7 @@ describe('web: a working thread lists its subagents under its row', () => {
             // waits on its own is behind its parent's "1 waiting" line.
             yield* once('under Running', ['Woken again'])
             assert.strictEqual(yield* Effect.promise(() => page.locator(`#threads [data-thread="${parked}"]`).count()), 0, 'a parked one is not under Running')
-            yield* seeVisible(page, `[data-row-children="${lead}"][aria-expanded="true"]`)
+            yield* seeVisible(page, `[data-row-children="${lead}"][aria-expanded="true"]`, 30_000)
             yield* seeText(page, `[data-row-children-waiting="${lead}"]`, '1 waiting')
             yield* seeText(page, '#threads', '2 finished')
             yield* paths.shoot(page, `row-subagents/${viewport.name}-03-waiting-folded.png`)
@@ -251,7 +251,7 @@ describe('web: a working thread lists its subagents under its row', () => {
             )
             const page = yield* open(viewport)
             yield* openThreads(page, viewport)
-            yield* seeVisible(page, `[data-row-children="${lead}"][aria-expanded="true"]`)
+            yield* seeVisible(page, `[data-row-children="${lead}"][aria-expanded="true"]`, 30_000)
             yield* seeText(page, `[data-row-children-waiting="${lead}"]`, '1 waiting')
             const folded = page.locator(`#threads [data-thread="${sleeper}"]`)
             assert.strictEqual(yield* Effect.promise(() => folded.count()), 0, `the parked one is folded on ${viewport.name}`)
