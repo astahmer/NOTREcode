@@ -9121,6 +9121,9 @@ importers:
       '@notrecode/compositions':
         specifier: workspace:*
         version: link:../../compositions
+      '@notrecode/config':
+        specifier: workspace:*
+        version: link:../../config
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../../packages/storage
