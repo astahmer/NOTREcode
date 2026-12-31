@@ -17,7 +17,7 @@ import { FactsList, ListedThread, RowFacts, type SidebarRow, SidebarRows, Thread
  * t3code's thread sidebar (`apps/web/src/components/Sidebar.tsx` at `4ecc20bc`, MIT; reimplemented, no code copied): a
  * search row with a filter and a new-thread button, two-line rows (project and status on top, the title under them,
  * where it runs below) and the Snoozed and Settled folds at its foot. The panel's own foot (settings, links) is the
- * dock's, under it; a phone, with no dock, draws Settings and Usage under the folds. Dragging a row (or Alt+Arrow, or the phone's Arrange buttons) places it, as t3code's manual order
+ * dock's, under it; a phone, with no dock, draws the sidebar toggle above Search and Settings and Usage under the folds. Dragging a row (or Alt+Arrow, or the phone's Arrange buttons) places it, as t3code's manual order
  * does: the place is the reader's `orderAt` mark (`threads.mark`), kept on the server. Every other press is a page command.
  */
 
@@ -46,6 +46,7 @@ export const SidebarMessage = UiSchema.TaggedEnum({
   ArrangePressed: {},
   SettingsPressed: {},
   UsagePressed: {},
+  ClosePressed: {},
 })
 
 const decodeList = Schema.decodeUnknownEffect(ThreadList)
@@ -174,6 +175,8 @@ const styles = {
   // page with no dock, so the panel draws the row itself, 44 px targets.
   phoneFoot: css.class({ display: 'none', phoneLayout: { display: 'flex', alignItems: 'center', gap: 0.5, paddingInline: 0.5 } }),
   phoneFootButton: css.class({ phoneLayout: { minWidth: '44px', minHeight: '44px' } }),
+  // t3code's phone drawer keeps the sidebar toggle at its top left, above Search; a wide page has the dock's own toggle.
+  phoneHead: css.class({ display: 'none', phoneLayout: { display: 'flex', alignItems: 'center', paddingInline: 0.5, paddingTop: 0.5 } }),
   fold: css.class({
     display: 'flex',
     alignItems: 'center',
@@ -390,6 +393,8 @@ export const SidebarNoDeps = SidebarDef.make({
     ArrangePressed: $ => $.evolve({ arranging: !$.model.arranging }),
     SettingsPressed: $ => $.emit(IslandEvents.RunCommand({ command: 'settings.open', input: {} })),
     UsagePressed: $ => $.emit(IslandEvents.RunCommand({ command: 'panel.open', input: { kind: 'usage' } })),
+    // The phone draws this panel over the page it was opened from (the header's sidebar button): its toggle goes back there.
+    ClosePressed: $ => $.emit(IslandEvents.RunCommand({ command: 'history.back', input: {} })),
   },
   subscriptions: () => [
     Subscription.make('notret3-sidebar-changes', changeSignals({ watch: ['threads.watch'], reloads: true }).pipe(Stream.map(() => SidebarMessage.Changed()))),
@@ -421,6 +426,19 @@ export const SidebarNoDeps = SidebarDef.make({
       .attr('data-notret3-sidebar', '')
       .class(styles.root)
       .children(
+        h.div
+          .class(styles.phoneHead)
+          .attr('data-sidebar-phone-head', '')
+          .children(
+            h.button
+              .attr('type', 'button')
+              .class(classes(buttonClasses.iconHeader, styles.phoneFootButton))
+              .attr('aria-label', 'Toggle sidebar')
+              .attr('data-tip', 'Toggle sidebar')
+              .attr('data-sidebar-close', '')
+              .on('click', SidebarMessage.ClosePressed())
+              .children(glyph(h, model, 'sidebar', styles.glyph)),
+          ),
         h.div.class(styles.search).children(
           glyph(h, model, 'search', styles.glyph),
           h.input
