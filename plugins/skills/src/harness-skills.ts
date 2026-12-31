@@ -12,7 +12,10 @@ import { Frontmatter } from './frontmatter.ts'
  * one resolver.
  */
 
+export type SkillProfiles = Partial<Record<'claude' | 'codex', { readonly id: string; readonly home: string }>>
+
 interface HarnessSkillsOptions {
+  readonly profiles?: SkillProfiles | undefined
   /** The other harnesses' home, as a whole user home: tests pass a temp folder. Default: the real environment. */
   readonly harnessHome?: string | undefined
   /** The OS whose layout applies (`darwin`, `linux`, `win32`). Default: this runtime's `Host`; a test passes it. */
@@ -55,7 +58,15 @@ export const makeHarnessSkills = Effect.fn('harness skills make')(function* (opt
   // An explicit harness home is a whole user home: the environment's XDG and Codex variables describe the real one.
   const env = options.harnessHome === undefined ? yield* InstallationDirectories.environment : { HOME: options.harnessHome }
   const platform = options.platform ?? (yield* Host).platform
-  const homes = InstallationDirectories.harnessesOf({ env, platform, path })
+  const homes = InstallationDirectories.harnessesOf({
+    env: {
+      ...env,
+      ...(options.profiles?.claude && { CLAUDE_CONFIG_DIR: options.profiles.claude.home }),
+      ...(options.profiles?.codex && { CODEX_HOME: options.profiles.codex.home }),
+    },
+    platform,
+    path,
+  })
 
   const roots: Array<{ readonly source: HarnessSkillSource; readonly dir: string; readonly groups: boolean }> = []
   if (homes.claude !== undefined) {

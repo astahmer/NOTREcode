@@ -170,6 +170,8 @@ export type HarnessSkillSource = typeof HarnessSkillSource.Type
  */
 export const ImportableSkill = Schema.Struct({
   source: HarnessSkillSource,
+  /** Account profile that supplied this folder, when explicitly selected. */
+  profile: Schema.optional(Schema.String),
   name: Schema.String,
   description: Schema.String,
   /** The skill folder in the other harness. */

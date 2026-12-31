@@ -38,7 +38,7 @@ import {
 } from './contracts.ts'
 import { Frontmatter } from './frontmatter.ts'
 import { makeHistory } from './history.ts'
-import { makeHarnessSkills, type HarnessSkill } from './harness-skills.ts'
+import { makeHarnessSkills, type HarnessSkill, type SkillProfiles } from './harness-skills.ts'
 import type { SkillsSettings } from './settings.ts'
 
 export interface SkillsOptions {
@@ -52,6 +52,8 @@ export interface SkillsOptions {
   readonly project?: ReadonlyArray<string>
   /** The other harnesses' home, for `skills.importable` and `skills.import` (tests pass a temp folder). Default `HOME`. */
   readonly harnessHome?: string | undefined
+  /** Selected account directories for this plugin instance, supplied by the host. */
+  readonly profiles?: SkillProfiles
   /** The OS whose layout those homes follow. Default: this runtime's `Host`; a test passes it. */
   readonly platform?: string | undefined
   /** The git transports `skills.history` may use to read a pack's declared repository. Default https and ssh; a test adds `file`. */
@@ -76,7 +78,7 @@ const makeSkills = Effect.fn('skills make')(function* (options: SkillsOptions) {
     ...(options.project ?? []).map(root => ({ root, origin: 'project' as const })),
   ]
 
-  const harness = yield* makeHarnessSkills({ harnessHome: options.harnessHome, platform: options.platform, installed: options.installed })
+  const harness = yield* makeHarnessSkills(options)
 
   const filesOf = (folder: string) =>
     Effect.gen(function* () {
@@ -251,6 +253,9 @@ const makeSkills = Effect.fn('skills make')(function* (options: SkillsOptions) {
     Effect.map(harness.list(input.source), skills =>
       skills.map(skill => ({
         source: skill.source,
+        ...((skill.source === 'claude' || skill.source === 'codex') && options.profiles?.[skill.source]
+          ? { profile: options.profiles[skill.source].id }
+          : {}),
         name: skill.name,
         description: skill.description,
         path: skill.path,
