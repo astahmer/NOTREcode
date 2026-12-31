@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
-import { Effect, Stream } from 'effect'
+import { Effect, FileSystem, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { builtCli, fill, platform, pressKey, seeAttached, type Viewport, waitStep } from '@notrecode/web-testing'
 import { liveTimeout } from '@notrecode/web-testing/live'
@@ -26,16 +26,17 @@ const viewports: ReadonlyArray<Viewport> = [
 const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 
 /** One CLI call on this session's home, its stdout; a nonzero exit fails the test with what it printed. */
-const notre = (options: { readonly home: string; readonly args: ReadonlyArray<string> }) =>
+const notre = (options: { readonly home: string; readonly project?: string; readonly args: ReadonlyArray<string> }) =>
   Effect.gen(function* () {
+    const project = options.project ?? options.home
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const cli = yield* builtCli
     const [code, stdout, stderr] = yield* Effect.scoped(
       Effect.gen(function* () {
         const handle = yield* spawner.spawn(
           ChildProcess.make(globalThis.process.execPath, [cli, ...options.args], {
-            cwd: options.home,
-            env: { HOME: options.home, NOTRECODE_HOME: options.home, NOTRECODE_PROJECT: options.home, NOTRECODE_OPEN: '0' },
+            cwd: project,
+            env: { HOME: options.home, NOTRECODE_HOME: options.home, NOTRECODE_PROJECT: project, NOTRECODE_OPEN: '0' },
             extendEnv: false,
             stdin: 'ignore',
           }),
@@ -79,6 +80,28 @@ const stayedPut = (page: Page) => Effect.promise(() => page.evaluate(() => docum
 
 describe('web: a plugin enabled while the page is open', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
+    it.effect(
+      'plugins enable from the project reaches the dev server started with --project',
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const project = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-enable-project-' })
+          const { home, invoke } = yield* openLiveSession('[]', { devArgs: ['--project', project] })
+          const listed = Schema.Array(Schema.Struct({ id: Schema.String, status: Schema.String }))
+          const status = Effect.gen(function* () {
+            const plugins = yield* Schema.decodeUnknownEffect(listed)(yield* invoke('plugins.list', { query: 'policies', onboarding: false }))
+            return plugins.find(plugin => plugin.id === 'policies')?.status
+          })
+          assert.strictEqual(yield* status, 'disabled')
+          // No explicit remote address. A second CLI read could see a local config write even if the server missed it.
+          yield* notre({ home, project, args: ['plugins', 'enable', 'policies'] })
+          assert.strictEqual(yield* status, 'enabled')
+          const policies = Schema.Struct({ rules: Schema.Array(Schema.Unknown) })
+          yield* Schema.decodeUnknownEffect(policies)(yield* invoke('policies.list', {}))
+        }),
+      liveTimeout,
+    )
+
     it.effect(
       'registers its panel kind and opens it, on the desktop and a phone, with no reload',
       () =>
