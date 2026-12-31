@@ -195,7 +195,7 @@ const restoreReading = (scroller: Element, saved: ReadingPlace) => {
 }
 
 /** `threads.phoneHeader`: what a phone thread header shows before the title. */
-const PhoneHeader = Schema.Literals(['title', 'project'])
+const PhoneHeader = Schema.Literals(['title', 'project', 'crumb'])
 
 export const ThreadPanelModel = Schema.Struct({
   answerFiles: Schema.optionalKey(Schema.Struct({ id: Schema.String, draft: AnswerDraft })),
@@ -1147,7 +1147,7 @@ const subscriptions = <M>(
           readHeads(heads => heads.edgeBands).pipe(Stream.map(bands => wrap(ThreadPanelMessage.LoadedEdgeBands({ bands })))),
         ),
         // The open thread's own folder: a phone header's project, and the breadcrumb a layout without tab strips draws.
-        ...(model.phoneHeader === 'project' || model.threadView.threadId !== ''
+        ...(model.phoneHeader !== 'title' || model.threadView.threadId !== ''
           ? [
               // Read again once the thread takes a folder.
               Subscription.make(
@@ -2553,8 +2553,9 @@ const headerView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thread
                   )
               // A layout with no tab strip (t3code's) names the thread in its header as a breadcrumb: the project, then the title.
               const project = model.phoneProject.thread === threadView.threadId ? projectLabelOf(model.phoneProject.project) : ''
+              // `threads.phoneHeader: crumb` draws it on a phone too (t3code's phone header).
               const crumb =
-                !inputs.phone &&
+                (!inputs.phone || model.phoneHeader === 'crumb') &&
                 threadView.threadId !== '' &&
                 project !== '' &&
                 h.span

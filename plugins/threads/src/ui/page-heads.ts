@@ -13,7 +13,7 @@ const settings = (keys: ReadonlyArray<string>) => readSettings(keys).pipe(Effect
 const projects = KernelClient.use(client => client.invoke(projectsList, {}, { maxAge: 5_000 })).pipe(Effect.map(answer => answer.projects))
 
 const phoneHeaderKey = 'threads.phoneHeader'
-const phoneHeaderOnce = settings([phoneHeaderKey]).pipe(Effect.map(([value]) => (value === 'project' ? ('project' as const) : ('title' as const))))
+const phoneHeaderOnce = settings([phoneHeaderKey]).pipe(Effect.map(([value]) => (value === 'project' || value === 'crumb' ? value : ('title' as const))))
 
 const edgeBandsKey = 'threads.edgeBands'
 const decodeEdgeBands = Schema.decodeUnknownOption(Schema.Array(Schema.String))
