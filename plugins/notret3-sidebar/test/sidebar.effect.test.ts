@@ -89,7 +89,10 @@ describe('the NOTREt3 sidebar', () => {
         .expect(Locator.inside(row('t-old'), Locator.attr('data-sidebar-project', '')))
         .toHaveText('linux')
         .expect(Locator.inside(row('t-old'), Locator.attr('data-sidebar-meta', '')))
-        .toHaveText('build-boxgpt-5')
+        .toHaveText('build-box')
+        // The model is the provider's small mark, named by its label, as t3code's row ends.
+        .expect(Locator.inside(row('t-old'), Locator.attr('data-sidebar-model', 'gpt-5')))
+        .toExist()
         .expect(row('t-snoozed'))
         .toBeAbsent()
         .expect(Locator.attr('data-sidebar-fold', 'snoozed'))

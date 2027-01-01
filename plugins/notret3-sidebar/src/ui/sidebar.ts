@@ -10,6 +10,7 @@ import { DragPreview, DragPreviews, DropEdge, dragPreviewRow } from '@notrecode/
 import { describeError } from '@notrecode/web-plugin/errors'
 import { focusedThread } from '@notrecode/web-plugin/focused-thread'
 import { iconMasks } from '@notrecode/web-plugin/icons'
+import { providerIcon } from '@notrecode/web-plugin/provider-icon'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { Clock, Effect, Schema, Stream } from 'effect'
 import { FactsList, ListedThread, RowFacts, type SidebarRow, SidebarRows, ThreadList } from '../rows.ts'
@@ -164,11 +165,15 @@ const styles = {
     color: 'fg',
     fontSize: 'sm',
     outline: 'none',
-    '&::placeholder': { color: 'fg-muted' },
+    // t3code's Search reads in the text colour, as its glyph does, not muted.
+    '&::placeholder': { color: 'fg' },
     // t3code's phone Search reads at the wide page's size; a phone's 16 px field size would draw it larger.
     '[data-phone] &': { fontSize: 'sm' },
   }),
   glyph: css.class({ width: '16px', height: '16px', flex: 'none', color: 'fg-muted' }),
+  searchGlyph: css.class({ color: 'fg' }),
+  // t3code's filter sits 28 px left of the new-thread button; the icon buttons' own room put ours 10 px further off.
+  filter: css.class({ marginRight: '-10px', phoneLayout: { marginRight: 0 } }),
   small: css.class({ width: '12px', height: '12px', flex: 'none' }),
   list: css.class({ listStyle: 'none', margin: 0, paddingBlock: 0, paddingInline: 1, display: 'flex', flexDirection: 'column', gap: '5px' }),
   scroll: css.class({ flex: 1, minHeight: 0, overflowY: 'auto' }),
@@ -207,9 +212,19 @@ const styles = {
   }),
   status: css.class({ marginLeft: 'auto', flex: 'none', display: 'inline-flex', alignItems: 'center', gap: 0.25 }),
   // t3code's title: `text-sm` at three quarters of the foreground; the open thread's and an unread one's are `font-medium` in full.
-  title: css.class({ marginTop: 0.75, fontSize: 'sm', fontWeight: 'normal', color: 'fg', opacity: 0.75, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  title: css.class({
+    marginTop: 0.75,
+    fontSize: 'sm',
+    fontWeight: 'normal',
+    color: 'fg',
+    opacity: 0.75,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  }),
   strong: css.class({ fontWeight: 'medium', opacity: 1 }),
-  model: css.class({ marginLeft: 'auto', flex: 'none', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '50%' }),
+  // t3code's row ends in the provider's small mark, not the model's name (the name is its tip and label).
+  model: css.class({ marginLeft: 'auto', flex: 'none', display: 'inline-flex', alignItems: 'center', '& > span': { width: '14px', height: '14px' } }),
   foot: css.class({ flex: 'none', display: 'flex', flexDirection: 'column', paddingInline: 1, paddingBlock: 1 }),
   // t3code's icon foot under the folds. A wide page has the dock's foot row there; a phone opens this panel over the whole
   // page with no dock, so the panel draws the row itself, 44 px targets.
@@ -227,7 +242,8 @@ const styles = {
     borderWidth: 0,
     borderRadius: 'sm',
     backgroundColor: 'transparent',
-    color: 'fg-muted',
+    // t3code's Snoozed and Settled read in the text colour.
+    color: 'fg',
     fontSize: 'xs',
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover', color: 'fg' },
@@ -304,7 +320,19 @@ const rowView = SidebarDef.fragment((h, model: SidebarModel, row: SidebarRow, pl
       h.span
         .class(classes(styles.line, styles.meta))
         .attr('data-sidebar-meta', '')
-        .children(glyph(h, model, 'server', styles.small), row.host, row.model === '' ? h.span : h.span.class(styles.model).children(row.model)),
+        .children(
+          glyph(h, model, 'server', styles.small),
+          row.host,
+          row.model === ''
+            ? h.span
+            : h.span
+                .class(styles.model)
+                .attr('role', 'img')
+                .attr('aria-label', row.model)
+                .attr('data-tip', row.model)
+                .attr('data-sidebar-model', row.model)
+                .children(providerIcon(h, { agent: '', provider: row.model.split('/')[0] ?? '', model: row.model })),
+        ),
     )
   if (place === null) return h.li.key(row.id).class(styles.item).children(button)
   const moves = model.arranging
@@ -398,7 +426,10 @@ export const SidebarNoDeps = SidebarDef.make({
       fold: '',
       drag: DragPreviews.idle,
       arranging: false,
-    }).run(sidebarUrl.load(values => SidebarMessage.ReadUrl(values)), LoadSidebar.make({})),
+    }).run(
+      sidebarUrl.load(values => SidebarMessage.ReadUrl(values)),
+      LoadSidebar.make({}),
+    ),
   update: {
     Loaded: ($, { threads, facts, now }) => $.evolve({ threads, facts, now, loaded: true, error: '' }),
     Failed: ($, { message }) => $.evolve({ error: message, loaded: true }),
@@ -482,7 +513,7 @@ export const SidebarNoDeps = SidebarDef.make({
               .children(glyph(h, model, 'sidebar', styles.glyph)),
           ),
         h.div.class(styles.search).children(
-          glyph(h, model, 'search', styles.glyph),
+          glyph(h, model, 'search', classes(styles.glyph, styles.searchGlyph)),
           h.input
             .class(styles.searchField)
             .attr('type', 'search')
@@ -493,7 +524,7 @@ export const SidebarNoDeps = SidebarDef.make({
             .on('input', ({ value }) => SidebarMessage.Searched({ query: value })),
           h.button
             .attr('type', 'button')
-            .class(buttonClasses.iconHeader)
+            .class(classes(buttonClasses.iconHeader, styles.filter))
             .attr('aria-label', model.filtered ? 'Show every thread' : 'Show only threads that want a look')
             .attr('aria-pressed', String(model.filtered))
             .attr('data-sidebar-filter', '')
