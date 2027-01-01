@@ -1882,6 +1882,9 @@ const styles = {
     // does (t3code's replies end with their words).
     '[data-reply-meta="hidden"] [data-turn]:not(:hover) &[data-last="true"]:not(:focus-within, :has([aria-expanded="true"]), :has([data-meta-pinned]))':
       { opacity: 0, touch: { opacity: 1 }, phone: { opacity: 1 } },
+    // `web.replyMeta: hidden` on a phone: an answer's row lines up under its words, as t3code's does. The 44 px target
+    // centres a 16 px icon 14 px in; pulled back 8 px, the icon starts 6 px after the text's edge, t3code's inset.
+    '[data-reply-meta="hidden"] [data-turn="agent"] > &': { phone: { marginLeft: '-8px' } },
     // Every message's row keeps its own line under the message, shown or not: a row hung in the gap below (dshfiles'
     // zero-height tail) lay over the next message's first line whenever that line reached the row's edge (owner
     // 2026-12-14, after 2026-12-12's two narrower hangs), and hovering must never move the rows under the pointer.
