@@ -1886,6 +1886,8 @@ const styles = {
     '& > :not([data-part="jumps"])': { pointerEvents: 'auto' },
     $raw: { paddingBottom: 'max(16px, env(safe-area-inset-bottom))' },
     phoneLayout: { paddingBottom: 1.5 },
+    // `web.composerPadding: roomy` (t3code's box): 20 px under the card on a desktop.
+    '[data-composer-padding="roomy"] &:not([data-phone] *)': { paddingBottom: '20px' },
     // The phone bar folds over the page on an open thread (`phone-nav.ts`, `data-phone-bar-over`): its layout row stays
     // folded and the open bar draws 24 px up, so the composer rides up 24 px with it (transform only) and returns as it
     // folds. The keyboard hides the bar: no lift then, the composer takes the whole bottom as before.
@@ -1996,6 +1998,8 @@ const styles = {
         lineHeight: '22.75px',
       },
       '& [data-part="composer-bar"]': { paddingTop: 1 },
+      // No grip on its top edge until the pointer or the keyboard reaches it: t3code's card has a plain edge.
+      '& [data-part="composer-resize"]:not(:hover, :focus-visible)::after': { opacity: 0 },
     },
     // While the run card asks a question, its choices are the field that counts: the composer steps back (flat, hairline)
     // until the person reaches for it.
@@ -2604,24 +2608,31 @@ const headerView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thread
                     inputs.label !== '' && h.span.class(classes(styles.sideLabel, truncate)).attr('data-part', 'side-label').children(inputs.label),
                   )
               // A layout with no tab strip (t3code's) names the thread in its header as a breadcrumb: the project, then the title.
-              const project = model.phoneProject.thread === threadView.threadId ? projectLabelOf(model.phoneProject.project) : ''
+              // The new page with its heading on (`threads.newPageHeading`, t3code's) reads "project / New thread" once a project
+              // is chosen.
+              const newPage = threadView.threadId === '' && model.newPageHeading && !inputs.phone
+              const project = newPage
+                ? projectLabelOf(threadView.project)
+                : model.phoneProject.thread === threadView.threadId
+                  ? projectLabelOf(model.phoneProject.project)
+                  : ''
               // `threads.phoneHeader: crumb` draws it on a phone too (t3code's phone header).
               const crumb =
                 (!inputs.phone || model.phoneHeader === 'crumb') &&
-                threadView.threadId !== '' &&
+                (threadView.threadId !== '' || newPage) &&
                 project !== '' &&
                 h.span
                   .class(styles.crumb)
                   .attr('data-part', 'thread-crumb')
                   .children(
-                    ProjectMark.draw(h, { name: project, icon: model.phoneProject.thread === threadView.threadId ? model.phoneProject.image : null }),
+                    ProjectMark.draw(h, { name: project, icon: !newPage && model.phoneProject.thread === threadView.threadId ? model.phoneProject.image : null }),
                     h.span.class(truncate).children(project),
                     h.span.class(styles.crumbSeparator).attr('aria-hidden', 'true').children('/'),
                   )
               const heading = h.h1
                 .attr('id', scopedId('thread-title'))
                 .class(styles.title)
-                .children(crumb, h.span.class(classes(truncate, styles.crumbTitle)).children(inputs.title))
+                .children(crumb, h.span.class(classes(truncate, styles.crumbTitle)).children(newPage && project !== '' ? 'New thread' : inputs.title))
               // A phone's bar names the thread itself (its strip tab is not drawn there): the title is the field's door, as
               // Notion's and Linear's titles are. The ⋯'s Edit title opens the same field from the keyboard.
               return inputs.phone && threadView.threadId !== ''
