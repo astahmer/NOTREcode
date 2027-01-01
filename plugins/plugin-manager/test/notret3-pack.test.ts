@@ -34,7 +34,7 @@ const notret3Layout: Schema.Json = JSON.parse(
         docks: {
           ...t3codeLayoutPreset.document.layout.docks,
           left: { group: 'g2', collapsed: false, width: 256, rail: false, header: false },
-          right: { group: 'g3', collapsed: true, width: 420, rail: false, header: false },
+          right: { group: 'g3', collapsed: true, width: 540, rail: false, header: false },
         },
         bottom: { ...t3codeLayoutPreset.document.layout.bottom, header: false },
       },
