@@ -110,6 +110,8 @@ NOTREcode scripts, and these settings that match t3code:
 - `web.composerFocus`: the message box keeps its resting border when focused
 - `web.composerPadding`: the message box keeps t3code's room, the words 16 px
   in on two lines
+- `web.phoneComposer`: on a phone, an open thread's message box is one line of
+  words with send beside it, the paperclip and model chip under them
 - `web.tintOwnMessages`: your messages take a neutral fill
 - `web.modelNames`: the model chip names the model without its provider path
 - `threads.newPageHeading`, `threads.newPageQuestion`, `threads.newPageMark`

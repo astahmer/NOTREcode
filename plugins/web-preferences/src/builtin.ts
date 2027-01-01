@@ -195,6 +195,13 @@ const WebConfig = Schema.Struct({
       default: 'snug',
     }),
   ),
+  phoneComposer: Schema.optionalKey(
+    Schema.Literals(['stacked', 'inline']).annotate({
+      description:
+        'How a phone lays out the message box of an open thread: `stacked` keeps the words over their row of buttons; `inline` draws one line of words with send beside it, and the paperclip and model chip under them. Every open page follows a change.',
+      default: 'stacked',
+    }),
+  ),
   startRow: Schema.optionalKey(
     Schema.Literals(['packed', 'spread']).annotate({
       description:
@@ -487,6 +494,7 @@ export const webBuiltin = {
     'timeDividers',
     'composerFocus',
     'composerPadding',
+    'phoneComposer',
     'startRow',
     'modelNames',
     'topBars',

@@ -24,6 +24,8 @@ export const pageLooks = [
   { key: 'web.composerFocus', attribute: 'data-composer-focus', values: ['ring', 'quiet'] },
   /** The message box's inset (`web.composerPadding`): snug, or t3code's roomier two-line box. */
   { key: 'web.composerPadding', attribute: 'data-composer-padding', values: ['snug', 'roomy'] },
+  /** A phone's message box in an open thread (`web.phoneComposer`): words over their buttons, or one line with send beside it. */
+  { key: 'web.phoneComposer', attribute: 'data-phone-composer', values: ['stacked', 'inline'] },
   /** The new-thread page's row under the message box (`web.startRow`): every chip at the start, or the folder at the start and the rest at the end. */
   { key: 'web.startRow', attribute: 'data-start-row', values: ['packed', 'spread'] },
   /** The model chip's name (`web.modelNames`): the whole id, or its last part alone. */
