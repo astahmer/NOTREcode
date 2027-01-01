@@ -200,6 +200,9 @@ describe('the NOTREt3 sidebar', () => {
         .resolve(LoadSidebar, SidebarMessage.Loaded({ threads, facts: allFacts, now }))
         .expect(Locator.attr('data-sidebar-move', 'down'))
         .toBeAbsent()
+        // t3code's search row holds only the filter and New thread: Arrange sits in the phone's icon foot.
+        .expect(Locator.inside(Locator.attr('data-sidebar-phone-foot', ''), Locator.attr('data-sidebar-arrange', '')))
+        .toExist()
         .click(Locator.attr('data-sidebar-arrange', ''))
         .expect(Locator.inside(Locator.attr('data-sidebar-item', 't-done'), Locator.attr('data-sidebar-move', 'up')))
         .toBeDisabled()

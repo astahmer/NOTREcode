@@ -18,7 +18,7 @@ import { FactsList, ListedThread, RowFacts, type SidebarRow, SidebarRows, Thread
  * t3code's thread sidebar (`apps/web/src/components/Sidebar.tsx` at `4ecc20bc`, MIT; reimplemented, no code copied): a
  * search row with a filter and a new-thread button, two-line rows (project and status on top, the title under them,
  * where it runs below) and the Snoozed and Settled folds at its foot. The panel's own foot (settings, links) is the
- * dock's, under it; a phone, with no dock, draws the sidebar toggle above Search and Settings and Usage under the folds. Dragging a row (or Alt+Arrow, or the phone's Arrange buttons) places it, as t3code's manual order
+ * dock's, under it; a phone, with no dock, draws the sidebar toggle above Search and Settings, Usage and Arrange under the folds. Dragging a row (or Alt+Arrow, or the phone's Arrange buttons) places it, as t3code's manual order
  * does: the place is the reader's `orderAt` mark (`threads.mark`), kept on the server. Every other press is a page command.
  */
 
@@ -125,7 +125,22 @@ const shownRows = (model: SidebarModel) =>
   )
 
 const styles = {
-  root: css.class({ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, color: 'fg' }),
+  // t3code's phone drawer is a sheet a step lighter than the page, 12 px short of the right edge, with a line there.
+  root: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    height: '100%',
+    minHeight: 0,
+    color: 'fg',
+    phoneLayout: {
+      boxSizing: 'border-box',
+      width: 'calc(100% - 12px)',
+      backgroundColor: 'bg-raised',
+      borderRightWidth: '1px',
+      borderRightStyle: 'solid',
+      borderRightColor: 'border-strong',
+    },
+  }),
   // t3code's search row: 28 px high, 10 px under the header, its glyph 16 px in, the rows 12 px under it.
   search: css.class({
     display: 'flex',
@@ -213,8 +228,6 @@ const styles = {
     _hover: { backgroundColor: 'bg-hover', color: 'fg' },
   }),
   foldCount: css.class({ marginLeft: 'auto' }),
-  // The Arrange button only on a phone, where a row cannot be dragged; its Move buttons are 44 px touch targets.
-  arrange: css.class({ display: 'none', phoneLayout: { display: 'inline-flex' } }),
   move: css.class({
     flex: 'none',
     display: 'inline-flex',
@@ -482,14 +495,6 @@ export const SidebarNoDeps = SidebarDef.make({
             .children(glyph(h, model, 'filter', styles.glyph)),
           h.button
             .attr('type', 'button')
-            .class(classes(buttonClasses.iconHeader, styles.arrange))
-            .attr('aria-label', model.arranging ? 'Done arranging threads' : 'Arrange threads')
-            .attr('aria-pressed', String(model.arranging))
-            .attr('data-sidebar-arrange', '')
-            .on('click', SidebarMessage.ArrangePressed())
-            .children(glyph(h, model, 'rows', styles.glyph)),
-          h.button
-            .attr('type', 'button')
             .class(buttonClasses.iconHeader)
             .attr('aria-label', 'New thread')
             .attr('data-sidebar-new', '')
@@ -525,6 +530,14 @@ export const SidebarNoDeps = SidebarDef.make({
               .attr('data-sidebar-usage', '')
               .on('click', SidebarMessage.UsagePressed())
               .children(glyph(h, model, 'chart', styles.glyph)),
+            h.button
+              .attr('type', 'button')
+              .class(classes(buttonClasses.iconHeader, styles.phoneFootButton))
+              .attr('aria-label', model.arranging ? 'Done arranging threads' : 'Arrange threads')
+              .attr('aria-pressed', String(model.arranging))
+              .attr('data-sidebar-arrange', '')
+              .on('click', SidebarMessage.ArrangePressed())
+              .children(glyph(h, model, 'rows', styles.glyph)),
           ),
       )
   },
