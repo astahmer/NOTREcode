@@ -19,7 +19,8 @@ Follows [terminology.md](terminology.md): the words come from [GLOSSARY.md](../.
 of them a string uses. Verification is deferred by the owner: every line below says "rewritten, not verified yet" until
 the checks under ^83d8jwkg pass.
 
-Resume here: bookmark `ux-writing/rewrite`; the next open line below, top to bottom.
+Resume here: bookmark `ux-writing/rebased` (the line duplicated onto main 0e57bfee, then rebased onto 02080c41; `ux-writing/rewrite` stays as
+written); the next open line below, top to bottom.
 
 ## Writing rules
 
@@ -64,6 +65,17 @@ Each line says strings judged / changed / kept. Changed strings are in the befor
 - [x] c again: setting descriptions. 203 with three or more sentences or over 220 characters judged / 25 changed (two sentences at most, doubled defaults and plan references gone) / 178 kept: each extra sentence carries a default, a limit, a cost or a security consequence; rewritten, not verified yet
 - [x] f again: CLI summaries and flag help. About 139 long ones judged / 1 changed (trust says settings) / the rest kept: already one line with its default; rewritten, not verified yet
 - [x] g again: operation descriptions. 3,316 scanned for plan references and repeated clauses, the 18 longest read / 8 changed (plan 32, D69, D86, D122, owner decision D43 and 2, a doubled read-only) / the rest kept: agents read them as the tool's rules, and "Internal seam" / "Adapter seam" mark operations no person sees
+
+- [x] Rebased onto main 0e57bfee (2027-01-01): the two conflicts resolved (agents threads empty state, reviews README
+      Tests section), the texts main added since f2702aa7 read with the same rules / 9 changed (agent history says
+      enable and disable, the Shared page says project, a pull request file says changes, a username for the invite,
+      two loading and empty labels trimmed), generated CLI tables regenerated, 4 recordings and screens retaken
+- [x] Rebased again onto main 02080c41 (2027-01-01, draft PR 239): the paired-servers sign-in link conflict resolved
+      (main's `personOnly` step and undo, the person asked), main's new undo texts read with the same rules / 3 changed
+      (composer, disable twice); regen left the generated files unchanged
+- [ ] Still "Runs only when a person asked." in about 80 operation descriptions (plugin-manager, mcp, runs, policies,
+      project-scripts, sessions) and "the user asked" in the skipped files: one wording needs them too; starts again
+      with the next pass on this line ^r5qk8v3m
 
 ## Left alone
 
