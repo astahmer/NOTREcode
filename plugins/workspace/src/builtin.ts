@@ -19,6 +19,21 @@ export const WorkspaceConfig = Schema.Struct({
       default: {},
     }),
   ),
+  folderActions: Schema.optionalKey(
+    Schema.Struct({
+      labels: Schema.optionalKey(
+        Schema.Struct({
+          commit: Schema.optionalKey(Schema.String).annotate({ description: 'The Commit button’s word. Default `Commit`.' }),
+          push: Schema.optionalKey(Schema.String).annotate({ description: 'The Push button’s word. Default `Push`.' }),
+          pullRequest: Schema.optionalKey(Schema.String).annotate({ description: 'The pull request button’s word. Default `Create PR`.' }),
+        }),
+      ).annotate({ description: 'Each button’s word; one left out keeps its own.' }),
+    }),
+  ).annotate({
+    description:
+      'The git actions above the composer of a thread that works in its project folder (shown when `web.regions` places `workspace.folder-git`): the words of its buttons. Only the words change, never what a button does or the confirmation it asks for.',
+    default: {},
+  }),
   /**
    * Reading and publishing pull requests, one token per forge: a GitHub token is never sent to a GitLab server, nor the
    * reverse. Unset keeps that forge off: publishing spends the user's token and is visible to everyone with repository

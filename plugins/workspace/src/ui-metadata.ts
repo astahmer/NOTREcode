@@ -127,6 +127,24 @@ export const threadPrChip = {
 } satisfies UiContribution
 
 /**
+/**
+ * The git actions of a thread that works in its project folder (its branch, the changed files and their age, Commit,
+ * Push and Create PR, each behind its confirmation), in the words of `workspace.folderActions.labels`. Hidden by
+ * default: a pack names it in `web.regions`' `thread.composer.dock` `shown`.
+ */
+export const folderGit = {
+  _tag: 'SlotItem',
+  plugin: 'workspace',
+  slot: 'thread.composer.dock',
+  id: 'workspace.folder-git',
+  rank: 910,
+  title: 'Folder git',
+  hiddenByDefault: true,
+  requires: ['folder.status', 'folder.commit', 'folder.push', 'folder.pullRequest'],
+  source: { _tag: 'Island', module: '@notrecode/workspace/ui/folder-git' },
+} satisfies UiContribution
+
+/**
  * One notice at the top of a thread for a missing workspace folder (with the two fixes: recreate it, or work in the
  * project folder) and for a repository whose local `main` needs attention after the thread started from the origin tip
  * (one press resets it, or keep local main for this visit), instead of each panel's raw VCS error.

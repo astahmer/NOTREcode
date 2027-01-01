@@ -252,6 +252,7 @@ export const pluginIslands = {
   '@notrecode/webmcp/ui/settings': () => import('@notrecode/webmcp/ui/settings'),
   '@notrecode/whiteboard/ui/boards': () => import('@notrecode/whiteboard/ui/boards'),
   '@notrecode/workflows/ui/workflow-card': () => import('@notrecode/workflows/ui/workflow-card'),
+  '@notrecode/workspace/ui/folder-git': () => import('@notrecode/workspace/ui/folder-git'),
   '@notrecode/workspace/ui/missing-workspace': () => import('@notrecode/workspace/ui/missing-workspace'),
   '@notrecode/workspace/ui/pull-request': () => import('@notrecode/workspace/ui/pull-request'),
   '@notrecode/workspace/ui/pull-requests': () => import('@notrecode/workspace/ui/pull-requests'),

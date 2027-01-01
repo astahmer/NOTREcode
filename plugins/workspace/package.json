@@ -19,6 +19,7 @@
     "./ui/repository-pull-request": "./src/ui/repository-pull-request.ts",
     "./ui/repository-pull-requests": "./src/ui/repository-pull-requests.ts",
     "./ui/thread-pr-chip": "./src/ui/thread-pr-chip.ts",
+    "./ui/folder-git": "./src/ui/folder-git.ts",
     "./ui/vcs-history": "./src/ui/vcs-history.ts",
     "./ui/workspaces": "./src/ui/workspaces.ts",
     "./cli/workspaces": "./src/cli/workspaces.ts",
