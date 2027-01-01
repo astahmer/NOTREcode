@@ -4,7 +4,7 @@ import type { PluginApiShimFailed } from '@notrecode/plugin-host'
 import type { Authenticated, Presentation } from '@notrecode/transport'
 import { Context, type Effect, type FileSystem, type Option, type Path, type Ref, Schema, type Scope, type Stream } from 'effect'
 import type { HttpClient, HttpServerRequest, HttpServerResponse } from 'effect/http'
-import type { ApprovalMode } from './approvals.ts'
+import type { ApprovalCycleFullAccess, ApprovalMode, ApprovalPreset } from './approvals.ts'
 import type { ConfigResolveFailed, ResolvedSetting } from './config-resolve.ts'
 import type { runsHostHeld } from './held-runs.ts'
 
@@ -26,7 +26,13 @@ export interface RuntimeConfigShape {
   readonly participant: Participant
   readonly dataDir: string
   readonly sqlite: string
-  readonly approvals: { readonly mode: ApprovalMode }
+  readonly approvals: {
+    readonly mode: ApprovalMode
+    readonly cycle: ReadonlyArray<string>
+    readonly cycleFullAccess: ApprovalCycleFullAccess
+    readonly autoReview: { readonly enabled: boolean }
+    readonly presets: ReadonlyArray<ApprovalPreset>
+  }
 }
 
 /** The effective configuration, for plugin setups and entry points. */
@@ -456,6 +462,16 @@ export class DrivingSettings extends Context.Service<
  * The installation-wide values a plugin's setup starts from: who local calls run as and the default approval mode. Like
  * `RuntimeLocations`, it reaches a plugin without importing `@notrecode/runtime`; read it with `Effect.serviceOption`.
  */
-export class RuntimeDefaults extends Context.Service<RuntimeDefaults, { readonly participant: Participant; readonly approvalMode: ApprovalMode }>()(
-  'notrecode/runtime/RuntimeDefaults',
-) {}
+export class RuntimeDefaults extends Context.Service<
+  RuntimeDefaults,
+  {
+    readonly participant: Participant
+    readonly approvalMode: ApprovalMode
+    /** `approvals.cycle`: the ordered entries Shift+Tab and `/permissions` walk. */
+    readonly approvalCycle?: ReadonlyArray<string>
+    readonly cycleFullAccess?: ApprovalCycleFullAccess
+    readonly autoReview?: { readonly enabled: boolean }
+    /** `approvals.presets`: the named permission presets as data. */
+    readonly approvalPresets?: ReadonlyArray<ApprovalPreset>
+  }
+>()('notrecode/runtime/RuntimeDefaults') {}

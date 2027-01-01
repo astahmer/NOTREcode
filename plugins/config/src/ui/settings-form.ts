@@ -843,6 +843,8 @@ const generalTopics: ReadonlyArray<{
       { key: 'web.density', label: 'Density' },
       { key: 'web.newestAtBottom', label: 'Newest at the bottom' },
       { key: 'web.floatingPhoneLook', label: 'Floating phone look' },
+      { key: 'web.hiddenParts', label: 'Hidden page parts' },
+      { key: 'web.contextColumnStartsFolded', label: 'Start the context column folded' },
     ],
   },
   {
@@ -859,6 +861,8 @@ const generalTopics: ReadonlyArray<{
       { key: 'web.regions', label: 'Page regions' },
       { key: 'web.statusChips', label: 'Status bar chips' },
       { key: 'web.documentWidth', label: 'Panel widths' },
+      { key: 'web.railKinds', label: 'Rail views' },
+      { key: 'web.railPlace', label: 'Where the rail draws' },
       { key: 'web.subagentsShown', label: 'Subagents shown' },
       { key: 'web.subagentsMore', label: 'Subagents per Show more' },
     ],

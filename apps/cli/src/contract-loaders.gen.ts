@@ -85,6 +85,7 @@ export const contractRows: ReadonlyArray<ContractRow> = [
   { package: '@notrecode/fleet', operations: () => import('@notrecode/fleet/contracts').then(module => module.operations) },
   { package: '@notrecode/compute', operations: () => import('@notrecode/compute/contracts').then(module => module.clientOperations) },
   { package: '@notrecode/compute-microvm', operations: () => import('@notrecode/compute-microvm/contracts').then(module => module.operations) },
+  { package: '@notrecode/voice', operations: () => import('@notrecode/voice/contracts').then(module => [module.voiceTranscribe]) },
   { package: '@notrecode/watchtower', operations: () => import('@notrecode/watchtower/contracts').then(module => module.watchtowerOperations) },
   { package: '@notrecode/webmcp', operations: () => import('@notrecode/webmcp/contracts').then(module => module.operations) },
   { package: '@notrecode/paired-servers', operations: () => import('@notrecode/paired-servers/contracts').then(module => pairedServersValues(module)) },

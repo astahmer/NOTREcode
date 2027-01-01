@@ -49,6 +49,56 @@ export const approvalModeMeterChip = {
 } satisfies UiContribution
 
 /**
+ * `/permissions` in every composer (Codex's `/permissions`): cycles the open thread's approval mode through
+ * `approvals.cycle`, so the provided modes and steps decide the order and no client lists them.
+ */
+export const permissionsCommand = {
+  _tag: 'ComposerCommand',
+  plugin: 'tools-core',
+  id: 'tools-core.permissions',
+  slash: 'permissions',
+  title: 'Permissions',
+  description: 'Cycle the approval mode of this thread (ask, auto-edit, plan, auto-review, full-access)',
+  icon: 'shield',
+  section: 'thread',
+  run: { _tag: 'Operation', operation: 'approvals.cycleMode', input: { thread: '{threadId}' } },
+  needsThread: true,
+} satisfies UiContribution
+
+/**
+ * `/clean` in every composer (Codex's `/stop` that ends every background terminal; NOTREcode's `/stop` still
+ * interrupts the running turn): ends every background job the open thread's agent started through
+ * `shell.endThreadJobs`, and the answer names what ended.
+ */
+export const cleanCommand = {
+  _tag: 'ComposerCommand',
+  plugin: 'tools-core',
+  id: 'tools-core.clean',
+  slash: 'clean',
+  title: 'Clean background jobs',
+  description: 'Stop every background command this thread started',
+  icon: 'stop',
+  section: 'thread',
+  run: { _tag: 'Operation', operation: 'shell.endThreadJobs', input: { threadId: '{threadId}' } },
+  needsThread: true,
+} satisfies UiContribution
+
+/**
+ * The open thread's approval mode on the status line, as a generic status item: the web status bar, the TUI status line
+ * and `notre status` all draw the same words, and `approvals.getMode` is the one read behind it.
+ */
+export const approvalModeStatusItem = {
+  _tag: 'StatusItem',
+  plugin: 'tools-core',
+  id: 'approval-mode',
+  title: 'Approval mode',
+  icon: 'shield',
+  query: { operation: 'approvals.getMode', input: { thread: '{threadId}' } },
+  label: ['approval {mode}'],
+  tones: { field: 'mode', values: { 'auto-review': 'accent', 'full-access': 'warning', 'full-auto': 'warning' } },
+} satisfies UiContribution
+
+/**
  * The Files panel (dshfiles' editor: a workspace tree, the file with line numbers, Edit and Save): one thread's
  * workspace, from its `threadId`. `path` and `line` are what an opener names (a mention, a diff row, a check failure);
  * a panel already showing that file is focused instead of opened again.

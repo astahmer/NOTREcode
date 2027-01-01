@@ -635,6 +635,9 @@ importers:
       '@notrecode/usage':
         specifier: workspace:*
         version: link:../../plugins/usage
+      '@notrecode/voice':
+        specifier: workspace:*
+        version: link:../../plugins/voice
       '@notrecode/watchtower':
         specifier: workspace:*
         version: link:../../plugins/watchtower
@@ -8553,6 +8556,88 @@ importers:
         specifier: 'catalog:'
         version: 4.2.1
 
+  plugins/notrecodex-themes:
+    dependencies:
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@notrecode/notret3-themes':
+        specifier: workspace:*
+        version: link:../notret3-themes
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+
+  plugins/notrecodex-themes/test:
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/design':
+        specifier: workspace:*
+        version: link:../../../packages/design
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
+      '@notrecode/notret3-themes':
+        specifier: workspace:*
+        version: link:../../notret3-themes
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
+      '@notrecode/themes':
+        specifier: workspace:*
+        version: link:../../themes
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+
+  plugins/notret3-themes:
+    dependencies:
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
+
+  plugins/notret3-themes/test:
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/design':
+        specifier: workspace:*
+        version: link:../../../packages/design
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
+      '@notrecode/themes':
+        specifier: workspace:*
+        version: link:../../themes
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+
   plugins/notreui:
     dependencies:
       '@effect/ui':
@@ -9081,6 +9166,9 @@ importers:
       '@notrecode/compositions':
         specifier: workspace:*
         version: link:../../compositions
+      '@notrecode/config':
+        specifier: workspace:*
+        version: link:../../config
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../../packages/storage
@@ -12517,6 +12605,9 @@ importers:
       '@effect/ui-kit':
         specifier: 'catalog:'
         version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.2.1))(effect@4.2.1)
+      '@notrecode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../packages/cli-plugin
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
@@ -13138,6 +13229,42 @@ importers:
         specifier: workspace:*
         version: link:../../usage
       '@notrecode/vision':
+        specifier: workspace:*
+        version: link:..
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+
+  plugins/voice:
+    dependencies:
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+
+  plugins/voice/test:
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
+      '@notrecode/transport':
+        specifier: workspace:*
+        version: link:../../../packages/transport
+      '@notrecode/voice':
         specifier: workspace:*
         version: link:..
       effect:

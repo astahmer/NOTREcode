@@ -46,7 +46,7 @@ import { type JsonObject, Store } from './store.ts'
 import { McpServerAsks } from '@notrecode/runtime-contracts/mcp-server-asks'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
-import { modellessAgentModel } from '@notrecode/runtime-contracts/settings'
+import { modellessAgentModel, SettingText } from '@notrecode/runtime-contracts/settings'
 
 /**
  * Runs `primary`, and `rollback` when it fails: the reported failure stays `primary`'s, and a rollback that also fails
@@ -233,6 +233,7 @@ const skillFolderIn = (folder: string | undefined, name: string) => [folder, 'sk
 /** A pack document with every part present. */
 interface Contents {
   readonly plugins: ReadonlyArray<PackPlugin>
+  readonly settings: ReadonlyArray<{ readonly key: string; readonly value: Schema.Json }>
   readonly agents: ReadonlyArray<PackAgent>
   readonly skills: NonNullable<PackDocument['skills']>
   readonly triggers: ReadonlyArray<TriggerSpec>
@@ -242,6 +243,7 @@ interface Contents {
 
 const contentsOf = (document: PackDocument): Contents => ({
   plugins: document.plugins ?? [],
+  settings: Object.entries(document.settings ?? {}).map(([key, value]) => ({ key, value })),
   agents: document.agents ?? [],
   skills: document.skills ?? [],
   triggers: document.triggers ?? [],
@@ -340,6 +342,76 @@ const canonical = (value: Schema.Json): Schema.Json => {
         }),
     )
   return value
+}
+
+/** A setting as the settings registry lists it, with what a pack needs to find and validate it. */
+const PackSettingInfo = Schema.Struct({
+  key: Schema.String,
+  path: Schema.Array(Schema.String),
+  scopes: Schema.Array(Schema.String),
+  secret: Schema.Boolean,
+})
+type PackSettingInfo = typeof PackSettingInfo.Type
+const PackSettingRegistry = Schema.Struct({ plugins: Schema.Array(Schema.Struct({ settings: Schema.Array(PackSettingInfo) })) })
+
+/** How a pack records the value a setting had before it: an explicit JSON null is a value, while unset is absence. */
+const PackSettingPrevious = Schema.Union([Schema.Struct({ set: Schema.Literal(false) }), Schema.Struct({ set: Schema.Literal(true), value: Schema.Json })])
+const decodeSettingPrevious = Schema.decodeUnknownOption(PackSettingPrevious)
+const PackSettingApplied = Schema.Struct({ value: Schema.Json, path: Schema.Array(Schema.String) })
+const decodeSettingApplied = Schema.decodeUnknownOption(PackSettingApplied)
+
+/** The refusal for a setting key no registry entry names, with the nearest known key; null when the key exists. */
+const settingKeyProblem = (keys: ReadonlyArray<string>, key: string): { readonly message: string; readonly hint: string } | null => {
+  if (keys.includes(key)) return null
+  const suggestion = SettingText.suggestKeys(keys, key)[0]
+  return {
+    message: `unknown setting ${key}`,
+    hint:
+      suggestion === undefined
+        ? 'Check the setting key against the settings registry: `notre config search <word>` lists them.'
+        : `Did you mean ${suggestion}? Check the setting key against the settings registry: \`notre config search <word>\` lists them.`,
+  }
+}
+
+/** Pure setting-key checks shared by the engine and its tests. */
+export class PackSettings {
+  static readonly keyProblem = settingKeyProblem
+}
+
+/** What a path in a config object holds, and whether it is set at all (`null` is a value). */
+interface SettingAt {
+  readonly found: boolean
+  readonly value?: Schema.Json | undefined
+}
+
+/** The value a path holds in a config object, and whether it is set at all (`null` is a value). */
+const settingAt = (root: Schema.Json | undefined, path: ReadonlyArray<string>): SettingAt => {
+  let current: Schema.Json | undefined = root
+  for (const segment of path) {
+    if (!isJsonObject(current) || !Object.hasOwn(current, segment)) return { found: false }
+    current = current[segment]
+  }
+  return { found: true, value: current }
+}
+
+/** A config object with the path set, or removed when `value` is `undefined`, pruning parents left empty. */
+const withSettingAt = (config: JsonObject, path: ReadonlyArray<string>, value: Schema.Json | undefined): JsonObject => {
+  if (path.length === 0) return config
+  const [head = '', ...rest] = path
+  if (rest.length === 0) {
+    if (value === undefined) {
+      const { [head]: _removed, ...kept } = config
+      return kept
+    }
+    return { ...config, [head]: value }
+  }
+  const child = config[head]
+  const next = withSettingAt(isJsonObject(child) ? child : {}, rest, value)
+  if (value === undefined && Object.keys(next).length === 0) {
+    const { [head]: _removed, ...kept } = config
+    return kept
+  }
+  return { ...config, [head]: next }
 }
 
 const triggerIdOf = (pack: string, name: string) => `pack.${pack}.${ClaudeCode.slug(name, 80)}`
@@ -731,6 +803,28 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       Option.getOrElse((): JsonObject => ({})),
     )
 
+  /** The keys, paths, scopes and secret flags the settings registry knows, read through `config.schema`. */
+  const settingRegistry = Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const answer = yield* kernel
+      .invokeEncoded('config.schema', {})
+      .pipe(
+        Effect.mapError(() =>
+          failed(
+            'a pack cannot set settings because the settings registry (the config plugin) is not loaded',
+            'Enable the config plugin (`notre plugins enable config`), then run the pack command again.',
+          ),
+        ),
+      )
+    const registry = yield* Schema.decodeUnknownEffect(PackSettingRegistry)(answer).pipe(
+      Effect.mapError(() =>
+        failed('the settings registry answered in an unexpected shape', 'Update NOTREcode so the config plugin matches the plugin manager.'),
+      ),
+    )
+
+    return registry.plugins.flatMap(each => each.settings)
+  })
+
   const agentsIn = (config: JsonObject): ReadonlyArray<Schema.Json> => {
     const loop = Store.pluginSettings(config, 'builtin', agentLoopId)['config']
     const agents = isJsonObject(loop) ? loop['agents'] : undefined
@@ -918,6 +1012,59 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
           previous: previousOf('plugin', plugin.id, current),
           applied,
         })
+      }
+
+      // Settings, applied in the same config transaction as the plugin items.
+      if (contents.settings.length > 0) {
+        const registry = yield* settingRegistry
+        const keys = registry.map(each => each.key)
+        // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- pack settings become config transaction edits in pack order; each edit composes on the one before and a refused setting stops the rest
+        for (const setting of contents.settings) {
+          const info = registry.find(each => each.key === setting.key)
+          if (info === undefined) {
+            const problem = settingKeyProblem(keys, setting.key)
+            return yield* failed(
+              `${problem?.message ?? `unknown setting ${setting.key}`} in pack ${name}`,
+              problem?.hint ?? 'Check the setting key against the settings registry: `notre config search <word>` lists them.',
+            )
+          }
+          if (!info.scopes.includes(recordScope))
+            return yield* failed(
+              `setting ${setting.key} cannot be set for a ${recordScope}`,
+              `Install the pack without \`--project\` (or leave ${setting.key} out of its settings): \`notre packs install ${name}\`.`,
+            )
+          const current = settingAt(scopeObject, info.path)
+          const action = !current.found
+            ? ('add' as const)
+            : sameJson(canonical(current.value ?? null), canonical(setting.value))
+              ? ('unchanged' as const)
+              : ('change' as const)
+          const shown = info.secret ? null : setting.value
+          items.push({
+            kind: 'setting',
+            id: setting.key,
+            action,
+            detail: `setting ${setting.key}${shown === null ? ' (secret)' : ` = ${JSON.stringify(shown)}`}`,
+            operation: 'config.set',
+            reason: null,
+          })
+          const previous = current.found ? { set: true as const, value: current.value ?? null } : { set: false as const }
+          pluginRecords.push({
+            kind: 'setting',
+            id: setting.key,
+            previous: previousOf('setting', setting.key, previous),
+            applied: { value: setting.value, path: info.path },
+          })
+          if (action === 'unchanged') {
+            carry('setting', setting.key)
+            continue
+          }
+          pluginEdits.push({
+            file,
+            change: `setting ${setting.key} ${shown === null ? '= secret:*' : `= ${JSON.stringify(shown)}`}`,
+            update: config => withSettingAt(config, info.path, setting.value),
+          })
+        }
       }
 
       // Named agents, merged into the agent loop's `agents`.
@@ -1259,6 +1406,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
           return yield* revertPrompt(item, dryRun)
         case 'plugin':
         case 'agent':
+        case 'setting':
           return { outcome: 'kept' as const, reason: 'reverted with the settings' }
       }
     })
@@ -1313,6 +1461,35 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       const reasons = new Map<string, string>()
       const edited = new Map<string, ReadonlyArray<string>>()
       const uninstall: Array<string> = []
+      // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- the restored and patched setting edits compose in record order in the one config transaction, and a refused item stops the rest
+      for (const item of items.filter(each => each.kind === 'setting')) {
+        const applied = decodeSettingApplied(item.applied)
+        const previous = decodeSettingPrevious(item.previous)
+        if (Option.isNone(applied) || Option.isNone(previous))
+          return yield* failed(`the recorded setting ${item.id} is incomplete`, 'Remove the pack by hand: edit <home>/config.json to put the setting back.')
+        const path = applied.value.path
+        const current = settingAt(scopeNow, path)
+        const currentJson = current.found ? (current.value ?? null) : null
+        const key = `setting:${item.id}`
+        const strategy = strategyFor(options)('setting', item.id, 'config')
+        if (strategy === 'unedited' && !sameJson(canonical(currentJson), canonical(applied.value.value))) {
+          outcomes.set(key, 'kept')
+          reasons.set(key, 'changed since the pack set it')
+          continue
+        }
+        const restored = previous.value
+        const already = restored.set ? current.found && sameJson(canonical(current.value ?? null), canonical(restored.value)) : !current.found
+        if (already) {
+          outcomes.set(key, 'kept')
+          continue
+        }
+        edits.push({
+          file,
+          change: `setting ${item.id} ${restored.set ? `= ${JSON.stringify(restored.value)}` : 'removed'}`,
+          update: config => withSettingAt(config, path, restored.set ? restored.value : undefined),
+        })
+        outcomes.set(key, restored.set ? 'restored' : 'removed')
+      }
       for (const item of items.filter(each => each.kind === 'plugin')) {
         const previous = decodePluginPrevious(item.previous)
         const known = view.known.find(each => each.id === item.id) ?? placeholderKnown(item.id)
@@ -1474,7 +1651,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
           { discard: true },
         )
       // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- undo runs newest first: a later item may depend on an earlier one (a trigger on an MCP tool)
-      for (const item of [...items].reverse().filter(each => each.kind !== 'plugin' && each.kind !== 'agent')) {
+      for (const item of [...items].reverse().filter(each => each.kind !== 'plugin' && each.kind !== 'agent' && each.kind !== 'setting')) {
         const outcome = yield* revertContent(item, dryRun).pipe(
           Effect.catch(error =>
             item.kind === 'mcp'
@@ -1484,7 +1661,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
         )
         reverted.push({ kind: item.kind, id: item.id, outcome: outcome.outcome, reason: outcome.reason })
       }
-      const config = items.filter(each => each.kind === 'plugin' || each.kind === 'agent')
+      const config = items.filter(each => each.kind === 'plugin' || each.kind === 'agent' || each.kind === 'setting')
       const result = yield* revertConfig(config, scope, dryRun ? { ...options, dryRun: true } : options)
 
       for (const item of config) {
@@ -1823,6 +2000,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       plugins: contents.plugins,
       contents: {
         plugins: contents.plugins.map(plugin => plugin.id),
+        ...(contents.settings.length === 0 ? {} : { settings: contents.settings.map(setting => setting.key) }),
         agents: contents.agents.map(agent => agent.id),
         skills: contents.skills.map(skill => skill.name),
         triggers: contents.triggers.map(trigger => trigger.name),

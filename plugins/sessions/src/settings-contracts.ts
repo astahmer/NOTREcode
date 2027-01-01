@@ -15,7 +15,7 @@ import { SessionsStorageFailure } from './contracts.ts'
 export const HarnessSource = Schema.Literals(['claude', 'codex', 'opencode', 'pi'])
 export type HarnessSource = typeof HarnessSource.Type
 
-const ImportKind = Schema.Literals(['mcp-server', 'deny-rule', 'approval-mode', 'default-model'])
+const ImportKind = Schema.Literals(['mcp-server', 'deny-rule', 'approval-mode', 'default-model', 'sandbox-mode', 'project-doc', 'profile', 'active-profile'])
 
 export const ImportStatus = Schema.Literals(['new', 'same', 'differs', 'loosens', 'unsupported', 'unavailable'])
 export type ImportStatus = typeof ImportStatus.Type
@@ -40,6 +40,13 @@ export const ImportItem = Schema.Struct({
 })
 export type ImportItem = typeof ImportItem.Type
 
+/** One Codex key (dotted path) this importer did not map, with why. Never a value. */
+export const SkippedKey = Schema.Struct({
+  key: Schema.String,
+  reason: Schema.String,
+})
+export type SkippedKey = typeof SkippedKey.Type
+
 const SettingsFileStatus = Schema.Literals(['read', 'missing', 'invalid'])
 
 export const SettingsFile = Schema.Struct({
@@ -54,11 +61,11 @@ export const sessionsSettingsPreview = defineOperation({
   id: 'sessions.settings.preview',
   kind: 'query',
   // Compares with what mcp, policies, config and models hold, and leaves out the part of one that is not loaded.
-  callsOthersById: ['config.get', 'mcp.servers.config', 'models.list', 'policies.list'],
+  callsOthersById: ['config.get', 'mcp.servers.config', 'models.list', 'policies.list', 'profiles.get'],
   description:
-    "Reads another agent CLI's settings (MCP servers, deny policies, approval mode, model) and shows what importing them would change. Changes nothing; every environment or header value is a `secret:ALIAS` reference listed in `secrets`.",
+    "Reads another agent CLI's settings (MCP servers, deny policies, approval mode, sandbox, model, profiles, project AGENTS.md limit) and shows what importing them would change. Changes nothing; every environment or header value is a `secret:ALIAS` reference listed in `secrets`; every Codex key with no NOTREcode equivalent is listed in `skipped` with a reason.",
   input: Schema.Struct({ source: HarnessSource, project: Schema.optionalKey(Schema.String) }),
-  output: Schema.Struct({ source: HarnessSource, files: Schema.Array(SettingsFile), items: Schema.Array(ImportItem) }),
+  output: Schema.Struct({ source: HarnessSource, files: Schema.Array(SettingsFile), items: Schema.Array(ImportItem), skipped: Schema.Array(SkippedKey) }),
   error: SessionsStorageFailure,
 })
 
@@ -73,7 +80,7 @@ export const sessionsSettingsApply = defineOperation({
   // `true`: it runs other plugins' writes, and no contract names what those call in turn. A write must not stop half-way.
   callsOthersById: true,
   description:
-    "Imports another agent CLI's settings through `mcp.servers.add`, `policies.save` and `config.set`, recomputing the preview first (client items are never trusted). Default applies only `new` items; `differs` and `loosens` items apply only when named in `items`. Each item reports its own outcome, so one failure never aborts the batch. Runs only when a person asked.",
+    "Imports another agent CLI's settings through `mcp.servers.add`, `policies.save`, `config.set` and `profiles.import`, recomputing the preview first (client items are never trusted). Default applies only `new` items; `differs` and `loosens` items apply only when named in `items`. Each item reports its own outcome, so one failure never aborts the batch. Runs only when a person asked.",
   input: Schema.Struct({
     source: HarnessSource,
     project: Schema.optionalKey(Schema.String),

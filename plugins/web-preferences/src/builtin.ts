@@ -1,5 +1,8 @@
 import { densityNames } from '@notrecode/design/tokens'
+import { builtinKeymapPresets, KeymapActive, KeymapBinding, KeymapPreset, keymapPresets } from '@notrecode/runtime-contracts/keymap'
+import { LayoutPreset } from '@notrecode/runtime-contracts/layout'
 import { PanelBadge } from '@notrecode/runtime-contracts/ui'
+import { PagePart } from '@notrecode/runtime-contracts/page-parts'
 import { settingKindKey, settingSourceKey } from '@notrecode/runtime-contracts/settings'
 import { SearchPin } from '@notrecode/runtime-contracts/search-pin'
 import { Schema } from 'effect'
@@ -102,6 +105,12 @@ const WebConfig = Schema.Struct({
       default: 'queue',
     }),
   ),
+  composerPlaceholder: Schema.optionalKey(
+    Schema.String.check(Schema.isMaxLength(120)).annotate({
+      description:
+        'What a new thread\'s empty message box says before you type, such as a distribution\'s own invitation. Unset, it reads "Ask anything   @ mention · / commands". A reply box and a busy turn keep their own lines. Every open page follows a change.',
+    }),
+  ),
   tintOwnMessages: Schema.optionalKey(
     Schema.Boolean.annotate({
       description: 'Use a light wash of the theme accent behind your messages. Disable it to keep them grey.',
@@ -188,10 +197,24 @@ const WebConfig = Schema.Struct({
       default: 'none',
     }),
   ),
+  contextColumnStartsFolded: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        'Start the context column beside a thread folded to its toggle on a device where you have not opened or folded it yet. Your own open or fold on a device always wins. Every open page follows a change.',
+      default: false,
+    }),
+  ),
   floatingPhoneLook: Schema.optionalKey(
     Schema.Boolean.annotate({
       description: 'A phone gets a floating bar, bottom sheets and calmer rows; Quota shows provider colors. Zen mode keeps its own bar.',
       default: false,
+    }),
+  ),
+  hiddenParts: Schema.optionalKey(
+    Schema.Array(PagePart).annotate({
+      description:
+        'The fixed parts of the page to leave out, for a calmer page with one thread list and one thread\'s messages: `activity-rail` (the column of views left of the sidebar), `history-buttons`, `sidebar-header` (the sidebar view\'s name, grip and menu), `thread-list-tools` (the icons and filter chips above the thread list), `thread-row-marks` (a row\'s state, creator, project and model marks), `tabs`, `thread-launchers` (Side chat, Changes, Files, VCS in the thread header), `route-chip` (the model in the thread header), `share`, `turn-rail`, `column-handle`, `context-column`, `date-dividers`, `answer-receipts` (`Answered on…` under a reply), `approval-receipts` (`Approved by…` where a decided call\'s buttons were), `composer-extras` (the agent and status buttons, auto-retry and the run meter under the composer) and `status-bar`. The command palette still opens every view a hidden part led to. Every open page follows a change.',
+      default: [],
     }),
   ),
   searchOpensIn: Schema.optionalKey(
@@ -243,11 +266,50 @@ const WebConfig = Schema.Struct({
       'x-regions': pageRegions,
     }),
   ),
+  railKinds: Schema.optionalKey(
+    Schema.Array(Schema.String.check(Schema.isMinLength(1))).annotate({
+      description:
+        "The panel kinds a device's left rail is offered beside Threads, top to bottom (`plugins`, `triggers`, `skills`…; page.state lists the kinds), for a distribution that draws its own rail. Unset, every plugin view that asks for a place joins it. Each is offered once per device, so one the person closes stays closed; a kind no enabled plugin registers is skipped.",
+    }),
+  ),
+  railPlace: Schema.optionalKey(
+    Schema.Literals(['column', 'sidebar']).annotate({
+      description:
+        "Where the left rail's views draw while the sidebar is open: `column`, the labelled icons in their own column beside the thread list, or `sidebar`, one row each (icon and name) across the top of the list with the foot's icons under it, as one sidebar of rows. A folded sidebar keeps the column. Every open page follows a change.",
+      default: 'column',
+    }),
+  ),
   panelNames: Schema.optionalKey(
     Schema.Record(Schema.String, Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(40))).annotate({
       description:
         "Your own name for a panel kind (`vcs-history`: `VCS`), shown in the rail, the tabs and the palette instead of the plugin's. Set from a rail item's or a tab's menu (Rename); remove a key to get the plugin's name back. Every open page follows a change.",
       default: {},
+    }),
+  ),
+  layoutPresets: Schema.optionalKey(
+    Schema.Array(LayoutPreset).annotate({
+      description:
+        'Named panel layouts as data, each an id, a name and a docklayout document. Any pack or person declares its own here and selects one with `web.layoutPreset`. The built-in `t3code` layout preset is always available first; unset, no other named layout exists and today’s layout stays the default.',
+    }),
+  ),
+  layoutPreset: Schema.optionalKey(Schema.NonEmptyString).annotate({
+    description:
+      'The id of the layout preset a browser profile with no saved layout starts on, and the one Restore default layout returns to: `t3code` opens the default layout of the reference harness, or an id from `web.layoutPresets`. Unset, or an id no preset names, keeps today’s layout (the thread list in a 320 px left sidebar and the new-thread page in the middle). A saved layout on a device always wins until it is reset.',
+  }),
+  keymapPresets: Schema.optionalKey(
+    Schema.Array(KeymapPreset).annotate({
+      description:
+        'Named keymaps as data, each { id, name, bindings: [{ key, command, when?, surface }] }: `key` is a chord such as `mod+b`, `command` a typed page command or operation id, `when` an optional context expression (`composerFocus && !terminalFocus`) and `surface` web, tui or any. Any pack or person declares its own preset here and selects one with `web.keymapActive`. The built-in `t3code` keymap preset is always available first.',
+    }),
+  ),
+  keymapActive: Schema.optionalKey(KeymapActive.annotate({
+    description:
+      'The active keymap preset per surface: `web` (and later `tui`) names a preset from the built-in `t3code` keymap or `web.keymapPresets`. Unset, the shell keeps its own keys plus `web.keymapBindings`; an id no preset names also keeps them.',
+  })),
+  keymapBindings: Schema.optionalKey(
+    Schema.Array(KeymapBinding).annotate({
+      description:
+        'Your own key bindings, applied on top of the active preset: each { key, command, when?, surface, input? }. An entry replaces the preset binding of the same command and answers its chord before the preset’s other commands.',
     }),
   ),
   documentWidth: Schema.optionalKey(
@@ -302,6 +364,7 @@ export const webBuiltin = {
     'threadMarks',
     'threadMarksPlace',
     'busyEnter',
+    'composerPlaceholder',
     'tintOwnMessages',
     'afterSend',
     'forceStopAfter',
@@ -316,14 +379,24 @@ export const webBuiltin = {
     'density',
     'clockStyle',
     'floatingPhoneLook',
+    'hiddenParts',
+    'contextColumnStartsFolded',
     'searchOpensIn',
     'quickActions',
     'searchPins',
     'setupOpens',
     'regions',
+    'railKinds',
+    'railPlace',
     'panelNames',
     'documentWidth',
     'statusChips',
+    'layoutPresets',
+    'layoutPreset',
+    'keymapPresets',
+    'keymapActive',
+    'keymapBindings',
   ],
+  offers: async () => builtinKeymapPresets.map(keymapPresets.offer),
   load: async () => [],
 }

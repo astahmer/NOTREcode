@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import * as NodeChildProcessSpawner from '@effect/platform-node/NodeChildProcessSpawner'
 import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem'
 import * as NodePath from '@effect/platform-node/NodePath'
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
@@ -16,6 +17,7 @@ import { processEditor } from './editor.ts'
 import { processInput } from './input/stdin.ts'
 import { lazyConnection, TuiConnectFailed } from './lazy-connection.ts'
 import { installationHomeOf, readFileSettings } from '@notrecode/runtime-contracts/cli-settings'
+import { tuiKeymapOf } from './setting.ts'
 import { rememberFrames } from './remember-frames.ts'
 import { type HotCandidate } from './hot/swap.ts'
 import { hotSource } from './hot/vite-source.ts'
@@ -74,6 +76,12 @@ const run = Effect.fn('tui run')(function* (options: TuiArguments, env: Readonly
   const read = Option.getOrUndefined(yield* Effect.option(readFileSettings({ home: installationHomeOf({ env, path, home: options.home }) })))
   const mouse = mouseEnabled({ flag: options.mouse, setting: read?.settings.tui?.mouse, env })
   const statusItems = read?.settings.tui?.statusItems ?? []
+  const statusLine = read?.settings.tui?.statusLine ?? null
+  const terminalTitle = read?.settings.tui?.terminalTitle ?? null
+  const look = read?.settings.tui?.look ?? {}
+  const keymap = read === undefined ? [] : yield* tuiKeymapOf(read.settings)
+  const vim = read?.settings.tui?.composer?.vim ?? false
+  const interfaceMode = read?.settings.cli?.defaultInterface ?? null
   // The first frame comes from the file the previous session left: one file read, then a paint. Nothing has loaded a
   // screen, a transport or a kernel, so the terminal shows the app instead of holding a blank screen.
   // `target` is the server this start connects to: a remote session keeps its rows in its own file, so they never
@@ -95,6 +103,13 @@ const run = Effect.fn('tui run')(function* (options: TuiArguments, env: Readonly
     color: options.color,
     mouse,
     statusItems,
+    statusLine,
+    terminalTitle,
+    look,
+    keymap,
+    project: options.project ?? null,
+    vim,
+    interfaceMode,
     input: processInput,
     editor: processEditor(env),
     onFrame: (frame: Frame, model: Model) =>
@@ -140,4 +155,5 @@ const terminalLayer = Layer.effect(
   Terminal.Terminal,
   NodeTerminal.make(() => false),
 )
-NodeRuntime.runMain(program.pipe(Effect.provide(Layer.mergeAll(terminalLayer, NodeStdio.layer, NodeFileSystem.layer, NodePath.layer))))
+const spawnerLayer = NodeChildProcessSpawner.layer.pipe(Layer.provide(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer)))
+NodeRuntime.runMain(program.pipe(Effect.provide(Layer.mergeAll(terminalLayer, NodeStdio.layer, NodeFileSystem.layer, NodePath.layer, spawnerLayer))))

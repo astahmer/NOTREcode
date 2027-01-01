@@ -22,12 +22,14 @@ import type { PageActions } from '../shell-actions.ts'
 import { type PaletteCommand, pageCommandId } from '@notrecode/web-plugin/palette-command'
 import { HintActions } from '@notrecode/web-plugin/hint-actions'
 import type { PageCommands } from '../ui-control/run-command.ts'
+import { keymapCommandOf } from '../ui-control/keymap-command.ts'
+import { webKeyContext } from './key-context.ts'
 import { PageUrl, type PageUrlState, SettingsOrigin } from '../url-state.ts'
 import { Palette, paletteInitial } from '../views/palette.ts'
 import type { RowObject } from '../views/row-object.ts'
 import { ChromeParts, type IslandHostMessage, SettingsDialogMessage } from './chrome-parts.ts'
 import { type Layout, type Panel, Layouts } from '@notrecode/runtime-contracts/layout'
-import { RememberContextColumn, ContextColumnStore } from './context-column-state.ts'
+import { RememberContextColumn, RememberContextColumnStartsFolded, ContextColumnStore } from './context-column-state.ts'
 import { SideChatPart } from './side-chat-part.ts'
 import { type OpenSideChat, RememberSideChatColumn, SideChatColumnStore, SideChatKey } from './side-chat-state.ts'
 import { HistoryMenu } from './history-menu.ts'
@@ -962,6 +964,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       kinds: options.registry.kinds(),
       open: Object.values(model.panels.layout.panels).map(panel => panel.kind),
       offered: model.railOffered,
+      named: model.railKinds,
     })
     if (offer.length === 0) return step(model)
     // An offer adds a tab quietly: what was on screen stays on screen (a phone shows one panel, and opening one shows
@@ -1135,6 +1138,13 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
    */
   const pressedEarly = (model: ShellModel, keys: string, from: string): ShellStep => {
     if (keys === 'Mod+K') return model.palette.open ? closePalette(model) : step(openPalette(model, from))
+    const custom = keymapCommandOf({
+      keys,
+      keymap: model.keymap.bindings,
+      threadId: model.threads[model.currentPanel]?.threadView.threadId ?? '',
+      context: webKeyContext(model),
+    })
+    if (custom !== undefined) return opened(model, runCommand(model, custom, from), from)
     const bound = [...WebKeys.bindings, ...WebKeys.contributed(registry.pageCommands()).bindings].find(binding => binding.keys === keys)
     if (bound !== undefined) return opened(model, runCommand(model, { id: bound.command, input: {} }), from)
     return update(model, model.palette.open || model.composerPopover !== '' ? ShellMessage.DismissedOverlays() : ShellMessage.ClosedSidebar())
@@ -1422,6 +1432,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return step({ ...model, searchPins: pins }, [SaveSearchPins.make({ pins, before })])
       },
       ReceivedPhoneBar: (message): ShellStep => step({ ...model, phoneBar: message.phoneBar, search: message.search }),
+      ReceivedKeymap: (message): ShellStep => step({ ...model, keymap: message.keymap }),
       ReceivedPhoneLook: (message): ShellStep => step({ ...model, phoneLook: message.on }),
       ReceivedClockStyle: (message): ShellStep => step({ ...model, clockStyle: message.style }),
       OpenedQuickActions: (message): ShellStep => {
@@ -1518,7 +1529,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
           const kind = PhonePlaces.inbox(options.registry.kinds(), true)
           pageRun = kind === undefined ? null : { ...pageRun, input: { kind } }
         }
-        const loaded = { ...model, pageRun, enabledPlugins: message.enabled, pluginsLoaded: true }
+        const loaded = { ...model, pageRun, enabledPlugins: message.enabled, pluginsLoaded: true, railKinds: message.railKinds ?? null }
         const done = rememberPhoneBar(rememberKinds(pluginsLoaded(model, loaded)))
         const actions = options.shellActions.loaded()
         if (done.model.pageRun === null || actions === undefined) return done
@@ -1602,6 +1613,9 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return step({ ...model, regionLayout: layout }, [StatusItems.save.make({ layout, previous: model.regionLayout })])
       },
       ToggledStatusMenu: (message): ShellStep => step({ ...model, statusMenu: message.open }),
+      ReceivedContextColumnStartsFolded: (message): ShellStep =>
+        step({ ...model, contextColumnStartsFolded: message.folded }, [RememberContextColumnStartsFolded.make({ folded: message.folded })]),
+      ReceivedRailPlace: (message): ShellStep => step({ ...model, railPlace: message.place }),
       ToggledContextColumn: (message): ShellStep => {
         const contextColumn = { ...model.contextColumn, open: message.open }
         return step({ ...model, contextColumn }, [RememberContextColumn.make({ state: contextColumn })])
@@ -2222,6 +2236,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       quickActions: { bound: defaultQuickActions, last: rememberedOf(defaultQuickActions, readRememberedQuickAction()), open: false, hovered: -1 },
       searchPins: [],
       phoneBar: Option.none(),
+      keymap: { surface: 'web', preset: null, bindings: [] },
       phoneLook: false,
       clockStyle: 'none',
       search: 'screen',
@@ -2254,6 +2269,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       installable: false,
       enabledPlugins: [],
       railOffered: readRailOffered(),
+      railKinds: null,
       railOfferSave: null,
       badges: readBadges(),
       knownKinds: KindCache.read(),
@@ -2264,6 +2280,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       statusMenu: false,
       partMenu: null,
       contextColumn: ContextColumnStore.read(),
+      contextColumnStartsFolded: ContextColumnStore.startsFolded(),
+      railPlace: 'column',
       sideChats: SideChatColumnStore.read(),
       panelNames: {},
       settingsOpensIn: 'tab',

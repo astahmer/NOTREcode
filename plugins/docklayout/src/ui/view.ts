@@ -401,6 +401,8 @@ const styles = {
     minHeight: 0,
     overflow: 'auto',
     containerType: 'inline-size',
+    '&[data-wb-kind-name] [data-panel-header] [data-panel-title]': { fontSize: 0 },
+    '&[data-wb-kind-name] [data-panel-header] [data-panel-title]::after': { content: 'var(--wb-kind-name)', fontSize: 'xl' },
   }),
   overlay: css.class({
     position: 'absolute',
@@ -464,6 +466,9 @@ const styles = {
     minHeight: 0,
     overflow: 'auto',
     containerType: 'inline-size',
+    // A kind the person renamed (`web.panelNames`) shows that name in the panel page's own title, which the plugin wrote.
+    '&[data-wb-kind-name] [data-panel-header] [data-panel-title]': { fontSize: 0 },
+    '&[data-wb-kind-name] [data-panel-header] [data-panel-title]::after': { content: 'var(--wb-kind-name)', fontSize: 'xl' },
   }),
   focus: css.class({
     display: 'flex',
@@ -471,6 +476,9 @@ const styles = {
     flex: '1 1 auto',
     minHeight: 0,
     overflow: 'auto',
+    // A kind the person renamed (`web.panelNames`) shows that name in the panel page's own title, which the plugin wrote.
+    '&[data-wb-kind-name] [data-panel-header] [data-panel-title]': { fontSize: 0 },
+    '&[data-wb-kind-name] [data-panel-header] [data-panel-title]::after': { content: 'var(--wb-kind-name)', fontSize: 'xl' },
   }),
   // Its own bar, in flow: an overlay in a corner would cover the shell's own controls there (the palette button).
   focusBar: css.class({
@@ -527,6 +535,19 @@ const styles = {
     '&[data-side="right"]': { borderLeftWidth: '1px', borderLeftStyle: 'solid', borderLeftColor: 'border' },
     // A drag over any of it: the whole rail takes the drop (its insertion line says where), as VS Code's activity bar.
     '&[data-target="true"]': { backgroundColor: 'accent-subtle' },
+    // Drawn as the list's top rows (`railPlace: 'sidebar'`): each view an icon then its name on one 32 px row, as the Codex
+    // app's New chat, Plugins and Automations rows.
+    '&[data-rail-place="sidebar"]': { width: 'auto', paddingInline: 1, borderRightWidth: 0 },
+    '&[data-rail-place="sidebar"] [data-wb-rail-item]': {
+      flexDirection: 'row',
+      justifyContent: 'flex-start',
+      gap: 1,
+      minHeight: '32px',
+      paddingInline: 1,
+      borderRadius: 'xs',
+      fontSize: 'sm',
+    },
+    '&[data-rail-place="sidebar"] [data-wb-badge]': { position: 'static', marginLeft: 'auto' },
   }),
   railItems: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25 }),
   // Under a rail head (the host's projects): the free room, so the views, launchers and + sit just above the foot
@@ -619,6 +640,17 @@ const styles = {
     marginTop: 'auto',
     paddingTop: 1,
     borderRadius: 'md',
+    // Under the list of a `sidebar` rail: one row of the host's foot items over a hairline.
+    '&[data-rail-place="sidebar"]': {
+      marginTop: 0,
+      paddingInline: 1,
+      paddingBlock: 1,
+      borderTopWidth: '1px',
+      borderTopStyle: 'solid',
+      borderTopColor: 'border',
+      borderRadius: 0,
+    },
+    '&[data-rail-place="sidebar"] [data-rail-foot]': { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' },
     // A view or a launcher dragged over the foot: the foot takes it (VS Code's activity bar sections).
     '&[data-target="true"]': { backgroundColor: 'accent-subtle', outlineWidth: '1px', outlineStyle: 'dashed', outlineColor: 'accent' },
   }),
@@ -898,7 +930,7 @@ const paramsText = (params: Params): Record.ReadonlyRecord<string, string> =>
   Record.map(params, value => (typeof value === 'string' ? value : JSON.stringify(value)))
 
 /** Asks for a body's code once its placeholder is on the page. */
-const ShowBody = Mount.make('LayoutShowBody', { args: { key: Schema.String } }, (_node, { key }) => Effect.succeed(LayoutMessage.ShownBody({ key })))
+export const ShowBody = Mount.make('LayoutShowBody', { args: { key: Schema.String } }, (_node, { key }) => Effect.succeed(LayoutMessage.ShownBody({ key })))
 
 /** Names the keys beside a menu's entries and lets the arrows step them, with the lazy key table and list keys. */
 const MenuKeys = Mount.make('LayoutMenuKeys', { args: {} }, (node: HTMLElement) =>
@@ -1102,6 +1134,12 @@ export interface LayoutViewInputs<M, RV = never> {
    */
   readonly railBeside?: (side: 'left' | 'right') => LayoutChild<M, RV> | null
   /**
+   * Where an open side area draws its rail (`web.railPlace`): `column` (default) as the labelled icon column beside the
+   * list, `sidebar` as rows across the top of the list, its foot under the list (the Codex app's and Linear's one sidebar
+   * of rows). A folded area keeps the column either way: it is all that stands of the area.
+   */
+  readonly railPlace?: (side: 'left' | 'right') => 'column' | 'sidebar'
+  /**
    * Drawn over the rail, above its views, while the side area folds its list away: what the host still wants in sight
    * there, such as the threads that run or need the person, which a folded sidebar would otherwise hide. The rail bounds
    * it itself (`styles.railBelow`: five 32 px rows tall, the rest scrolls inside), so it never pushes the rail's views,
@@ -1249,6 +1287,21 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
     /** `''` while nothing names the panel yet: the registry is loading and this device never saw its kind. */
     const titleOf = (panel: Panel) =>
       inputs.panelTitle?.(panel) ?? panel.title ?? kindLook(panel.kind)?.title ?? (inputs.registryReady === false ? '' : panel.kind)
+    /**
+     * The name the person gave the panel's kind (`web.panelNames`) when it is not the one its plugin declares, for the
+     * panel page's own header, which the plugin wrote with its declared title: undefined when nobody renamed it, or the
+     * panel has a title of its own.
+     */
+    const renamedKind = (panel: Panel) => {
+      if (panel.title !== undefined) return undefined
+      const name = registry.kind(panel.kind)?.title
+      return name === undefined || name === registry.declaredTitle(panel.kind) ? undefined : name
+    }
+    /** The attribute and the custom property the body's rule swaps the panel page's title with (`styles.phoneBody`). */
+    const kindNameStyle = (panel: Panel) => {
+      const name = renamedKind(panel)
+      return name === undefined ? {} : { '--wb-kind-name': JSON.stringify(name) }
+    }
     /** A title as drawn: a pending panel's is a quiet bar, never its raw kind id. */
     const shownTitle = (panel: Panel): Out => titleOf(panel) || h.span.class(styles.titlePending).attr('data-wb-title-pending', panel.id)
 
@@ -1947,6 +2000,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
             .attr('data-wb-body', group.active)
             // The kind the body draws: what a page reader (Inspect's picker) names when a press lands in no slot item.
             .attr('data-wb-kind', panel?.kind)
+            .attr('data-wb-kind-name', panel === undefined ? undefined : renamedKind(panel))
+            .style(panel === undefined ? {} : kindNameStyle(panel))
             .attr('data-wb-title-room', titleRow?.room)
             // A panel page's header grip starts the tab gesture.
             .on('pointerdown', pointer =>
@@ -2429,7 +2484,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
      * The rail's foot: the views kept there (dragged down, VS Code's Accounts and Manage), then the host's foot items. A
      * view dragged over it lands there; a launcher dropped on it goes back from the top.
      */
-    const railFootZone = (side: 'left' | 'right', group: Group | undefined, foot: Out, targeted: boolean): Out => {
+    const railFootZone = (side: 'left' | 'right', group: Group | undefined, foot: Out, targeted: boolean, rows = false): Out => {
       const panels =
         group === undefined
           ? []
@@ -2440,6 +2495,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       return h.div
         .class(styles.railFoot)
         .attr('data-wb-rail-foot-zone', side)
+        .attr('data-rail-place', rows ? 'sidebar' : undefined)
         .attr('data-target', String(targeted))
         .dropTarget({ accepts: [Rails.launcherDrag], dropEffect: 'move' })
         .on('drop', launcherDrop(side, 'foot'))
@@ -2623,9 +2679,12 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       // Folded, the rail is all that stands of the area: the host draws what it keeps in sight over the rail's views
       // (its threads that run or need the person), in the box the rail bounds below (`styles.railBelow`).
       const below = inputs.railBelow?.(side, { collapsed: group === undefined || shown === undefined || dock.collapsed }) ?? null
+      // Open, a `sidebar` rail is the list's top rows and its foot sits under the list; folded, it is the column.
+      const rows = inputs.railPlace?.(side) === 'sidebar' && group !== undefined && shown !== undefined && !dock.collapsed
       const rail = h.div
         .class(styles.rail)
         .attr('data-side', side)
+        .attr('data-rail-place', rows ? 'sidebar' : undefined)
         .attr('data-wb-dock-side', side)
         .attr('data-wb-rail', side)
         // A right click on the rail's free space (or its +, or its foot) opens the rail's list, hidden views first (VS Code's
@@ -2643,8 +2702,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           ),
         )
         .children(
-          head,
-          head !== null && h.div.class(styles.railSpacer).attr('data-wb-rail-spacer', side).attr('aria-hidden', 'true'),
+          !rows && head,
+          !rows && head !== null && h.div.class(styles.railSpacer).attr('data-wb-rail-spacer', side).attr('aria-hidden', 'true'),
           below !== null && h.div.class(styles.railBelow).attr('data-wb-rail-below', side).children(below),
           h.div
             .class(styles.railScroll)
@@ -2669,9 +2728,9 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                 ),
               ...(dock.stack?.edge === 'top' ? [] : stackedItems),
               railTopZone(side),
-              group !== undefined && railAddButton(side),
+              group !== undefined && !rows && railAddButton(side),
             ),
-          !(group === undefined && foot === null) && railFootZone(side, group, foot, footTarget),
+          !rows && !(group === undefined && foot === null) && railFootZone(side, group, foot, footTarget),
         )
       const beside = inputs.railBeside?.(side) ?? null
       const top = inputs.dockTop?.(side, { collapsed: group === undefined || shown === undefined || dock.collapsed }) ?? null
@@ -2710,10 +2769,12 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         .attr('data-stacked', stacked ? '' : undefined)
         .style({ width: `${dock.width}px` })
         .children(
+          rows && rail,
           ...panes.flatMap(pane => [
             pane.top ? null : stackSplitter(side, split),
             dockPane({ side, ...pane, size: stacked ? (pane.top ? split : 1 - split) : 1, stacked, hideButton: pane.top && top === null }),
           ]),
+          rows && railFootZone(side, group, foot, footTarget, true),
         )
       const resizing = model.gesture.value === 'resizing' && model.gesture.context.path[0] === (side === 'left' ? -1 : -2)
       const splitterView = h.div
@@ -2741,7 +2802,11 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       return h.div
         .key(`dock-${side}`)
         .class(styles.contents)
-        .children(...(side === 'left' ? [...topped([rail, beside, list]), splitterView] : [splitterView, ...topped([list, beside, rail])]))
+        .children(
+          ...(side === 'left'
+            ? [...topped(rows ? [beside, list] : [rail, beside, list]), splitterView]
+            : [splitterView, ...topped(rows ? [list, beside] : [list, beside, rail])]),
+        )
     }
 
     const notice = (): Out => (model.notice === '' ? null : h.p.class(styles.notice).attr('role', 'status').children(model.notice))
@@ -2779,6 +2844,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                   .attr('role', 'tabpanel')
                   .class(styles.phoneBody)
                   .attr('data-wb-body', current.id)
+                  .attr('data-wb-kind-name', renamedKind(current))
+                  .style(kindNameStyle(current))
                   .attr('aria-label', titleOf(current))
                   .attr('data-wb-title-room', titleRow?.room)
                   .children(titleRow?.view ?? null, keyedBody(current)),
@@ -2826,7 +2893,14 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
               .on('click', wrap(LayoutMessage.Pressed({ command: 'focus' })))
               .children(glyph('close')),
           ),
-          h.div.class(styles.focus).attr('role', 'tabpanel').attr('data-wb-body', panel.id).attr('aria-label', titleOf(panel)).children(keyedBody(panel)),
+          h.div
+            .class(styles.focus)
+            .attr('role', 'tabpanel')
+            .attr('data-wb-body', panel.id)
+            .attr('data-wb-kind-name', renamedKind(panel))
+            .style(kindNameStyle(panel))
+            .attr('aria-label', titleOf(panel))
+            .children(keyedBody(panel)),
           notice(),
           closePrompt(),
         )

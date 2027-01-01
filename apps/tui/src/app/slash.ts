@@ -1,4 +1,5 @@
 import { type ContributedSlash, ComposerCommands } from '@notrecode/cli-plugin/composer-commands'
+import { SlashAliases, slashCommands } from '@notrecode/cli-plugin/slash-commands'
 import type { ContributedScreen } from '@notrecode/cli-plugin/tui'
 import type { ToolDescriptor } from '@notrecode/runtime-contracts/exposure'
 import { rankByLabel } from './fuzzy.ts'
@@ -10,17 +11,32 @@ import { ScreenRegistry } from './screens/index.ts'
 /** What a slash command does in the TUI. The names follow the REPL's (`plugins/cli-repl/src/repl-commands.ts` `replCommands`). */
 type SlashCommand =
   | 'new'
+  | 'clear'
   | 'threads'
+  | 'switch'
+  | 'resume'
   | 'search'
   | 'model'
+  | 'effort'
   | 'agent'
   | 'approve'
   | 'reject'
   | 'interrupt'
+  | 'stop'
   | 'steer'
   | 'now'
+  | 'statusline'
+  | 'title'
+  | 'permissions'
+  | 'hooks'
+  | 'export'
+  | 'copy'
+  | 'raw'
+  | 'tui'
   | 'palette'
   | 'help'
+  | 'vim'
+  | 'voice'
   | 'exit'
   | 'quit'
 
@@ -55,6 +71,9 @@ interface Entry {
 
 const always = () => true
 
+/** The one-line summary the shared table gives a command, so the TUI list and `/help` say the same thing. */
+const sharedSummary = (name: string): string => slashCommands.find(command => command.name === name)?.summary ?? name
+
 const commands: ReadonlyArray<Entry> = [
   { name: 'new', argument: 'none', summary: 'New thread: the next message creates and names it', when: always },
   { name: 'threads', argument: 'none', summary: 'Threads of this project in the sidebar', when: always },
@@ -64,12 +83,27 @@ const commands: ReadonlyArray<Entry> = [
   { name: 'approve', argument: 'none', summary: 'Approve the call the run waits for', when: model => model.pending !== null },
   { name: 'reject', argument: 'none', summary: 'Reject the call the run waits for', when: model => model.pending !== null },
   { name: 'interrupt', argument: 'none', summary: 'Stop the running turn', when: model => model.run !== null },
+  { name: 'stop', argument: 'none', summary: sharedSummary('stop'), when: model => model.run !== null },
   { name: 'steer', argument: 'required', summary: 'Steer the running turn at its next step', when: model => model.run !== null },
   { name: 'now', argument: 'required', summary: 'Stop the step in flight and continue with this message', when: model => model.run !== null },
+  { name: 'statusline', argument: 'none', summary: 'Choose the status line items', when: always },
+  { name: 'title', argument: 'none', summary: 'Choose the terminal title items (off by default)', when: always },
   { name: 'palette', argument: 'none', summary: 'Every action and exposed operation', when: always },
   { name: 'help', argument: 'none', summary: 'The keys', when: always },
+  { name: 'vim', argument: 'none', summary: 'Toggle Vim mode for the composer (tui.composer.vim)', when: always },
+  { name: 'voice', argument: 'none', summary: 'Start or stop dictation into the composer (never sends)', when: always },
   { name: 'exit', argument: 'none', summary: 'Leave; a running turn stays durable', when: always },
   { name: 'quit', argument: 'none', summary: 'Same as /exit', when: always },
+  { name: 'clear', argument: 'none', summary: sharedSummary('clear'), when: always },
+  { name: 'switch', argument: 'required', usage: ' <threadId>', summary: sharedSummary('switch'), when: always },
+  { name: 'resume', argument: 'optional', usage: ' [threadId]', summary: sharedSummary('resume'), when: always },
+  { name: 'effort', argument: 'optional', usage: ' [level]', summary: sharedSummary('effort'), when: always },
+  { name: 'permissions', argument: 'none', summary: sharedSummary('permissions'), when: always },
+  { name: 'hooks', argument: 'optional', usage: ' [status]', summary: sharedSummary('hooks'), when: always },
+  { name: 'export', argument: 'none', summary: sharedSummary('export'), when: model => model.selected !== null },
+  { name: 'copy', argument: 'none', summary: 'Copy the last assistant message to the clipboard', when: always },
+  { name: 'raw', argument: 'optional', usage: ' [on|off]', summary: 'Toggle raw transcript mode for clean terminal selection', when: always },
+  { name: 'tui', argument: 'none', summary: 'Choose the TUI mode for the next launch', when: always },
 ]
 
 const firstSentence = (text: string) => (/^.*?[.!?](\s|$)/u.exec(text)?.[0] ?? text).trim()
@@ -129,7 +163,26 @@ const allRows = (model: Model): ReadonlyArray<SlashRow> => {
     argument: 'none',
     action: { _tag: 'Operation', tool },
   }))
-  return [...local, ...screenRows, ...contributed, ...operations]
+  const base = [...local, ...screenRows, ...contributed, ...operations]
+  // A `cli-repl.aliases` entry (`{"cost":"usage"}`): the alias row runs whatever the target row does, and never hides
+  // an existing row of the same name.
+  const aliases = SlashAliases.entries(model.aliases).flatMap((alias): ReadonlyArray<SlashRow> => {
+    if (base.some(row => row.name === alias.name)) return []
+    const resolved = SlashAliases.target(alias.name, model.aliases)
+    if (resolved.kind !== 'target') return []
+    const target = base.find(row => row.name === resolved.target)
+    if (target === undefined) return []
+    return [
+      {
+        ...target,
+        key: `slash:alias:${alias.name}`,
+        name: alias.name,
+        label: `/${alias.name}${target.argument === 'required' ? ' <message>' : ''}`,
+        detail: `Alias for /${resolved.target} · ${target.detail}`,
+      },
+    ]
+  })
+  return [...base, ...aliases]
 }
 
 /** The word being typed after `/` while the menu applies: `/mo` → `mo`; null once a space starts the arguments. */
@@ -174,12 +227,20 @@ const hiddenScreen = (model: Model, word: string): ContributedScreen | undefined
   return contributedScreens.find(screen => !offered.has(screen.screen) && (screen.slash === word || screen.screen === word))
 }
 
+/** The name a mistyped `/word` probably meant, from every row the slash list offers. */
+const suggestion = (model: Model, word: string): string | undefined =>
+  SlashAliases.suggest(
+    word,
+    allRows(model).map(row => row.name),
+  )
+
 /** The composer's slash commands: the completion list, its rows and parsing a typed command. */
 export class Slash {
   static readonly rows = rows
   static readonly isOpen = isOpen
   static readonly queryOf = queryOf
   static readonly parse = parse
+  static readonly suggestion = suggestion
   static readonly needsThread = needsThread
   static readonly hiddenScreen = hiddenScreen
 }

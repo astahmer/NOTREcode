@@ -1,0 +1,34 @@
+{
+  "plugin": "notrecodex-themes",
+  "features": [
+    {
+      "id": "codex-palette",
+      "title": "Pick the Codex palette for the web UI",
+      "summary": "The Codex TUI's default look as the Codex palette, dark and light: Catppuccin Mocha/Latte roles with Codex's fixed UI accents and warning colours, a palette document in `palettes/codex.json` decoded by `PaletteDocument` and mapped by the shared `loadPaletteThemes` loader (`@notrecode/notret3-themes/palette`). It is a `Theme` UI contribution Settings › Appearance offers as a card and the NOTREcodex pack selects with `web.theme`; picking it paints every open page through `page.theme.choose`. Off by default until the NOTREcodex pack turns it on; turning it off leaves the built-in themes and every other plugin's themes.",
+      "surfaces": ["web"],
+      "operations": [],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/notrecodex-themes/test/palette.test.ts",
+          "test": "decodes the Codex palette with PaletteDocument and maps it into both schemes"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notrecodex-themes/test/registration.test.ts",
+          "test": "registers the Codex palette as a Theme UI contribution"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notrecodex-themes/test/registration.test.ts",
+          "test": "ships off by default in its built-in entry and loads the plugin on demand"
+        },
+        {
+          "kind": "debt",
+          "id": "notrecodex-themes-screenshots"
+        }
+      ]
+    }
+  ]
+}

@@ -85,8 +85,13 @@ annotations.send
 annotations.sent
 annotations.update
 annotations.watch
+approvals.cycleMode
+approvals.cycleSteps
 approvals.getMode
+approvals.listPresets
+approvals.retryDenied
 approvals.setMode
+approvals.setPreset
 assist.deliver
 assist.list
 budgets.get
@@ -267,6 +272,7 @@ installation.update
 installation.updates
 installation.version
 installation.watch
+instructions.init
 instructions.list
 instructions.resolve
 integrations.cancel
@@ -666,6 +672,7 @@ vcs.snapshot.release
 vcs.source.trust
 vcs.tag.set
 vcs.undo
+voice.transcribe
 wake.me
 watchtower.diff
 watchtower.featuremap

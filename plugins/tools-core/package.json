@@ -22,6 +22,7 @@
     "./ui/files": "./src/ui/files.ts",
     "./ui/tool-body": "./src/ui/tool-body.ts",
     "./ui/folder-ask": "./src/ui/folder-ask.ts",
+    "./tui/permissions": "./src/tui/permissions.ts",
     "./unasked": "./src/unasked.ts",
     "./spawn-guard": "./src/spawn-guard.ts"
   },
@@ -29,6 +30,7 @@
     "@effect/platform-node": "catalog:",
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
+    "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/design": "workspace:*",
     "@notrecode/host": "workspace:*",
     "@notrecode/inbox": "workspace:*",
@@ -44,6 +46,18 @@
   },
   "notrecode": {
     "id": "tools",
+    "tui": [
+      {
+        "screen": "permissions",
+        "title": "Permissions",
+        "slash": "approvals",
+        "module": "./tui/permissions",
+        "operations": [
+          "approvals.listPresets",
+          "approvals.setPreset"
+        ]
+      }
+    ],
     "entries": {
       "grep": "./grep-main"
     },

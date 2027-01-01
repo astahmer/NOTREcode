@@ -433,6 +433,14 @@
         "themes": {
           "source": "notrecode:standard"
         },
+        "notret3-themes": {
+          "source": "notrecode:standard",
+          "enabled": false
+        },
+        "notrecodex-themes": {
+          "source": "notrecode:standard",
+          "enabled": false
+        },
         "tailscale": {
           "source": "notrecode:standard"
         },
@@ -509,6 +517,9 @@
         "workspace": {
           "source": "notrecode:standard",
           "enabled": false
+        },
+        "voice": {
+          "source": "notrecode:standard"
         }
       }
     }

@@ -25,6 +25,8 @@ interface PaneRequest {
   readonly focus: Focus
   /** The rows the composer's own text needs, from the merged layout: the policy never reads the draft itself. */
   readonly composerHeight: number
+  /** The rows the status line takes under the composer: 1 (default), or 2 for a look's two footer rows. */
+  readonly statusHeight?: number
 }
 
 /** Where each region goes, and the focus the frame can actually give a key. */
@@ -79,14 +81,15 @@ const resolve = (request: PaneRequest): PaneFrame => {
     }
   const mode = fit(request.size, request.intent)
   const focus = visibleFocus(mode, request.focus)
-  const status: Rect = { x: 0, y: height - 1, width, height: 1 }
+  const below = mode === 'threads' ? 1 : Math.max(1, Math.min(2, request.statusHeight ?? 1))
+  const status: Rect = { x: 0, y: height - below, width, height: below }
   if (mode === 'threads') return { tooSmall: false, mode, focus, sidebar: { x: 0, y: 0, width, height: height - 1 }, timeline: zero, composer: zero, status }
   const side = mode === 'split' ? sidebarWidth(width) : 0
   const mainWidth = width - side
-  const rows = Math.min(8, Math.max(3, request.composerHeight), Math.max(3, Math.floor((height - 1) / 2)))
-  const composer: Rect = { x: side, y: height - 1 - rows, width: mainWidth, height: rows }
-  const timeline: Rect = { x: side, y: 0, width: mainWidth, height: height - 1 - rows }
-  return { tooSmall: false, mode, focus, sidebar: side > 0 ? { x: 0, y: 0, width: side, height: height - 1 } : null, timeline, composer, status }
+  const rows = Math.min(8, Math.max(3, request.composerHeight), Math.max(3, Math.floor((height - below) / 2)))
+  const composer: Rect = { x: side, y: height - below - rows, width: mainWidth, height: rows }
+  const timeline: Rect = { x: side, y: 0, width: mainWidth, height: height - below - rows }
+  return { tooSmall: false, mode, focus, sidebar: side > 0 ? { x: 0, y: 0, width: side, height: height - below } : null, timeline, composer, status }
 }
 
 /**

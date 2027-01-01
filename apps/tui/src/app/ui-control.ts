@@ -189,7 +189,17 @@ const snapshotOf = (model: Model, revision: number): UiSnapshot => ({
     ...(model.overlay._tag === 'Screen' ? [...screenKeys(model.overlay), ...screenRows(model.overlay)] : []),
   ],
   composerLength: model.composer.text.length,
-  islands: { 'tui.composer': { caret: model.composer.caret, anchor: model.composer.anchor ?? null } },
+  islands: {
+    'tui.composer': { caret: model.composer.caret, anchor: model.composer.anchor ?? null },
+    'tui.vim': {
+      enabled: model.vim.enabled,
+      mode: model.vim.mode,
+      pending: model.vim.pending === null ? null : model.vim.pending._tag,
+      count: model.vim.count,
+    },
+    'tui.transcript': { raw: model.raw },
+    'tui.interface': { mode: model.interfaceMode },
+  },
 })
 
 /**
@@ -259,6 +269,9 @@ const declaredSpecs = {
   'tui.sidebar.archived': { affects: [threads] },
   'tui.composer.type': { affects: ['composer.length'], when: opened },
   'tui.composer.edit': { affects: ['composer.length', 'islands.tui.composer'], when: opened },
+  'tui.composer.vim': { affects: ['islands.tui.vim'], when: opened },
+  'tui.transcript.raw': { affects: ['islands.tui.transcript'] },
+  'tui.interface.set': { affects: ['islands.tui.interface'] },
   'tui.composer.history.previous': { affects: ['composer.length'], when: opened },
   'tui.composer.history.next': { affects: ['composer.length'], when: opened },
   'tui.composer.history.search': { affects: ['composer.length'], when: opened },
@@ -473,6 +486,66 @@ const keyBindingsOf = (): ReadonlyArray<TuiKeyBinding> => {
 
 /** Built once: a key's command is a declaration, so none of it can depend on the frame. A bad row fails here, at load. */
 const keyBindings = keyBindingsOf()
+
+/** Every command a keymap binding may name: the terminal's commands and the keys that are commands of their own. */
+const keymapCommands: ReadonlyMap<string, TuiCommandBinding> = new Map(
+  [...commandsOf(), ...keyBindings.map(entry => entry.command)].map(binding => [binding.command.id, binding]),
+)
+
+/** The modifier a keymap key names, as `keys.ts` spells it in a press id. */
+const keymapModifiers = new Map<string, 'ctrl' | 'meta' | 'shift'>([
+  ['ctrl', 'ctrl'],
+  ['control', 'ctrl'],
+  ['alt', 'meta'],
+  ['meta', 'meta'],
+  ['option', 'meta'],
+  ['shift', 'shift'],
+])
+/** A key's other spellings, as the terminal names it. */
+const keymapNames = new Map([
+  ['enter', 'return'],
+  ['esc', 'escape'],
+  ['del', 'delete'],
+])
+
+/**
+ * A keymap key (`ctrl+t`, `alt+b`, `?`, `shift+?`) as the press the terminal reports (`keys.ts`: modifiers in the order
+ * ctrl, meta, shift; Alt arrives as meta; a printable character as `char`), or nothing for a key no terminal reports to
+ * the TUI (`super+left`, `cmd+…`).
+ */
+const pressOfKeymapKey = (key: string): KeyPress | undefined => {
+  const parts = key.split('+')
+  const last = parts.at(-1) === '' && parts.length > 1 ? '+' : (parts.at(-1) ?? '')
+  const held = new Set<string>()
+  for (const part of parts.slice(0, last === '+' ? -2 : -1)) {
+    const modifier = keymapModifiers.get(part.toLowerCase())
+    if (modifier === undefined) return undefined
+    held.add(modifier)
+  }
+  if ([...last].length === 1 && !held.has('ctrl') && !held.has('meta')) return { id: 'char', text: held.has('shift') ? last.toUpperCase() : last }
+  const name = keymapNames.get(last.toLowerCase()) ?? last.toLowerCase()
+  return { id: `${held.has('ctrl') ? 'ctrl+' : ''}${held.has('meta') ? 'meta+' : ''}${held.has('shift') ? 'shift+' : ''}${name}`, text: '' }
+}
+
+const samePress = (bound: KeyPress | undefined, key: KeyPress): boolean =>
+  bound !== undefined && bound.id === key.id && (bound.id !== 'char' || bound.text === key.text)
+
+/**
+ * The press the resolved `tui` keymap binds, run as the command it names with the binding's input. `composerFocus` holds
+ * when the composer has the keys and Vim editing is off (Vim owns every composer key). A binding whose command this
+ * terminal does not declare, or whose command refuses the frame, falls through to the terminal's own keys.
+ */
+const keymapPressOf = (model: Model, key: KeyPress): TuiKeyPress | undefined => {
+  if (model.keymap.length === 0) return undefined
+  const composerFocus = !model.vim.enabled && KeyHelp.context(model) === 'composer'
+  const binding = model.keymap.find(entry => samePress(pressOfKeymapKey(entry.key), key) && (composerFocus ? entry.inComposer : entry.elsewhere))
+  const command = binding === undefined ? undefined : keymapCommands.get(binding.command)
+  if (binding === undefined || command === undefined || !command.command.allows(snapshotOf(model, 0))) return undefined
+  const input = binding.input
+  const messages = command.messages(input, model, { _tag: 'human' })
+  if (typeof messages === 'string' || refusedByBinding(messages)) return undefined
+  return { id: command.command.id, input, messages }
+}
 
 /**
  * What a screen act names: the screen it acts on, the key a row answers, the row itself (absent for the row the screen is
@@ -727,10 +800,25 @@ export class TuiControl {
    * refuses the action's own precondition -- then the update's key layer answers it, exactly as before.
    */
   static readonly keyPress = (model: Model, key: KeyPress): TuiKeyPress | undefined => {
-    const edit = FieldEditor.shortcut(key)
-    if (edit !== undefined) {
-      const messages = composerEdit.messages(edit, model)
-      if (typeof messages !== 'string') return { id: composerEdit.name, input: edit, messages }
+    // Codex's `← for agents` hint: left on an empty composer opens the agent picker, as ctrl+o does.
+    if (
+      key.id === 'left' &&
+      model.look.agentsHint !== undefined &&
+      !model.vim.enabled &&
+      model.overlay._tag === 'None' &&
+      KeyHelp.context(model) === 'composer' &&
+      model.composer.text === ''
+    )
+      return TuiControl.keyPress(model, { id: 'ctrl+o', text: '' })
+    const bound = keymapPressOf(model, key)
+    if (bound !== undefined) return bound
+    // Vim editing owns every composer key, arrows and word deletions included, so a shortcut never bypasses it.
+    if (!model.vim.enabled) {
+      const edit = FieldEditor.shortcut(key)
+      if (edit !== undefined) {
+        const messages = composerEdit.messages(edit, model)
+        if (typeof messages !== 'string') return { id: composerEdit.name, input: edit, messages }
+      }
     }
     const found = keyBindings.find(entry => answers(entry.binding, key))
     if (found === undefined) return undefined

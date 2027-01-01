@@ -79,6 +79,10 @@ export const tuiReplayProjectors: ReadonlyArray<Projector> = [
   // The starters plugin's draft suggestions, read by the id its `DraftSuggestion` declares.
   { operations: ['starters.list'], fields: [] },
   { operations: ['ui.statusItems'], fields: ['threadId'] },
+  // The status line's facts: one setting's key, the open thread, and the approval mode and health it shows.
+  { operations: ['config.resolve'], fields: ['key', 'threadId'] },
+  { operations: ['health.list'], fields: [] },
+  { operations: ['approvals.getMode'], fields: ['project', 'thread'] },
   // The thread cards plugins declare through `ui.contributions`: each query names the open thread, nothing else.
   { operations: ['workstream.board'], fields: ['threadId'] },
   // The delegation column's rows (subagents, background jobs): the open thread, and nothing else leaves the session.

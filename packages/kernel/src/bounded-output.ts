@@ -123,6 +123,8 @@ interface ProcessRun {
   readonly env?: Readonly<Record<string, string | undefined>> | undefined
   /** Run `command` through the platform shell; only for a command line a person wrote. */
   readonly shell?: boolean | undefined
+  /** Text written to the child's stdin, then closed; omitted leaves stdin ignored. */
+  readonly stdin?: string | undefined
   readonly timeout: Duration.Input
   readonly maxBytes: number
   /**
@@ -137,7 +139,8 @@ const programOf = (input: ProcessRun) => input.command.split(/\s/u)[0] ?? input.
 /**
  * Runs one program to its end and keeps the end of both streams, for a caller that shows a log or the last lines of a
  * failure and loses nothing by the cut; one that reads a list or a value uses `captureProcess`. Never a terminal prompt
- * (`stdin` is closed); past `timeout` the process group gets SIGTERM, then SIGKILL a second later, and the answer says
+ * (`stdin` is closed after the optional `stdin` text is written, or ignored); past `timeout` the process group gets
+ * SIGTERM, then SIGKILL a second later, and the answer says
  * `timedOut` with what it printed until then. A program the platform cannot spawn fails with its `PlatformError`. A command
  * that `writes` a repository is never killed. Long-lived supervised processes do not belong here.
  */
@@ -154,7 +157,7 @@ export const captureProcessTail = Effect.fn('process run')(function* (input: Pro
           env: input.env,
           extendEnv: true,
           shell: input.shell ?? false,
-          stdin: 'ignore',
+          stdin: input.stdin === undefined ? 'ignore' : { stream: Stream.make(new TextEncoder().encode(input.stdin)), endOnDone: true },
           forceKillAfter: '1 second',
         }),
       )

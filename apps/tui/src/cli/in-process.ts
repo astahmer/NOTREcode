@@ -1,5 +1,5 @@
 import { Host, titleProcess } from '@notrecode/host'
-import { cliHost, failure, Output } from '@notrecode/cli-plugin'
+import { cliHost, failure, Output, projectPath } from '@notrecode/cli-plugin'
 import type { Connection } from '@notrecode/sdk/client'
 import { Config, Effect, Option, Redacted, Schema, Stream } from 'effect'
 import { mouseEnabled, parseArguments, usage } from '../arguments.ts'
@@ -94,6 +94,13 @@ export const inProcessTui = Effect.fn('cli tui')(function* (options: TuiOptions)
   const file = yield* tuiFileSection(yield* (yield* Host).env)
   const mouse = mouseEnabled({ flag: settings.mouse, setting: file.mouse, env })
   const statusItems = file.statusItems
+  const statusLine = file.statusLine
+  const terminalTitle = file.terminalTitle
+  const look = file.look
+  const keymap = file.keymap
+  const project = yield* projectPath.pipe(Effect.orElseSucceed(() => ''))
+  const vim = file.vim ?? false
+  const interfaceMode = file.interfaceMode ?? null
   const url = settings.url
   // `--hot` swaps this process's screen modules: a remote server's screens are its build, so the pair cannot mean
   // anything, and saying so here beats a TUI that silently ignores one of the two flags.
@@ -109,14 +116,39 @@ export const inProcessTui = Effect.fn('cli tui')(function* (options: TuiOptions)
       try: () => sdk.connect(url, { token: settings.token ?? '', client: { kind: 'tui', name: 'notre tui' } }),
       catch: connectFailure(url),
     })
-    return yield* runTui({ connection: client.effect, color: settings.color, mouse, statusItems, input: processInput, editor: processEditor(env) }).pipe(
-      Effect.ensuring(client.effect.close),
-      Effect.provide(rawTerminal),
-    )
+    return yield* runTui({
+      connection: client.effect,
+      color: settings.color,
+      mouse,
+      statusItems,
+      statusLine,
+      terminalTitle,
+      look,
+      keymap,
+      project,
+      vim,
+      interfaceMode,
+      input: processInput,
+      editor: processEditor(env),
+    }).pipe(Effect.ensuring(client.effect.close), Effect.provide(rawTerminal))
   }
   return yield* host.withRuntime(({ kernel, participant, invocation }) => {
     const connection = kernelConnection({ kernel, participant, invocation })
-    const base = { connection, color: settings.color, mouse, statusItems, input: processInput, editor: processEditor(env) }
+    const base = {
+      connection,
+      color: settings.color,
+      mouse,
+      statusItems,
+      statusLine,
+      terminalTitle,
+      look,
+      keymap,
+      project,
+      vim,
+      interfaceMode,
+      input: processInput,
+      editor: processEditor(env),
+    }
     const run = (hot: Stream.Stream<HotCandidate> | undefined) => runTui(hot === undefined ? base : { ...base, hot }).pipe(Effect.provide(rawTerminal))
     // The Vite server and its watcher live as long as the TUI: `hotSource` is scoped, so the swap loop wraps it.
     if (settings.hot !== true) return run(undefined)

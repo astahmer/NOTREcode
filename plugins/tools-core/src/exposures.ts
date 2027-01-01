@@ -15,7 +15,7 @@ export const entries: ReadonlyArray<Exposure> = [
       _tag: 'Text',
       lines: [
         '{mode} mode, from the {source}{@input.thread|missing:  (every thread of this project)}',
-        '{mode|map:ask=every change asks; widen it with `notre approvals set-mode`,auto-edit=file edits run unasked; shell and network still ask,full-access=nothing asks: tools, processes and MCP writes run unasked,full-auto=nothing asks: tools, processes and MCP writes run unasked}',
+        '{mode|map:ask=every change asks; widen it with `notre approvals set-mode`,auto-edit=file edits run unasked; shell and network still ask,auto-review=decide.ask reviews each parked call; a pass runs it and a fail refuses it,full-access=nothing asks: tools, processes and MCP writes run unasked,full-auto=nothing asks: tools, processes and MCP writes run unasked}',
       ],
     },
   },
@@ -30,6 +30,52 @@ export const entries: ReadonlyArray<Exposure> = [
         'it holds until you change it; `notre config set approvals.mode <mode>` sets the default for everything else',
       ],
     },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'approvals.listPresets',
+    cli: { positional: [threadArgument('thread')] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        'active preset: {active|default:none} · mode {mode} (from {source})',
+        {
+          each: 'presets',
+          lines: ['{id}\t{label}\tmode {mode}\tsandbox {sandboxMode}\tapproval {approvalPolicy}\t{description}'],
+          empty: 'no permission presets configured: set approvals.presets',
+        },
+      ],
+    },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'approvals.setPreset',
+    cli: { positional: ['preset', threadArgument('thread')] },
+    render: { _tag: 'Text', lines: ['preset {preset} → approval mode {mode}'] },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'approvals.cycleMode',
+    cli: { positional: [threadArgument('thread')] },
+    render: { _tag: 'Text', lines: ['approval mode {mode}'] },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'approvals.retryDenied',
+    render: {
+      _tag: 'Text',
+      lines: ['allowed one retry of denial {id} ({operationId} in thread {thread}): {reason}'],
+    },
+  },
+
+  {
+    _tag: 'Internal',
+    operation: 'approvals.cycleSteps',
+    reason: 'seam: plugins declare approval cycle steps as data; agent-plan contributes the plan step',
   },
 
   { _tag: 'Internal', operation: 'workspace.root', reason: 'agent tool: the thread workspace every file and shell tool resolves against' },
@@ -121,10 +167,13 @@ export const entries: ReadonlyArray<Exposure> = [
   },
 
   {
-    _tag: 'Internal',
+    _tag: 'Tool',
     operation: 'shell.endThreadJobs',
-    reason:
-      'the part of Force stop, and of Stop on one background command, that ends them; people press those (agent.interrupt with force, agent.stopBackgroundCommand)',
+    cli: { positional: [threadArgument('threadId')] },
+    render: {
+      _tag: 'Text',
+      lines: [{ each: 'ended', lines: ['ended {name}'], empty: 'no background jobs of this thread are running' }],
+    },
   },
 
   {

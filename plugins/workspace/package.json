@@ -25,6 +25,7 @@
     "./tui/pull-requests": "./src/tui/pull-requests.ts",
     "./tui/workspaces": "./src/tui/workspaces.ts",
     "./ui/workspace-chip": "./src/ui/workspace-chip.ts",
+    "./ui/commit-dialog": "./src/ui/commit-dialog.ts",
     "./ui/missing-workspace": "./src/ui/missing-workspace.ts",
     "./ui/turn-land": "./src/ui/turn-land.ts",
     "./ui/revision-chip": "./src/ui/revision-chip.ts",

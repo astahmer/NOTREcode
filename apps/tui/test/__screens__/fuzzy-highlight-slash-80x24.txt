@@ -8,7 +8,7 @@
 │                      ││                                                      │
 │                      ││                                                      │
 │                      ││                                                      │
-│                      │┌─ commands 8 ─────────────────────────────────────────┐
+│                      │┌─ commands 9 ─────────────────────────────────────────┐
 │                      ││› /plan          Plan · todos.get                     │
 │                      ││  /plugins       Plugins · plugins.list               │
 │                      ││  /people        People · participants.list           │

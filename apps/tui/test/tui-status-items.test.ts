@@ -18,15 +18,38 @@ describe('notre tui reads tui.statusItems', () => {
       const home = yield* fs.makeTempDirectoryScoped({ prefix: 'tui-status-items-' })
 
       const unset = yield* tuiFileSection({ NOTRECODE_HOME: home })
-      assert.deepStrictEqual(unset, { mouse: undefined, statusItems: [] }, 'no config.json: the defaults, no hidden item')
+      assert.deepStrictEqual(
+        unset,
+        { mouse: undefined, vim: undefined, interfaceMode: undefined, statusItems: [], statusLine: null, terminalTitle: null, look: {}, keymap: [] },
+        'no config.json: the defaults, no hidden item',
+      )
 
-      yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify({ tui: { mouse: false, statusItems: ['plugin-manager.sharing-mode'] } }))
+      yield* fs.writeFileString(
+        path.join(home, 'config.json'),
+        JSON.stringify({
+          cli: { defaultInterface: 'tui' },
+          tui: { mouse: false, composer: { vim: true }, statusItems: ['plugin-manager.sharing-mode'] },
+        }),
+      )
       const set = yield* tuiFileSection({ NOTRECODE_HOME: home })
-      assert.deepStrictEqual(set, { mouse: false, statusItems: ['plugin-manager.sharing-mode'] })
+      assert.deepStrictEqual(set, {
+        mouse: false,
+        vim: true,
+        interfaceMode: 'tui',
+        statusItems: ['plugin-manager.sharing-mode'],
+        statusLine: null,
+        terminalTitle: null,
+        look: {},
+        keymap: [],
+      })
 
       yield* fs.writeFileString(path.join(home, 'config.json'), '{ not json')
       const malformed = yield* tuiFileSection({ NOTRECODE_HOME: home })
-      assert.deepStrictEqual(malformed, { mouse: undefined, statusItems: [] }, 'a malformed file is the defaults, not a failed start')
+      assert.deepStrictEqual(
+        malformed,
+        { mouse: undefined, vim: undefined, interfaceMode: undefined, statusItems: [], statusLine: null, terminalTitle: null, look: {}, keymap: [] },
+        'a malformed file is the defaults, not a failed start',
+      )
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
@@ -44,7 +67,11 @@ describe('notre tui reads tui.statusItems', () => {
         const base = /const base = \{([^}]*)\}/u.exec(text)?.[1]
         const options = base === undefined ? calls : [...calls, base]
         assert.isAbove(options.length, 0, `${file} starts a loop`)
-        for (const body of options) assert.include(body, 'statusItems', `${file}: a runTui call without statusItems`)
+        for (const body of options) {
+          assert.include(body, 'statusItems', `${file}: a runTui call without statusItems`)
+          assert.include(body, 'vim', `${file}: a runTui call without vim`)
+          assert.include(body, 'interfaceMode', `${file}: a runTui call without interfaceMode`)
+        }
       }
     }).pipe(Effect.provide(NodeServices.layer)),
   )

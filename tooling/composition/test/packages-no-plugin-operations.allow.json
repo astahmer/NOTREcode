@@ -26,6 +26,7 @@
     "packages/web-testing/src/paired.ts": 2,
     "packages/web-testing/src/served.ts": 1,
     "packages/web-plugin/src/shared-panel.ts": 1,
-    "packages/runtime/src/boot-recovery.ts": 2
+    "packages/runtime/src/boot-recovery.ts": 2,
+    "packages/cli-plugin/src/slash-commands.ts": 29
   }
 }

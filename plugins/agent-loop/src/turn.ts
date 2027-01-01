@@ -460,6 +460,15 @@ const CallDirectory = Schema.Struct({ cwd: Schema.String })
 
 const JsonRecord = Schema.Record(Schema.String, Schema.Json)
 const isJsonObject = Schema.is(JsonRecord)
+
+/** The longest start of a command a kept `prefix` answer is looked up by, besides the whole command itself. */
+const prefixWordsLimit = 64
+
+/** A call's `command` cut into words, as a `prefix` answer keeps and matches it; none for a call with no command. */
+const commandWords = (input: Schema.Json): ReadonlyArray<string> => {
+  const command = isJsonObject(input) ? input['command'] : undefined
+  return typeof command === 'string' ? command.trim().split(/\s+/).filter(word => word !== '') : []
+}
 const isJsonArray = Schema.is(Schema.Array(Schema.Json))
 
 /** The instruction a step-cap summary step appends: tools are off, and the model writes done, left and next as text only. */
@@ -1095,10 +1104,16 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
           // A call that sets up another one keeps its yes under a key of its own: it is never a yes to that other call.
           const rememberKey = keptFor(covers === undefined ? operation.id : `sets-up:${covers}`)
           // "Allow for this thread" never covers a described change: each one is shown and answered.
-          const rememberedBy =
+          // "Don't ask again for commands that start with" is kept under the tool and the command's words, matched on any start.
+          const words = change === undefined && covers === undefined ? commandWords(call.input) : []
+          const prefixKey = (count: number) => keptFor(`prefix:${operation.id}:${words.slice(0, count).join(' ')}`)
+          let rememberedBy =
             change === undefined
               ? ((yield* deps.remembered.find(rememberKey)) ?? (covers === undefined ? undefined : yield* deps.remembered.find(keptFor(covers))))
               : undefined
+          if (rememberedBy === undefined && words.length > 0) rememberedBy = yield* deps.remembered.find(prefixKey(words.length))
+          for (let count = Math.min(words.length - 1, prefixWordsLimit); rememberedBy === undefined && count > 0; count--)
+            rememberedBy = yield* deps.remembered.find(prefixKey(count))
           // An answer already given on an earlier call's card holds for this call as it was listed there, and for nothing more.
           const shared = round === 0 && change === undefined && covers === undefined ? answered.get(call.callId) : undefined
           const alike =
@@ -1126,6 +1141,8 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
           for (const each of alike) answered.set(each.callId, approval)
           if (change === undefined && approval._tag === 'Approved' && 'remember' in approval && approval.remember === 'thread')
             yield* deps.remembered.keep(rememberKey, approval.by)
+          if (approval._tag === 'Approved' && 'remember' in approval && approval.remember === 'prefix' && words.length > 0)
+            yield* deps.remembered.keep(prefixKey(words.length), approval.by)
           if (approval._tag === 'Rejected') {
             if (change !== undefined && approval.by !== WaitRequests.lapsed.by)
               yield* activity(`${at}:refused`, Effect.as(ChangeAsks.refused({ refusals: deps.remembered, threadId: input.threadId, change }), {}), {

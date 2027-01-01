@@ -6,6 +6,7 @@ import { createRegistry } from '@notrecode/docklayout/ui/body'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { Schema } from 'effect'
 import { pageSlotSource } from '../src/web/shell/page-registry.ts'
+import { makeSlotRegions } from '../src/web/shell/slot-regions.ts'
 import type { ShellBodyRequirements } from '../src/web/shell/shell-layout.ts'
 
 /**
@@ -43,5 +44,28 @@ describe('the page slot source', () => {
     )
     assert.deepStrictEqual(source.replaced?.('threads.list-toolbar', { project: '' }), ['threads:filters'])
     assert.deepStrictEqual(source.replaced?.('project.tabs', {}), [])
+  })
+
+  it('leaves out an item web.regions hides in its slot, and redraws the slot when the setting changes', () => {
+    const registry = createRegistry<ShellBodyRequirements>()
+    registry.registerSlotItem({ slot: 'timeline.turn.footer', id: 'mine.cost', body: () => Promise.resolve(body) })
+    registry.registerSlotItem({ slot: 'timeline.turn.footer', id: 'mine.time', body: () => Promise.resolve(body) })
+    const regions = makeSlotRegions()
+    const source = pageSlotSource(registry, regions)
+    const ids = () => source.ordered('timeline.turn.footer', {}).map(item => item.id)
+    assert.deepStrictEqual(ids(), ['mine.cost', 'mine.time'])
+    let redraws = 0
+    const stop = source.subscribe(() => (redraws += 1))
+    const before = source.version()
+    regions.follow({ 'timeline.turn.footer': { hidden: ['mine.cost'] }, 'other.slot': { order: ['x'] } })
+    assert.deepStrictEqual(ids(), ['mine.time'])
+    assert.isAbove(source.version(), before, 'a view drawing the slot sees a new version')
+    regions.follow({ 'timeline.turn.footer': { hidden: ['mine.cost'] } })
+    assert.strictEqual(redraws, 1, 'the same hidden ids redraw nothing')
+    regions.follow({})
+    assert.deepStrictEqual(ids(), ['mine.cost', 'mine.time'])
+    stop()
+    regions.follow({ 'timeline.turn.footer': { hidden: ['mine.time'] } })
+    assert.strictEqual(redraws, 2, 'an unsubscribed view hears nothing more')
   })
 })

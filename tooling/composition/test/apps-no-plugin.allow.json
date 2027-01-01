@@ -14,7 +14,6 @@
     "apps/tui/src/app/commands.ts": 4,
     "apps/tui/src/app/timeline.ts": 2,
     "apps/tui/src/app/update.ts": 1,
-    "apps/tui/src/app/view.ts": 2,
     "apps/web/src/dev.ts": 1,
     "apps/web/src/server/demo-tool.ts": 2,
     "apps/web/src/server/profile.ts": 3,
@@ -48,6 +47,7 @@
     "apps/web/src/web/views/palette-rows.ts": 1,
     "apps/web/src/web/views/palette-scopes.ts": 2,
     "apps/web/src/web/web-settings.ts": 1,
-    "apps/web/src/web/shell/page-mount.ts": 1
+    "apps/web/src/web/shell/page-mount.ts": 1,
+    "apps/tui/src/app/status-line.ts": 2
   }
 }

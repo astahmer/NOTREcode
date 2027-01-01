@@ -32,6 +32,32 @@ describe('a panel kind asking for the rail', () => {
     expect(railToOffer({ kinds: [{ id: 'y' }, { id: 'x', rail: true }], open: [], offered: [] })).toEqual(['x'])
   })
 
+  it('offers exactly the kinds an installation names, in its order, asking or not', () => {
+    const kinds = [{ id: 'x', rail: true }, { id: 'y' }, { id: 'z', rail: true }]
+    expect(railToOffer({ kinds, open: [], offered: [], named: ['y', 'x', 'y', 'gone'] })).toEqual(['y', 'x'])
+    expect(railToOffer({ kinds, open: ['y'], offered: ['x'], named: ['y', 'x', 'z'] })).toEqual(['z'])
+    expect(railToOffer({ kinds, open: [], offered: [], named: [] })).toEqual([])
+    expect(railToOffer({ kinds, open: [], offered: [], named: null })).toEqual(['x', 'z'])
+  })
+
+  it('follows the rail the installation names once the plugins load', () => {
+    forget()
+    const registry = createRegistry<ShellBodyRequirements>()
+    ShellLayout.registerKinds(registry)
+    const disposeAsking = registry.registerKind({ id: 'graph.rail', title: 'Rail', rail: true })
+    const disposeNamed = registry.registerKind({ id: 'graph.plain', title: 'Plain' })
+    const shell = makeShellUpdate({ registry, shellActions: makeShellActions(Effect.succeed(() => [])), dialogs: makeDialogHost() })
+    const booted = shell.update(shell.init('').model, ShellMessage.GotPanelsMessage({ message: LayoutMessage.Restored({ document: null, notice: '' }) }))
+    const left = booted.model.panels.layout.docks?.left.group ?? ''
+    const loaded = shell.update(booted.model, ShellMessage.LoadedPluginUi({ entries: 2, enabled: ['graph'], railKinds: ['graph.plain'] }))
+    expect(kindsIn(loaded.model, left)).toContain('graph.plain')
+    expect(kindsIn(loaded.model, left)).not.toContain('graph.rail')
+    expect(loaded.model.railOffered).toEqual(['graph.plain'])
+    disposeAsking()
+    disposeNamed()
+    forget()
+  })
+
   it('remembers the offered kinds in storage, and reads only what it wrote', () => {
     forget()
     expect(readRailOffered()).toEqual([])

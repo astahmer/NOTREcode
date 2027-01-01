@@ -100,6 +100,9 @@ describe('the terminal action registry', () => {
         'tui.frame.read',
         'tui.composer.type',
         'tui.composer.edit',
+        'tui.composer.vim',
+        'tui.transcript.raw',
+        'tui.interface.set',
         'tui.composer.history.previous',
         'tui.composer.history.next',
         'tui.composer.history.search',
@@ -118,6 +121,17 @@ describe('the terminal action registry', () => {
       assert.isAbove(tool.description.length, 20, `${tool.name} says what it does, in words an agent reads`)
     }
     assert.isUndefined(TuiActions.of('tui.tools'), 'the channel’s own operations are never actions')
+  })
+
+  it('toggles raw transcript mode and chooses the next-launch interface', () => {
+    const raw = applied(base(), call('tui.transcript.raw', { enabled: true }))
+    assert.isTrue(raw.raw)
+    assert.strictEqual(raw.notice, 'Raw output mode on: transcript text is shown for clean terminal selection.')
+    assert.isFalse(applied(raw, call('tui.transcript.raw', { enabled: false }, raw)).raw)
+
+    const repl = applied(base(), call('tui.interface.set', { mode: 'repl' }))
+    assert.strictEqual(repl.interfaceMode, 'repl')
+    assert.strictEqual(repl.notice, 'Saved TUI mode: Scrollback. It applies on the next launch; launch overrides still apply.')
   })
 
   it('toggles full-width panes on a narrow screen and opens a picked thread into its transcript', () => {

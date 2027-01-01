@@ -54,6 +54,7 @@ import {
   turnLand,
   vcsHistoryPanel,
   workspaceChip,
+  commitChip,
   workspacesPanel,
 } from './ui-metadata.ts'
 
@@ -368,6 +369,7 @@ export const workspacePlugin = (options: WorkspaceOptions = {}) =>
             pullRequestsTab,
             historyTab,
             workspaceChip,
+            commitChip,
             turnLand,
             revisionChip,
             revisionCodeChip,

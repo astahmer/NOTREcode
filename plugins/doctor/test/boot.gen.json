@@ -1,5 +1,6 @@
 {
   "test/doctor.test.ts": ["accounts.announcement","accounts.list","accounts.remove","accounts.removed","harness.versionTargets","harness.versions","health.list","health.report","installation.doctor","integrations.watch","messages.list","messages.send","models.list","models.recommend","runs.recover","runs.watch","sharedPanels.get","sharedPanels.kinds","sharedPanels.seenOf","sharedPanels.set","threads.create","threads.get","tools.exposed","workspaces.list"],
+  "test/feedback.test.ts": ["accounts.list","harness.versions","health.list","installation.doctor","installation.feedback","integrations.watch","models.list","models.recommend","runs.recover","runs.watch","tools.exposed","workspaces.list"],
   "test/toolchain-requirements.test.ts": ["toolchain.requirements"],
   "test/toolchain-update.test.ts": ["toolchain.plan","toolchain.update"]
 }

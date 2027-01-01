@@ -11,6 +11,7 @@ import { LayoutMessage, LayoutModel } from '@notrecode/docklayout/ui/model'
 export { LayoutMessage, LayoutModel }
 import { SearchPin } from '@notrecode/runtime-contracts/search-pin'
 import { SearchPinMove } from '../views/search-pins.ts'
+import { KeymapResolved } from '@notrecode/runtime-contracts/keymap'
 import { PanelBadgeTone } from '@notrecode/runtime-contracts/ui'
 import { HotUpdate } from '@notrecode/runtime-contracts/serve-restart'
 import { Schema } from 'effect'
@@ -256,6 +257,8 @@ export const ShellModel = Schema.Struct({
   searchPins: Schema.Array(SearchPin),
   /** `web.phoneBar`, followed live: the phone bottom bar's places, `None` while unset (today's bar). */
   phoneBar: Schema.Option(PhoneBar),
+  /** `web.keymapPresets` / `web.keymapActive` / `web.keymapBindings`, followed live: the web surface's bindings, overrides first. */
+  keymap: KeymapResolved,
   /** `web.floatingPhoneLook`, followed live and loaded: the page wears the floating phone look. */
   phoneLook: Schema.Boolean,
   /** `web.clockStyle`, followed live: how every clock time writes its hour (the formatter holds the same value). */
@@ -272,6 +275,10 @@ export const ShellModel = Schema.Struct({
   partMenu: Schema.NullOr(Schema.Struct({ slot: Schema.String, item: Schema.String, x: Schema.Number, y: Schema.Number })),
   /** The thread's context column on this device: shown or folded, and its folded cards (`page.context.toggle`, `page.context.fold`). */
   contextColumn: ContextColumnState,
+  /** `web.contextColumnStartsFolded`: a device that kept no open or fold (`open: null`) starts the column folded. */
+  contextColumnStartsFolded: Schema.Boolean,
+  /** `web.railPlace`: the left rail as its own column, or as rows across the top of the open sidebar. */
+  railPlace: Schema.Literals(['column', 'sidebar']),
   /** The side chats open beside their threads on this device, and the column's width (`page.thread.side`). */
   sideChats: SideChatColumn,
   /** The person's names for panel kinds (`web.panelNames`), which the registry draws everywhere a kind is named. */
@@ -347,6 +354,8 @@ export const ShellModel = Schema.Struct({
   enabledPlugins: Schema.Array(Schema.String),
   /** Rail panels this device was already offered: a closed one is not put back. */
   railOffered: Schema.Array(Schema.String),
+  /** The kinds the installation names for the rail (`web.railKinds`), read with the plugins' UI; `null` offers every kind that asks. */
+  railKinds: Schema.NullOr(Schema.Array(Schema.String)),
   /** The layout revision holding the tabs just offered: storage records the offer once its save lands, not before. */
   railOfferSave: Schema.NullOr(Schema.Int),
   /**
@@ -477,6 +486,10 @@ export const ShellMessage = UiSchema.TaggedEnum({
   ReceivedUpdate: { refused: Schema.Array(Schema.String) },
   /** `web.reloadOnUpdate`, followed live. */
   ReceivedReloadOnUpdate: { on: Schema.Boolean },
+  /** `web.contextColumnStartsFolded`, followed live. */
+  ReceivedContextColumnStartsFolded: { folded: Schema.Boolean },
+  /** `web.railPlace`, followed live. */
+  ReceivedRailPlace: { place: Schema.Literals(['column', 'sidebar']) },
   /** `serve.hot`, followed live. */
   ReceivedHot: { hot: Schema.NullOr(HotUpdate) },
   /** The waiting reload would lose something the person has, or never found a quiet moment: the card offers it instead. */
@@ -548,6 +561,8 @@ export const ShellMessage = UiSchema.TaggedEnum({
   MovedSearchPin: { move: SearchPinMove },
   /** `web.phoneBar` and `web.search`, followed live: the phone bar's places (`None` while unset) and where Search opens on a phone. */
   ReceivedPhoneBar: { phoneBar: Schema.Option(PhoneBar), search: Schema.Literals(['palette', 'screen']) },
+  /** `web.keymapPresets` / `web.keymapActive` / `web.keymapBindings`, followed live: the web surface's bindings. */
+  ReceivedKeymap: { keymap: KeymapResolved },
   /** `web.floatingPhoneLook`, followed live: sent once the look's own code is there, or gone. */
   ReceivedPhoneLook: { on: Schema.Boolean },
   /** `web.clockStyle`, followed live: sent after the formatter took the style, so the page draws its clock times again. */
@@ -703,7 +718,7 @@ export const ShellMessage = UiSchema.TaggedEnum({
   FocusedPageSearch: { selector: Schema.String },
   /** `page.ui.locate`: a plugin's UI item (`item` of `slot`) is outlined where it lives (`locate-ui.ts`). */
   LocatedUi: { slot: Schema.String, item: Schema.optionalKey(Schema.String) },
-  LoadedPluginUi: { entries: Schema.Int, enabled: Schema.Array(Schema.String) },
+  LoadedPluginUi: { entries: Schema.Int, enabled: Schema.Array(Schema.String), railKinds: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.String))) },
   /** A panel kind's badge query answered: how many things wait in that view now. */
   ReceivedBadge: { kind: Schema.String, count: Schema.Int, tone: PanelBadgeTone },
   ChangedInstall: { event: Schema.Literals(['available', 'installed']) },

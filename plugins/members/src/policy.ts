@@ -212,6 +212,7 @@ export const defaultOperationRights = {
   'processes.start': 'steer',
   'processes.stop': 'steer',
   'processes.restart': 'steer',
+  'shell.endThreadJobs': 'steer',
   // What a process prints and is typed is what the thread's tools say and are asked.
   'processes.logs': 'approve',
   'processes.follow': 'approve',

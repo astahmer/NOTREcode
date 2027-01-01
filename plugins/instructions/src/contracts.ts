@@ -149,5 +149,38 @@ export const instructionsList = defineOperation({
   error: InstructionsError,
 })
 
+const InitOutput = Schema.Struct({
+  threadId: Schema.String,
+  /** The AGENTS.md the turn writes, or the existing one the preview names. */
+  path: Schema.String,
+  /** `started`: the turn is running; `preview`: AGENTS.md already exists and `overwrite` was not given. */
+  status: Schema.Literals(['started', 'preview']),
+  /** The run that inspects the project (`started` only). */
+  runId: Schema.optionalKey(Schema.String),
+  /** The message the turn starts with (`started` only). */
+  messageId: Schema.optionalKey(Schema.String),
+  /** What to do next (`preview` only). */
+  hint: Schema.optionalKey(Schema.String),
+})
+
+export const instructionsInit = defineOperation({
+  id: 'instructions.init',
+  kind: 'mutation',
+  exposure: ['ui'],
+  callsOthersById: ['agent.run', 'threads.get', 'workspace.root'],
+  asksAs: 'starts a turn that writes AGENTS.md',
+  version: '1',
+  description:
+    'Starts an agent turn in the thread that inspects the project and writes AGENTS.md at the root of its workspace. When an AGENTS.md already exists it changes nothing and returns a preview naming the file and the opt-in (`overwrite: true`) unless that is given; `overwrite: true` starts the turn that rewrites it. Runs only when the person asked.',
+  input: Schema.Struct({
+    threadId: Schema.String.annotate({ description: 'The thread to start the turn on; its workspace root holds AGENTS.md.' }),
+    overwrite: Schema.optionalKey(Schema.Boolean).annotate({
+      description: 'Start the turn to rewrite an existing AGENTS.md. Omitted or false returns the preview and changes nothing; there is no default.',
+    }),
+  }),
+  output: InitOutput,
+  error: InstructionsError,
+})
+
 /** The instruction operations a CLI may call, in one list: what `notre ops list` shows for this plugin. */
-export const operations = [instructionsResolve, instructionsList] as const
+export const operations = [instructionsResolve, instructionsList, instructionsInit] as const

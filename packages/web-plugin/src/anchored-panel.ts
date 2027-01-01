@@ -77,3 +77,55 @@ export const anchoredPanel = {
     phone: { '& > button': { width: '100%' } },
   }),
 }
+
+/**
+ * The centred placement of the kit's Popover, for a short decision the whole page waits on (the header's Commit, as the
+ * Codex app draws it, and Raycast's and Linear's confirm sheets): a scrim dims every size, the card sits in the middle of
+ * what the keyboard leaves, with a large title and no rules between its parts. The Popover keeps its anchor for focus
+ * return and Escape; the positioner's inline `left` and `top` are overridden, so it is placed by this class alone.
+ */
+export const centredPanel = {
+  layer: css.class({ position: 'fixed', inset: 0, zIndex: 40, backgroundColor: 'backdrop' }),
+  positioner: css.class({
+    zIndex: 40,
+    // The kit's positioner is absolute inside a zero-size dialog, so 50% of it would be 0: fixed measures the viewport.
+    $raw: {
+      position: 'fixed !important',
+      left: '50% !important',
+      top: 'calc((var(--app-height, 100dvh) - var(--keyboard-inset, 0px)) / 2) !important',
+      transform: 'translate(-50%, -50%)',
+    },
+  }),
+  popup: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    boxSizing: 'border-box',
+    width: 'min(420px, calc(100vw - 24px))',
+    overflow: 'hidden',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    color: 'fg',
+    boxShadow: 'popover',
+    $raw: { maxHeight: 'calc(var(--app-height, 100dvh) - var(--keyboard-inset, 0px) - 24px)' },
+  }),
+  /** The top line: the subject's icon on the left, ✕ on the right. */
+  header: css.class({ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 1.5, paddingTop: 2, paddingInline: 2 }),
+  /** The subject's icon in its own square, as Codex leads its dialogs. */
+  badge: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '32px',
+    height: '32px',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-muted',
+    color: 'fg',
+  }),
+  title: css.class({ margin: 0, paddingTop: 1.5, paddingInline: 2, fontSize: 'xl', fontWeight: 'semibold', lineHeight: 'snug', color: 'fg' }),
+  body: css.class({ display: 'flex', flexDirection: 'column', gap: 2, minHeight: 0, overflowY: 'auto', padding: 2, fontSize: 'base' }),
+  /** The one action, the card's full width. */
+  footer: css.class({ display: 'flex', paddingInline: 2, paddingBottom: 2, '& > button': { flex: 1 } }),
+}

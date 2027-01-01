@@ -687,6 +687,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 215. ◐ Comments keep their excerpt when a target is gone and follow a file line when edits move it. missing: verification and shared text positions after plan 39 T1.
 
+212. ◐ Voice dictation puts speech in the composer as a draft: `/voice` in the terminal UI toggles a recording through arecord, sox or ffmpeg detected at run time (with an install hint when none is there), sends it to an OpenAI-compatible transcription endpoint with the API key kept as a `secret:ALIAS` reference, and inserts the transcript at the caret without sending it; `voice.transcribe` does the same for a file path or base64 audio on every channel, replaceable by another plugin's impl contribution, and the feature is off by default because it spends the provider's quota. missing: the web composer's microphone button, a live realtime voice conversation, and a real microphone capture run on this host.
+
 ## 11. Distribution: federation, fleet, relay and pools
 
 1. ✓ Installations and participants have self-certifying identities. A thread's identity never depends on where it is hosted.
@@ -972,6 +974,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 129. ✓ Copy comes first on a shell block. Its menu names the machine where the terminal app will open the workspace folder. Remote or unknown connections hide the entry. missing: none.
 130. ◐ Automatically clean up managed storage through Leftovers and compress old Claude transcripts, restoring them before resume. missing: full managed CLI lifecycle verification and landing.
 131. ◐ See who changed a shared panel and restore its earlier values without losing history. missing: verification under owner order 416mw5f0.
+132. ◐ A pack named NOTREcodex turns NOTREcode into something that works as close as possible to Codex: `notre` opens a terminal chat on the current folder, Codex's slash commands, its permission presets and headless runs, only the plugins that match a Codex feature, with plugins made for what NOTREcode lacks, unofficial and without OpenAI branding, applied and left like any other pack. missing: the terminal's approval record row, bottom-pane pickers, the approval reason line, voice on the web, and the visual review.
 
 ◐ Workers share installed dependencies to reduce disk use. missing: measured savings on a warm store.
 

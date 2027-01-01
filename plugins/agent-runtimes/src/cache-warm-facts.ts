@@ -40,7 +40,7 @@ export const CacheWarmFacts = Schema.Struct({
   sessionId: Schema.String,
   /** The directory the CLI ran in: the root of the project. */
   cwd: Schema.String,
-  approvalMode: Schema.NullOr(Schema.Literals(['ask', 'auto-edit', 'full-access', 'full-auto'])),
+  approvalMode: Schema.NullOr(Schema.Literals(['ask', 'auto-edit', 'auto-review', 'full-access', 'full-auto'])),
   editsAllowed: Schema.Boolean,
   isolation: Schema.NullOr(TurnIsolation),
   /** Whether the lease owns the CLI's home (`ExternalAccountLease.ownsHome`). */

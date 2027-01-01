@@ -29,6 +29,7 @@ const uiKinds = {
   DraftSuggestion: 'draft-suggestion',
   Walkthrough: 'walkthrough',
   Theme: 'theme',
+  Dictation: 'dictation',
 } satisfies Record<UiContribution['_tag'], string>
 
 const titleOf = (contribution: UiContribution): string =>
@@ -37,6 +38,8 @@ const titleOf = (contribution: UiContribution): string =>
     Match.tag('ApprovalView', view => view.actions.map(action => action.label).join(' · ')),
     Match.tag('SlotItem', 'SettingControl', item => item.title ?? item.id),
     Match.tag('PaletteFallback', fallback => fallback.label[0] ?? fallback.id),
+    // A dictation entry has no label of its own: the operation it records into names it.
+    Match.tag('Dictation', dictation => dictation.operation),
     Match.orElse(other => other.title),
   )
 

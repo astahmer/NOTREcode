@@ -5,7 +5,7 @@ import { agentMode, agentPlanApprove } from '@notrecode/agent-loop/modes'
 import { modelsList } from '@notrecode/models/contracts'
 import { runsApprove, runsGet, runsReject } from '@notrecode/runs/contracts'
 import { runtimeInfo } from '@notrecode/runtime/runtime-operations'
-import { messagesList, threadsCreate, threadsDiff, threadsGet, threadsList, threadsTree } from '@notrecode/threads/contracts'
+import { messagesList, threadsCreate, threadsDiff, threadsExport, threadsGet, threadsList, threadsTree } from '@notrecode/threads/contracts'
 import { cliReplBuiltin } from '../src/builtin.ts'
 import { replCommands } from '../src/repl-commands.ts'
 import { ReplInput } from '../src/repl-loop.ts'
@@ -48,10 +48,22 @@ describe('REPL slash table', () => {
       threadsCreate,
       threadsDiff,
       threadsGet,
+      threadsExport,
       threadsList,
       threadsTree,
     ]
-    const registered = new Set(contracts.map(operation => operation.id))
+    // The operations the new commands call through the plugin contracts they do not import at boot.
+    const registered = new Set([
+      ...contracts.map(operation => operation.id),
+      'agentPresets.list',
+      'approvals.getMode',
+      'hooks.list',
+      'installation.doctor',
+      'instructions.list',
+      'models.route.get',
+      'models.route.set',
+      'policies.list',
+    ])
     for (const command of replCommands) {
       if (command.target.kind === 'local') assert.isAbove(command.target.action.length, 0, `/${command.name} documents its local action`)
       if (command.target.kind === 'operations') {

@@ -9,6 +9,7 @@
     ".": "./src/index.ts",
     "./presentation": "./src/presentation.ts",
     "./composer-commands": "./src/composer-commands.ts",
+    "./slash-commands": "./src/slash-commands.ts",
     "./tui": "./src/tui.ts",
     "./argv": "./src/argv.ts",
     "./cell-width": "./src/cell-width.ts",

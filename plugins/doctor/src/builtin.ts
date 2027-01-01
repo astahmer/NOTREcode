@@ -14,7 +14,7 @@ export const doctorBuiltin = {
   manifest: {
     tags: ['observability'] as const,
     area: 'advanced' as const,
-    capabilities: { operations: ['installation.doctor'], permissions: ['fs', 'process'] as const },
+    capabilities: { operations: ['installation.doctor', 'installation.feedback'], permissions: ['fs', 'process'] as const },
   },
   load: async () => {
     const { doctorPlugin } = await import('./plugin.ts')

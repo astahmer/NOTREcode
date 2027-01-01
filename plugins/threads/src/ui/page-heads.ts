@@ -23,9 +23,11 @@ const ThreadFolder = Schema.Struct({ project: Schema.NullOr(Schema.String) })
 
 /** What the new page's heading, a phone thread's header and the jump row read of the settings, apart from the panel that draws them. */
 export const PageHeads = {
-  /** `threads.newPageHeading` and `threads.newPageTint`: both off when the server cannot say. */
+  /** `threads.newPageHeading`, `threads.newPageQuestion` and `threads.newPageTint`: off and the built-in words when the server cannot say. */
   newPageSettings: Stream.fromEffect(
-    settings(['threads.newPageHeading', 'threads.newPageTint']).pipe(Effect.map(([heading, tint]) => ({ heading: heading === true, tint: tint === true }))),
+    settings(['threads.newPageHeading', 'threads.newPageQuestion', 'threads.newPageTint']).pipe(
+      Effect.map(([heading, question, tint]) => ({ heading: heading === true, question: typeof question === 'string' ? question.trim() : '', tint: tint === true })),
+    ),
   ),
   /** The projects' pictures by folder. A server that cannot say leaves every project its badge. */
   newPagePictures: Stream.fromEffect(projects.pipe(Effect.map(all => Object.fromEntries(all.map(project => [project.path, project.image]))))).pipe(

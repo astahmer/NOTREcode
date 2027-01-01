@@ -1,7 +1,16 @@
 import { Subscription } from '@effect/ui'
 import type { DialogHost } from '@notrecode/ui-control/dialog'
 import { kernelStore } from '@notrecode/docklayout'
-import { Layouts } from '@notrecode/runtime-contracts/layout'
+import { builtinLayoutPresets, decodeLayoutPresets, Layouts, layoutPresetDocument } from '@notrecode/runtime-contracts/layout'
+import {
+  builtinKeymapPresets,
+  decodeKeymapActive,
+  decodeKeymapBindings,
+  decodeKeymapPresets,
+  keymapEntryFor,
+  type KeymapBinding,
+  resolveKeymap,
+} from '@notrecode/runtime-contracts/keymap'
 import { LayoutMessage } from '@notrecode/docklayout/ui/model'
 import { PageParts, pageCode } from '@notrecode/web-plugin/page-part'
 import { loadChunk } from '@notrecode/web-plugin/chunk-load'
@@ -42,9 +51,11 @@ import { BrowserDevice } from '@notrecode/web-plugin/browser-device'
 import { PanelBadgeCounts } from './panel-badges.ts'
 import { Regions } from './regions.ts'
 import { ShellLayout, type ShellRegistry, shellKinds } from './shell-layout.ts'
+import { slotRegions } from './slot-regions.ts'
 import { ownsAltArrows } from './alt-arrows.ts'
 import { editable, sequenceIdle, sequenceKeys, sequenceStep } from './key-sequence.ts'
 import { WebKeys } from '../ui-control/key-bindings.ts'
+import { webKeyContext, webKeyTargetContext } from './key-context.ts'
 import { composerSeat } from '@notrecode/web-plugin/composer-route'
 import { changeSignals } from '@notrecode/web-plugin/change-signals'
 import { RegionLayout, ShellMessage, type ShellMessages, type ShellModel } from './shell-model.ts'
@@ -249,6 +260,16 @@ const longPress = (registry: ShellRegistry): Stream.Stream<ShellMessage> =>
     ),
   )
 
+/** What the key listener reads at each press: the overlays now open and the active keymap's web bindings. */
+interface KeyListenerState {
+  palette: boolean
+  sidebar: boolean
+  replay: boolean
+  following: boolean
+  keymap: ReadonlyArray<KeymapBinding>
+  context: Readonly<Record<string, boolean>>
+}
+
 /** A key the central dispatcher answered, and whether the browser's own default must stay cancelled. */
 interface KeyOutcome {
   readonly message: ShellMessage
@@ -267,11 +288,7 @@ interface KeyOutcome {
  * next thread (Slack's, VS Code's). While the focused thread replays, `,` and `.` step its events and Escape goes back
  * to live (`WebCommands.keys(actions)` decides which, from the frame).
  */
-const keyOutcome = (
-  event: KeyboardEvent,
-  open: { readonly palette: boolean; readonly sidebar: boolean; readonly replay: boolean; readonly following: boolean },
-  registry: ShellRegistry,
-): KeyOutcome | undefined => {
+const keyOutcome = (event: KeyboardEvent, open: KeyListenerState, registry: ShellRegistry): KeyOutcome | undefined => {
   const plainMod = isMod(event) && !event.altKey && !event.shiftKey
   if (plainMod && (event.key.toLowerCase() === 'k' || (event.key === '.' && !open.palette))) {
     // What had the focus when the palette opened: closing it gives the caret back there, not to the composer. A
@@ -312,12 +329,13 @@ const keyOutcome = (
   if (open.replay && event.key === 'Escape' && !event.defaultPrevented && !typing)
     return { message: ShellMessage.PressedShortcut({ keys: 'Escape', from: '' }), prevent: false }
   // A key a page command's own binding names (`PageCommand.keys`, or the page's `key-bindings.ts`, such as Mod+F for
-  // Find in thread): only one the page does not keep for another meaning and no other plugin claims. Every bound
-  // Mod/Ctrl chord cancels the browser's native command here, once, rather than in each handler.
+  // Find in thread), or an active keymap binding names: every bound Mod/Ctrl chord cancels the browser's native command
+  // here, once, rather than in each handler.
   const chord = WebKeys.chordOf(event)
   if (chord !== undefined && !event.defaultPrevented) {
+    const custom = keymapEntryFor(open.keymap, chord, { ...open.context, ...webKeyTargetContext(event.target) }) !== undefined
     const bound = [...WebKeys.bindings, ...WebKeys.contributed(registry.pageCommands()).bindings].some(binding => binding.keys === chord)
-    if (bound)
+    if (custom || bound)
       return {
         message: ShellMessage.PressedShortcut({ keys: chord, from: event.target instanceof HTMLElement ? event.target.id : '' }),
         prevent: true,
@@ -327,10 +345,7 @@ const keyOutcome = (
   return undefined
 }
 
-const keys = (
-  open: { readonly palette: boolean; readonly sidebar: boolean; readonly replay: boolean; readonly following: boolean },
-  registry: ShellRegistry,
-): Stream.Stream<ShellMessage> =>
+const keys = (open: KeyListenerState, registry: ShellRegistry): Stream.Stream<ShellMessage> =>
   Stream.callback<ShellMessage>(queue =>
     Effect.acquireRelease(
       Effect.sync(() => {
@@ -428,6 +443,32 @@ const quickActions = followWebSettings(['web.quickActions']).pipe(Stream.map(([v
 /** `web.searchPins`, followed live: the results pinned to the top of Search. */
 const searchPins = followWebSettings(['web.searchPins']).pipe(Stream.map(([value]) => ShellMessage.ReceivedSearchPins({ pins: SearchPins.of(value) })))
 
+/** `web.keymapPresets`, `web.keymapActive` and `web.keymapBindings`, followed live: the web surface's bindings. */
+const keymap = followWebSettings(['web.keymapPresets', 'web.keymapActive', 'web.keymapBindings']).pipe(
+  Stream.map(([presets, active, overrides]) =>
+    ShellMessage.ReceivedKeymap({
+      keymap: resolveKeymap({
+        presets: [...builtinKeymapPresets, ...decodeKeymapPresets(presets)],
+        active: decodeKeymapActive(active),
+        overrides: decodeKeymapBindings(overrides),
+        surface: 'web',
+      }),
+    }),
+  ),
+)
+
+/**
+ * `web.layoutPreset` and `web.layoutPresets`, followed live: keeps Restore default layout on the chosen preset's
+ * document. A new device reads it with its first layout load (`layout-store.ts`), where the store has no saved document.
+ */
+const defaultLayout = followWebSettings(['web.layoutPreset', 'web.layoutPresets']).pipe(
+  Stream.map(([selected, declared]) =>
+    layoutPresetDocument([...builtinLayoutPresets, ...decodeLayoutPresets(declared)], typeof selected === 'string' ? selected : undefined),
+  ),
+  Stream.tap(layout => Effect.sync(() => ShellLayout.setDefaultLayout(layout))),
+  Stream.drain,
+)
+
 /** `web.phoneBar` and `web.searchOpensIn`, followed live: the phone bar's places (absent is today's bar) and how Search opens. */
 const phoneBar = followWebSettings(['web.phoneBar', 'web.searchOpensIn']).pipe(
   Stream.map(([value, search]) => ShellMessage.ReceivedPhoneBar({ phoneBar: decodePhoneBar(value), search: search === 'palette' ? 'palette' : 'screen' })),
@@ -436,6 +477,14 @@ const phoneBar = followWebSettings(['web.phoneBar', 'web.searchOpensIn']).pipe(
 /** The main area's tab cap (`web.maxTabs`), followed live. */
 const maxTabs = followWebSettings(['web.maxTabs']).pipe(
   Stream.map(([max]) => ShellMessage.GotPanelsMessage({ message: LayoutMessage.SetMaxTabs({ max: typeof max === 'number' ? max : 8 }) })),
+)
+
+const decodeRailKinds = Schema.decodeUnknownOption(Schema.Array(Schema.String))
+
+/** `web.railKinds`, read once per plugin generation: the kinds a new device's rail is offered, or `null` for every kind that asks. */
+const railKinds = followWebSettings(['web.railKinds']).pipe(
+  Stream.runHead,
+  Effect.map(read => Option.getOrNull(Option.flatMap(Option.flatMap(read, ([value]) => Option.fromNullishOr(value)), value => decodeRailKinds(value)))),
 )
 
 const decodeRegionLayout = Schema.decodeUnknownOption(RegionLayout)
@@ -455,7 +504,9 @@ const panelNames = (registry: ShellRegistry) =>
 
 /** `web.regions`, followed live: a value that does not decode is the default layout. */
 const regionLayout = followWebSettings(['web.regions']).pipe(
-  Stream.map(([layout]) => ShellMessage.ReceivedRegionLayout({ layout: Option.getOrElse(decodeRegionLayout(layout ?? {}), () => ({})) })),
+  Stream.map(([layout]) => Option.getOrElse(decodeRegionLayout(layout ?? {}), () => ({}))),
+  Stream.tap(layout => Effect.sync(() => slotRegions.follow(layout))),
+  Stream.map(layout => ShellMessage.ReceivedRegionLayout({ layout })),
 )
 
 /**
@@ -514,7 +565,7 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
     }),
   )
   /** What the key listener reads at each press; the listener never restarts, so a key right after a close is kept. */
-  const overlays = { palette: false, sidebar: false, replay: false, following: false }
+  const overlays: KeyListenerState = { palette: false, sidebar: false, replay: false, following: false, keymap: [], context: {} }
 
   return (model: ShellModel): ReadonlyArray<Subscription.Subscription<ShellMessage, KernelClient>> => {
     latest = model
@@ -522,6 +573,8 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
     overlays.sidebar = model.sidebarOpen
     overlays.replay = (model.threads[model.currentPanel]?.threadView.scrub ?? null) !== null
     overlays.following = model.follow !== null
+    overlays.keymap = model.keymap.bindings
+    overlays.context = webKeyContext(model)
     // The thread the chrome acts on, for the views that follow it (`FocusedThread`): focusing another kind keeps it.
     document.documentElement.setAttribute(focusedThreadAttribute, ShellRead.tabThreadId(model))
     // Project scope (views-and-projects VP4, VP9): whether the layout turns it on, and the folder a focused new-thread tab
@@ -646,6 +699,8 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       Subscription.make('thread-titles', model.status !== 'closed', on => (on ? threadTitles : Stream.empty)),
       Subscription.make('thread-order', threadOrderChannel.changes.pipe(Stream.map(threads => ShellMessage.ReceivedThreadOrder({ threads: [...threads] })))),
       Subscription.make('thread-pins', threadPinsChannel.changes.pipe(Stream.map(pins => ShellMessage.ReceivedThreadPins({ pins: { ...pins } })))),
+      Subscription.make('keymap', connected, on => (on ? keymap : Stream.empty)),
+      Subscription.make('default-layout', connected, on => (on ? defaultLayout : Stream.empty)),
       Subscription.make('quick-actions', connected, on => (on ? quickActions : Stream.empty)),
       Subscription.make('search-pins', connected, on => (on ? searchPins : Stream.empty)),
       Subscription.make('phone-bar', connected, on => (on ? phoneBar : Stream.empty)),
@@ -693,7 +748,9 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
                   // Answering "loaded" with nothing registered drew every restored panel as gone ("No plugin provides…")
                   // and dropped its rail item until the next generation.
                   retriedPluginUi,
-                  Effect.map(loaded => ShellMessage.LoadedPluginUi({ entries: loaded.entries, enabled: [...loaded.enabled] })),
+                  // The rail the installation names is read with the kinds, so the first offers already follow it.
+                  Effect.zip(railKinds, { concurrent: true }),
+                  Effect.map(([loaded, named]) => ShellMessage.LoadedPluginUi({ entries: loaded.entries, enabled: [...loaded.enabled], railKinds: named })),
                   Effect.orElseSucceed(() => ShellMessage.LoadedPluginUi({ entries: 0, enabled: [] })),
                   // An item gone while its plugin was away is registered again now.
                   Effect.tap(() => Effect.sync(() => void PageParts.again())),

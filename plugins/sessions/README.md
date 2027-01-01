@@ -178,7 +178,7 @@ instead of failing the preview.
 | Source     | Files (under `home`, and the project when one is named)                                                                                                |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `claude`   | `~/.claude.json` (`mcpServers`, `projects[<project>].mcpServers`), `~/.claude/settings.json`, `<project>/.mcp.json`, `<project>/.claude/settings.json` |
-| `codex`    | `~/.codex/config.toml` (`model`, `approval_policy`, `sandbox_mode`, `mcp_servers`)                                                                     |
+| `codex`    | `$CODEX_HOME/config.toml` (default `~/.codex/config.toml`): `model`, `model_provider`, `model_reasoning_effort`, `profiles`, `profile`, `mcp_servers`, `approval_policy`, `sandbox_mode`, `sandbox_workspace_write`, `project_doc_max_bytes` |
 | `opencode` | `<configHome>/opencode/opencode.json` then `opencode.jsonc`, `<project>/opencode.json` (JSONC)                                                         |
 | `pi`       | `~/.pi/agent/settings.json` (`defaultProvider`, `defaultModel`)                                                                                        |
 
@@ -191,11 +191,17 @@ its content.
 | `mcp-server`    | `mcp.servers.add` `{ server, replace? }`. Every environment or header value is a `secret:<NAME>_<KEY>` reference and is listed in `secrets`; a codex `bearer_token_env_var` adds `Authorization: secret:<NAME>_AUTHORIZATION` and the item says to store `Bearer <token>`. A URL with a query string is `unsupported`.                                        |
 | `deny-rule`     | `policies.save` `{ name, tool, match, reason }`. `Bash(p:*)`/`Bash(p)` → `shell.run`; `Read(glob)` → `fs.read`; `Edit`/`Write(glob)` → `fs.write` and `fs.edit`; `WebFetch(domain:d)` → `web.fetch`; `mcp__srv__tool` → `mcp.<srv>.<tool>`; opencode `edit`/`bash`/`webfetch` deny entries. Everything else, and every `allow`/`ask` entry, is `unsupported`. |
 | `approval-mode` | `config.set approvals.mode`: claude `default`/`acceptEdits`/`bypassPermissions`, codex `approval_policy` (with `sandbox_mode: danger-full-access` for `full-access`), opencode's edit/bash matrix. Looser than the current mode → `loosens`.                                                                                                                  |
-| `default-model` | `config.set agent-loop.defaultModel`: a bare claude id gains `anthropic/`, a bare codex id `openai/`; a model `models.list` does not offer is `unsupported`.                                                                                                                                                                                                  |
+| `default-model` | `config.set agent-loop.modelRoute`: a bare claude id gains `anthropic/`, a bare codex id `openai/` (or its `model_provider` when that is `openai`); `model_reasoning_effort` fills `effort` (`none` → `off`). A model `models.list` does not offer is `unsupported`, and a custom `model_provider` is reported unsupported. |
+| `sandbox-mode` | codex `sandbox_mode` → `config.set tools.sandbox`: `workspace-write` becomes `{ mode: 'enforce' }` plus `network_access`/`writable_roots` from `sandbox_workspace_write`; `danger-full-access` becomes `{ mode: 'off' }`; `read-only` is skipped with a reason (NOTREcode's sandbox always allows writing the workspace).                                                                              |
+| `project-doc`  | codex `project_doc_max_bytes` → `config.set agent-runtimes.codexProjectDocBytes` when at least 1024. `project_doc_fallback_filenames` and `project_root_markers` are skipped with a reason (plugin options, not settings).                                                                                                                                        |
+| `profile`      | Each codex `[profiles.<name>]` → `profiles.import` (home): `approval_policy`, `sandbox_mode`, `model`/`model_provider`/`model_reasoning_effort` become a NOTREcode profile's `config.approvals.mode`, `tools.sandbox` and `agent-loop.modelRoute`; the rest of a codex profile is skipped key by key with a reason.                                                   |
+| `active-profile` | codex `profile` → `config.set profile.default` when that profile was mapped.                                                                                                                                                                       |
 
-Statuses: `new` (nothing like it yet), `same`, `differs` (an existing server or rule with a different shape), `loosens`
-(a looser approval mode), `unsupported` (no notrecode equivalent) and `unavailable` (the plugin that would carry it is not
-loaded). Names are `<source>: <native rule> → <operation>` for a rule that maps to several operations, clipped to 120.
+Statuses: `new` (nothing like it yet), `same`, `differs` (an existing server, rule, profile or setting with a different
+shape), `loosens` (a looser approval mode or sandbox), `unsupported` (no notrecode equivalent) and `unavailable` (the
+plugin that would carry it is not loaded). Names are `<source>: <native rule> → <operation>` for a rule that maps to
+several operations, clipped to 120. The preview's `skipped` list names every Codex key (dotted path, nested fields
+included) with no NOTREcode mapping and why; nothing is invented or silently dropped.
 
 `sessions.settings.apply` recomputes the preview first — a client's items are never trusted — then runs one operation per
 selected item and reports `{ ok, error: "<_tag>: <hint>" }` per failure, so one refused write never aborts the batch.

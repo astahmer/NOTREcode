@@ -1,0 +1,34 @@
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { contributeUi, type ThemeContribution } from '@notrecode/runtime-contracts/ui'
+import { Effect } from 'effect'
+import chat from '../palettes/notret3-chat.json' with { type: 'json' }
+import ember from '../palettes/notret3-ember.json' with { type: 'json' }
+import grove from '../palettes/notret3-grove.json' with { type: 'json' }
+import iris from '../palettes/notret3-iris.json' with { type: 'json' }
+import ocean from '../palettes/notret3-ocean.json' with { type: 'json' }
+import { loadPaletteThemes } from './palette.ts'
+
+/** The five ported palettes, in the order Settings › Appearance offers them. */
+export const themeCatalog: ReadonlyArray<ThemeContribution> = loadPaletteThemes({
+  plugin: 'notret3-themes',
+  palettes: [
+    ['notret3-chat', chat],
+    ['notret3-grove', grove],
+    ['notret3-ocean', ocean],
+    ['notret3-ember', ember],
+    ['notret3-iris', iris],
+  ],
+  source: 't3code packages/shared/src/themePalettes.ts @ 4ecc20bc',
+  license: 'MIT (Copyright (c) 2026 T3 Tools Inc.)',
+})
+
+/**
+ * The NOTREt3 themes as UI contributions: the page offers each one in Settings › Appearance and paints it from these
+ * colours. Turning the plugin off leaves the built-in themes. It adds no operation and loads no code.
+ */
+export const notret3ThemesPlugin = () =>
+  definePlugin({
+    id: 'notret3-themes',
+    version: '0.1.0',
+    setup: Effect.succeed([contributeUi({ plugin: 'notret3-themes', entries: themeCatalog })]),
+  })

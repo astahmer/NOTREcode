@@ -3,6 +3,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { approvalCycleSteps, type ApprovalCycleStep } from '@notrecode/runtime-contracts/approvals'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { migrate } from '@notrecode/storage'
 import { Clock, Effect, Schema } from 'effect'
@@ -11,6 +12,15 @@ import { AgentPlanOptions, NoThread, operations, type PlanView, todosGet, todosW
 import { PlanProgress, type PlanWrite } from './progress.ts'
 import { makePlanStore, migrations } from './store.ts'
 import { planBand, planCallCard, planCard, planProgressChip, planStepChip } from './ui-metadata.ts'
+
+/** The plan step of the approval cycle (`approvals.cycleMode`): entering plan mode, leaving back to build. */
+const planCycleStep: ApprovalCycleStep = {
+  id: 'plan',
+  title: 'Plan',
+  description: 'Read-only: the agent reads and writes a plan, changing nothing until the plan is approved.',
+  enter: { operation: 'agent.mode', input: { threadId: '{threadId}', mode: 'plan' } },
+  leave: { operation: 'agent.mode', input: { threadId: '{threadId}', mode: 'build' } },
+}
 
 const exposures = exposeTools({
   name: 'agent-plan',
@@ -115,6 +125,12 @@ export const agentPlanPlugin = (options: AgentPlanOptions = {}) =>
         }),
         contribute(todosGet).impl({ name: 'sqlite', strength: 'default', run: input => Effect.flatMap(threadOf(input), read) }),
         whenLoaded(exposures),
+        whenLoaded(
+          contribute(approvalCycleSteps).finalize({
+            name: 'plan-step',
+            map: steps => Effect.succeed([...steps, planCycleStep]),
+          }),
+        ),
         ...ui,
       ]
     }),

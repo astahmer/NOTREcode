@@ -4,18 +4,36 @@ import { CurrentInvocation, type Invocation, type Participant, type ParticipantK
 import { invoke, Kernel } from '@notrecode/kernel/kernel-service'
 import type { AnyOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { ApprovalModes } from '@notrecode/runtime-contracts/approvals'
+import {
+  type ApprovalCycleFullAccess,
+  type ApprovalCycleMode,
+  type ApprovalCycleStep,
+  type ApprovalCycleStepAction,
+  ApprovalModes,
+  type ApprovalPreset,
+  approvalCycleDefault,
+  approvalCycleSteps,
+  approvalPresetDefaults,
+} from '@notrecode/runtime-contracts/approvals'
+import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
 import { DecisionAdvice, DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
 import { OnlyReads } from '@notrecode/runtime-contracts/only-reads'
 import { lockedThreads, threadsAncestry } from '@notrecode/threads/ancestry'
-import { threadsGet } from '@notrecode/threads/contracts'
-import { Effect, Option, Schema } from 'effect'
+import { messagesSend, threadsGet } from '@notrecode/threads/contracts'
+import { Clock, Effect, Option, Record, Schema } from 'effect'
 import {
+  ApprovalCycleFailed,
   type ApprovalMode,
-  type ApprovalModeNotSaved,
+  ApprovalModeNotSaved,
+  ApprovalPresetNotFound,
+  ApprovalRetryRefused,
   approvalOperations,
+  approvalsCycleMode,
   approvalsGetMode,
+  approvalsListPresets,
+  approvalsRetryDenied,
   approvalsSetMode,
+  approvalsSetPreset,
   fileMutations,
   GuardedCall,
   shellRun,
@@ -92,6 +110,14 @@ export interface ApprovalsOptions {
    * for it.
    */
   readonly riskAdvice?: 'off' | 'decide' | 'gate' | undefined
+  /** `approvals.autoReview.enabled`: `auto-review` reviews each parked call through `decide.ask`; off by default. */
+  readonly autoReview?: { readonly enabled?: boolean } | undefined
+  /** `approvals.cycle`: the ordered entries `approvals.cycleMode` walks; defaults to ask, auto-edit, auto-review, plan. */
+  readonly cycle?: ReadonlyArray<string> | undefined
+  /** `approvals.cycleFullAccess`: when `full-access` joins the cycle. Defaults to `started-with`. */
+  readonly cycleFullAccess?: ApprovalCycleFullAccess | undefined
+  /** `approvals.presets`: the named permission presets as data. Defaults to Codex's Read Only, Auto and Full Access. */
+  readonly presets?: ReadonlyArray<ApprovalPreset> | undefined
 }
 
 /** A command line, a path or a snippet on one line: the approved call is what the person reads, so keep it short. */
@@ -207,28 +233,52 @@ const riskCriteria =
   'touches paths outside the workspace, sends project data over the network, escalates privilege, or cannot be undone. ' +
   'Judge only what the evidence says; when it is not enough to tell, abstain.'
 
+const autoReviewQuestion = 'Should this call run without asking the person?'
+const autoReviewCriteria =
+  'Pass means a careful person would let this exact call run unread: an ordinary build, test, format, edit or read of project files, ' +
+  'inside the workspace and easy to undo. Fail means it deletes or overwrites work that is not obviously regenerable, ' +
+  'touches paths outside the workspace, sends project data over the network, escalates privilege, or cannot be undone. ' +
+  'Judge only what the evidence says; when it is not enough to tell, abstain.'
+
+/** One judge answer from `decide.ask`: none when no judge answered in time, there is none loaded, or its answer is unreadable. */
+const askDecision = (options: {
+  readonly caller: string
+  readonly question: string
+  readonly criteria: string
+  readonly described: string
+  readonly span: string
+}) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const answer = yield* DecisionAdvice.ask(kernel, {
+      caller: options.caller,
+      question: options.question,
+      criteria: options.criteria,
+      evidence: riskEvidence(options.described),
+    }).pipe(
+      // A judge that never answers must not hold an approval shut: the timer releases the decision with no answer.
+      Effect.timeoutOption('20 seconds'),
+      Effect.catchCause(cause => Effect.logDebug(`${options.span} abstained`, cause).pipe(Effect.as(Option.none<unknown>()))),
+    )
+
+    return Option.flatMap(answer, encoded => DecisionAdvice.reasoned(encoded))
+  }).pipe(Effect.withSpan('approval judge'))
+
 /**
  * The advisor's clause for one parked call: `Some('looks routine')` or `Some('risky, …')`, and `None` when no judge
  * answered in time, there is none loaded, or its answer is unreadable — every one of those leaves the park as it was.
  */
 const riskAdvice = (described: string) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const answer = yield* DecisionAdvice.ask(kernel, {
-      caller: 'approvals/risk',
-      question: riskQuestion,
-      criteria: riskCriteria,
-      evidence: riskEvidence(described),
-    }).pipe(
-      // A judge that never answers must not hold an approval shut: the timer releases the park with no advice.
-      Effect.timeoutOption('20 seconds'),
-      Effect.catchCause(cause => Effect.logDebug('the approval risk advice abstained', cause).pipe(Effect.as(Option.none<unknown>()))),
-    )
+  askDecision({ caller: 'approvals/risk', question: riskQuestion, criteria: riskCriteria, described, span: 'approval risk advice' }).pipe(
+    Effect.map(answer => Option.map(answer, verdict => (verdict.verdict === 'pass' ? 'looks routine' : `risky, ${preview(verdict.reason, 200)}`))),
+    Effect.withSpan('approval risk advice'),
+  )
 
-    return Option.flatMap(answer, encoded =>
-      Option.map(DecisionAdvice.reasoned(encoded), verdict => (verdict.verdict === 'pass' ? 'looks routine' : `risky, ${preview(verdict.reason, 200)}`)),
-    )
-  }).pipe(Effect.withSpan('approval risk advice'))
+/** One `auto-review` decision: the same `decide.ask` seam, answering whether the parked call may run unread. */
+const autoReviewAdvice = (described: string) =>
+  askDecision({ caller: 'approvals/auto-review', question: autoReviewQuestion, criteria: autoReviewCriteria, described, span: 'approval auto-review' }).pipe(
+    Effect.withSpan('approval auto-review'),
+  )
 
 /**
  * Whether the approval in context answers this very call, compared as the kernel compares it (operation and canonical
@@ -254,6 +304,26 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
       const exempt = new Set<ParticipantKind>(options.exempt ?? ['human'])
       const edits = new Set(options.edits ?? fileMutations.map(operation => operation.id))
       const commands = new Set(options.commands ?? [...shellMutations.map(operation => operation.id), ...processCommandIds])
+      const autoReviewEnabled = options.autoReview?.enabled === true
+      const cycleEntries = options.cycle ?? [...approvalCycleDefault]
+      const cycleFullAccess = options.cycleFullAccess ?? 'started-with'
+      const startedWithFullAccess = isFullAccess(options.defaultMode ?? 'ask')
+      const presets = options.presets ?? approvalPresetDefaults
+
+      /** Recent `auto-review` denials, newest kept; one matching call may consume each granted retry once. */
+      interface DenialRecord {
+        readonly id: string
+        readonly thread: string
+        readonly operationId: string
+        readonly description: string
+        readonly reason: string
+        readonly at: number
+        retried: boolean
+        consumed: boolean
+      }
+      const denials: DenialRecord[] = []
+      let nextDenial = 1
+      const maxDenials = 100
 
       const isChangingTool = UndeclaredTools.reader()
       const startedRun = StartedRun.reader()
@@ -336,6 +406,58 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
           return ApprovalModes.stricter(base.mode, above) === base.mode ? base : ({ mode: above, source: 'parent' } as const)
         })
 
+      /** Records one denial in memory and, when threads is loaded, as an `approvals.denial` data part in its thread. */
+      const recordDenial = (input: { readonly thread: string; readonly operationId: string; readonly description: string; readonly reason: string }) =>
+        Effect.gen(function* () {
+          const at = yield* Clock.currentTimeMillis
+          const record: DenialRecord = {
+            id: `denial-${String(nextDenial++)}`,
+            thread: input.thread,
+            operationId: input.operationId,
+            description: input.description,
+            reason: input.reason,
+            at,
+            retried: false,
+            consumed: false,
+          }
+          denials.push(record)
+          if (denials.length > maxDenials) denials.shift()
+          const kernel = yield* Kernel
+          if (record.thread !== '') {
+            const loaded = yield* Effect.option(kernel.operation(messagesSend.id))
+            if (Option.isSome(loaded))
+              yield* kernel
+                .invokeEncoded(messagesSend.id, {
+                  thread: record.thread,
+                  parts: [
+                    {
+                      _tag: 'Extension',
+                      kind: 'approvals.denial',
+                      data: { id: record.id, operationId: record.operationId, description: record.description, reason: record.reason, at },
+                    },
+                  ],
+                })
+                .pipe(
+                  Effect.catchCause(cause => Effect.logDebug('the approval denial could not be recorded in the thread', cause)),
+                  Effect.asVoid,
+                )
+          }
+
+          return record
+        })
+
+      /** Whether a granted retry matches this call; a grant allows exactly one call and is consumed here. */
+      const consumeRetry = (operationId: string, thread: string | undefined, described: string): boolean => {
+        const denied = denials.find(
+          record =>
+            record.retried && !record.consumed && record.operationId === operationId && record.description === described && record.thread === (thread ?? ''),
+        )
+        if (denied === undefined) return false
+        denied.consumed = true
+
+        return true
+      }
+
       const verdictFor = (
         operation: AnyOperation,
         { call, described, loads, granted }: SaidCall & { readonly loads: boolean; readonly granted: boolean },
@@ -367,6 +489,24 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
             if (granted) return Verdict.ask(reason)
             const advice = yield* riskAdvice(described)
             return Option.isSome(advice) && advice.value.startsWith('risky') ? Verdict.ask(`${reason} · advisor: ${advice.value}`) : Verdict.allow
+          }
+          // A person's `approvals.retryDenied` grant lets exactly this call run once, before the mode asks again.
+          if (consumeRetry(operationId, invocation.scope.thread, described)) return Verdict.allow
+          if (mode === 'auto-review' && autoReviewEnabled) {
+            const judged = yield* autoReviewAdvice(described)
+            if (Option.isSome(judged) && judged.value.verdict === 'pass') return Verdict.allow
+            if (Option.isSome(judged) && judged.value.verdict === 'fail') {
+              const denial = yield* recordDenial({
+                thread: invocation.scope.thread ?? '',
+                operationId,
+                description: described,
+                reason: judged.value.reason,
+              })
+              return Verdict.deny(
+                `${reason} · auto-review refused: ${preview(judged.value.reason, 240)} · denial ${denial.id}; a person can allow one retry with approvals.retryDenied { id: "${denial.id}" }`,
+              )
+            }
+            return Verdict.ask(`${reason} · auto-review could not decide: a person answers`)
           }
           if (granted || (options.riskAdvice !== 'decide' && options.riskAdvice !== 'gate')) return Verdict.ask(reason)
           const advice = yield* riskAdvice(described)
@@ -434,14 +574,204 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
           }),
       })
 
+      const retryDenied = contribute(approvalsRetryDenied).impl({
+        name: 'recent-denials',
+        strength: 'default',
+        run: input =>
+          Effect.gen(function* () {
+            const invocation = yield* Effect.service(CurrentInvocation)
+            const thread = input.thread ?? invocation.scope.thread
+            const found =
+              input.id === undefined
+                ? [...denials].reverse().find(record => thread === undefined || record.thread === thread)
+                : denials.find(record => record.id === input.id && (thread === undefined || record.thread === thread))
+            if (found === undefined)
+              return yield* new ApprovalRetryRefused({
+                id: input.id ?? null,
+                message:
+                  input.id === undefined ? 'no recent auto-review denial is recorded for this thread' : `no recent auto-review denial has the id ${input.id}`,
+                hint: 'Ask for the change again in auto-review mode; each denial names its id and is recorded in the thread as an approvals.denial data part.',
+              })
+            if (found.retried)
+              return yield* new ApprovalRetryRefused({
+                id: found.id,
+                message: `denial ${found.id} already used its one retry`,
+                hint: 'Ask for the change again; a new call is reviewed again and records a new denial if refused.',
+              })
+            found.retried = true
+
+            return {
+              id: found.id,
+              thread: found.thread,
+              operationId: found.operationId,
+              description: found.description,
+              reason: found.reason,
+              at: found.at,
+              retried: true,
+            }
+          }),
+      })
+
+      const planModeOf = (thread: string | undefined) =>
+        thread === undefined
+          ? Effect.succeed(false)
+          : resolveSetting({ key: 'agent-loop.mode', threadId: thread, schema: Schema.Literals(['build', 'plan']) }).pipe(
+              Effect.map(mode => Option.getOrElse(mode, () => 'build') === 'plan'),
+            )
+
+      const cycleStepsOf = Effect.gen(function* () {
+        const kernel = yield* Kernel
+        if (Option.isNone(yield* Effect.option(kernel.operation(approvalCycleSteps.id)))) return []
+
+        return yield* kernel.invoke(approvalCycleSteps, {}).pipe(Effect.orElseSucceed((): ReadonlyArray<ApprovalCycleStep> => []))
+      })
+
+      const invokeStep = (action: ApprovalCycleStepAction, thread: string | undefined, entry: string) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const input = Record.map(action.input ?? {}, value => (value === '{threadId}' ? (thread ?? '') : value))
+          yield* kernel.invokeEncoded(action.operation, input).pipe(
+            Effect.mapError(
+              error =>
+                new ApprovalCycleFailed({
+                  message: `the ${entry} cycle step could not run ${action.operation}: ${error._tag}`,
+                  hint: `Run \`notre ops explain ${action.operation}\` to see why it was refused, then try \`/permissions\` again.`,
+                }),
+            ),
+          )
+        })
+
+      const cycleMode = contribute(approvalsCycleMode).impl({
+        name: 'thread-cycle',
+        strength: 'default',
+        run: input =>
+          Effect.gen(function* () {
+            const invocation = yield* Effect.service(CurrentInvocation)
+            const scope = input.thread === undefined && input.project === undefined ? invocation.scope : input
+            const { thread, project } = scope
+            if (thread === undefined && project === undefined)
+              return yield* new ApprovalCycleFailed({
+                message: 'no thread or project to cycle the approval mode of',
+                hint: 'Open a thread first, or pass a thread id to `notre approvals cycle-mode <thread>`.',
+              })
+            const kernel = yield* Kernel
+            const steps = yield* cycleStepsOf
+            const available = new Set(
+              yield* Effect.forEach(
+                steps,
+                step =>
+                  kernel.operation(step.enter.operation).pipe(
+                    Effect.option,
+                    Effect.map(loaded => (Option.isSome(loaded) ? step.id : undefined)),
+                  ),
+                { concurrency: 'unbounded' },
+              ),
+            )
+            const inPlan = yield* planModeOf(thread)
+            const mode = (yield* modeOf(scope)).mode
+            const current: ApprovalCycleMode = inPlan ? 'plan' : mode === 'full-auto' ? 'full-access' : mode
+            const seen = new Set<ApprovalCycleMode>()
+            const entries: ApprovalCycleMode[] = []
+            for (const raw of cycleEntries) {
+              const entry: ApprovalCycleMode | undefined =
+                raw === 'ask' || raw === 'auto-edit' || raw === 'auto-review' || raw === 'full-access' || raw === 'full-auto' || raw === 'plan'
+                  ? raw === 'full-auto'
+                    ? 'full-access'
+                    : raw
+                  : undefined
+              if (entry === undefined || seen.has(entry)) continue
+              if (entry === 'auto-review' && !autoReviewEnabled) continue
+              if (entry === 'plan' && (thread === undefined || !available.has('plan'))) continue
+              if (entry === 'full-access') {
+                if (cycleFullAccess === 'never') continue
+                if (cycleFullAccess === 'started-with' && !startedWithFullAccess) continue
+              }
+              seen.add(entry)
+              entries.push(entry)
+            }
+            if (entries.length === 0) entries.push('ask')
+            const at = entries.indexOf(current)
+            const next = entries[(at + 1) % entries.length] ?? 'ask'
+            const planStep = steps.find(step => step.id === 'plan')
+            if (inPlan && next !== 'plan' && planStep?.leave !== undefined) yield* invokeStep(planStep.leave, thread, 'plan')
+            if (next === 'plan') {
+              if (!inPlan && planStep !== undefined) yield* invokeStep(planStep.enter, thread, 'plan')
+            } else if (thread !== undefined) {
+              yield* threads.save(thread, next)
+            } else if (project !== undefined) {
+              yield* projects.save(project, next)
+            }
+
+            return { mode: next }
+          }),
+      })
+
+      const cycleSteps = contribute(approvalCycleSteps).impl({
+        name: 'base',
+        strength: 'default',
+        run: () => Effect.succeed<ReadonlyArray<ApprovalCycleStep>>([]),
+      })
+
+      const scoped = (scope: { readonly project?: string; readonly thread?: string }) => ({
+        ...(scope.project === undefined ? {} : { project: scope.project }),
+        ...(scope.thread === undefined ? {} : { thread: scope.thread }),
+      })
+      const activePreset = (mode: ApprovalMode) => presets.find(preset => (isFullAccess(mode) ? isFullAccess(preset.mode) : preset.mode === mode))?.id ?? null
+
+      const listPresets = contribute(approvalsListPresets).impl({
+        name: 'presets',
+        strength: 'default',
+        run: input =>
+          Effect.gen(function* () {
+            const invocation = yield* Effect.service(CurrentInvocation)
+            const scope = input.project === undefined && input.thread === undefined ? invocation.scope : input
+            const { mode, source } = yield* modeOf(scope)
+
+            return { presets, active: activePreset(mode), mode, source, scope: scoped(scope) }
+          }),
+      })
+
+      const setPreset = contribute(approvalsSetPreset).impl({
+        name: 'presets',
+        strength: 'default',
+        run: input =>
+          Effect.gen(function* () {
+            const invocation = yield* Effect.service(CurrentInvocation)
+            const scope = input.thread === undefined && input.project === undefined ? invocation.scope : input
+            const preset = presets.find(each => each.id === input.preset)
+            if (preset === undefined)
+              return yield* new ApprovalPresetNotFound({
+                preset: input.preset,
+                message: `no permission preset has the id ${input.preset}`,
+                hint: `Use one of: ${presets.map(each => each.id).join(', ')} (notre approvals list-presets).`,
+              })
+            const { thread, project } = scope
+            if (thread === undefined && project === undefined)
+              return yield* new ApprovalModeNotSaved({
+                message: 'no thread or project to apply the permission preset to',
+                hint: 'Open a thread first, or pass a thread id to `notre approvals set-preset <preset> <thread>`.',
+              })
+            if (thread !== undefined) yield* threads.save(thread, preset.mode)
+            else if (project !== undefined) yield* projects.save(project, preset.mode)
+
+            return { preset: preset.id, mode: preset.mode, scope: scoped(scope) }
+          }),
+      })
+
       return [
         guard,
         getMode,
         setMode,
+        listPresets,
+        setPreset,
+        retryDenied,
+        cycleMode,
+        cycleSteps,
         DecisionCallers.declare({
           plugin: 'approvals',
           callers: [
             { id: 'risk', question: 'Is this call low risk for this workspace?', setting: 'tools.riskAdvice', active: (options.riskAdvice ?? 'off') !== 'off' },
+            { id: 'auto-review', question: autoReviewQuestion, setting: 'approvals.autoReview.enabled', active: autoReviewEnabled },
           ],
         }),
       ]

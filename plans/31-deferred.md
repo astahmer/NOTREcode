@@ -328,11 +328,12 @@ tailnet) were decided on 2026-11-26 13:10 and 13:50.
 
 ## Profiles
 
-| Item                                                      | Status   | Why                                                                                                                   | Source                  | Date       |
-| --------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------- | ----------------------- | ---------- |
-| Three avatar hue tokens (`violet` plus two) in the preset | OPEN     | red and amber are semantic; the palette stays cobalt/green/ink until design agrees                                    | profiles.md             | 2026-11-26 |
-| Settings › Profile as an Effect UI plugin module          | DEFERRED | ships as a Foldkit plugin module now, migrates in plans/30 phase 2                                                    | profiles.md             | 2026-11-26 |
-| Remove one account declaration from a profile             | OPEN     | The doctor fix only reads removals. A profile edit needs its own command and a decision about inherited declarations. | work/health.md hth29acc | 2026-12-29 |
+| Item                                                                                  | Status   | Why                                                                                                                   | Source                  | Date       |
+| ------------------------------------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------- | ----------------------- | ---------- |
+| Three avatar hue tokens (`violet` plus two) in the preset                             | OPEN     | red and amber are semantic; the palette stays cobalt/green/ink until design agrees                                    | profiles.md             | 2026-11-26 |
+| Settings › Profile as an Effect UI plugin module                                      | DEFERRED | ships as a Foldkit plugin module now, migrates in plans/30 phase 2                                                    | profiles.md             | 2026-11-26 |
+| Remove one account declaration from a profile                                         | OPEN     | The doctor fix only reads removals. A profile edit needs its own command and a decision about inherited declarations. | work/health.md hth29acc | 2026-12-29 |
+| A slim `notrecodex` build surface (a `notrecodex` runtime profile next to `standard`) | DEFERRED | The NOTREcodex pack has to work on the standard build first; a surface only trims what ships                          | work/notrecodex.md X12  | 2026-12-30 |
 
 ## Delta
 

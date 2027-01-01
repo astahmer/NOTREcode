@@ -448,6 +448,14 @@ const ThemeEntry = Schema.TaggedStruct('Theme', {
   description: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(200))),
   light: Schema.optionalKey(ThemeSchemeColors),
   dark: Schema.optionalKey(ThemeSchemeColors),
+  /** Optional terminal and code syntax colours by token name, kept for renderers that read a theme's syntax. */
+  syntax: Schema.optionalKey(Schema.Record(Schema.String, ThemeColor)),
+  /**
+   * Quiet chrome, for a theme that copies a calm single-accent tool: the plugin and agent identity tones (view tiles,
+   * agent marks) take the theme's neutral greys and a focused composer draws one line in the focus colour instead of a
+   * ring around its border. Left out, the identity tones and the ring stay.
+   */
+  quiet: Schema.optionalKey(Schema.Boolean),
 }).check(Schema.makeFilter(theme => (theme.light === undefined && theme.dark === undefined ? 'a theme paints light, dark or both' : undefined)))
 
 /**
@@ -1084,6 +1092,16 @@ export const UiContribution = Schema.Union([
     more: Schema.optionalKey(Schema.Boolean),
   }),
   /**
+   * Dictation into the composer: the terminal records the microphone itself and hands the audio to `operation` (input
+   * `{ base64, mime }`, output `{ text }`), then inserts the text at the caret without sending it. Listed only while the
+   * plugin is on: with none listed, `/voice` says dictation is off and how to turn it on, and records nothing.
+   */
+  Schema.TaggedStruct('Dictation', {
+    plugin: Schema.NonEmptyString,
+    id: Schema.NonEmptyString,
+    operation: Schema.NonEmptyString,
+  }),
+  /**
    * A typed page command a plugin adds beside the shell's own (golden rule 12): `page.<plugin>.<name>`, with the input
    * it takes as JSON Schema (`pageCommandInput`), who may run it, its palette rows and what it does. The palette lists
    * its rows, a WebMCP tool of the same name exists when `authority` is `any`, and a replay or a test runs it by id;
@@ -1257,7 +1275,7 @@ export const uiContributions = defineOperation({
   kind: 'query',
   exposure: ['ui', 'guest'],
   description:
-    "The UI plugins contribute: panel kinds (dockable panels, with the params they open on and where they open), slot items (named places such as thread.header.actions or statusbar.items) with their order constraints and where their code loads from, tool row views, Settings pages, the composer's `/` commands, its `@` mention sources, the row kinds a list's focused row stands for, typed page commands (`page.<plugin>.<name>`), context menu entries that run one, what opens a file path an answer links to, and themes (colours per scheme and an optional decoration). Plugins add entries with `contributeUi`. Read-only.",
+    "The UI plugins contribute: panel kinds (dockable panels, with the params they open on and where they open), slot items (named places such as thread.header.actions or statusbar.items) with their order constraints and where their code loads from, tool row views, Settings pages, the composer's `/` commands, its `@` mention sources, the dictation backend the terminal's `/voice` records into, the row kinds a list's focused row stands for, typed page commands (`page.<plugin>.<name>`), context menu entries that run one, what opens a file path an answer links to, and themes (colours per scheme and an optional decoration). Plugins add entries with `contributeUi`. Read-only.",
   input: Schema.Struct({
     slot: Schema.optionalKey(SlotName),
     /** Every reader in the page says `false`, with the same input, so they share one answer (`pageCatalogs`). */

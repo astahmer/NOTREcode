@@ -4,8 +4,11 @@ import { Schema } from 'effect'
 export const ApprovalMode = Schema.Literals(['fail', 'return'])
 export type ApprovalMode = typeof ApprovalMode.Type
 
-/** How far an approval reaches past its one call: `thread` lets the same tool run unasked in that thread's later turns. */
-export const ApprovalRemember = Schema.Literal('thread')
+/**
+ * How far an approval reaches past its one call: `thread` lets the same tool run unasked in that thread's later turns,
+ * `prefix` lets a command that starts with the same words as this call's `command` run unasked there.
+ */
+export const ApprovalRemember = Schema.Literals(['thread', 'prefix'])
 export type ApprovalRemember = typeof ApprovalRemember.Type
 
 /** A human's answer to a persisted approval wait, journaled so a replay returns it instead of asking again. */

@@ -1,11 +1,12 @@
 import { browserStore, kernelStore, LayoutStore, type LayoutStoreShape } from '@notrecode/docklayout'
-import { Deferred, Effect, Layer, Option } from 'effect'
+import { Context, Deferred, Effect, Layer, Option } from 'effect'
 import { KernelClient } from '../kernel-client.ts'
 import { applyThreadUrl, landedSettings } from '../layout-url.ts'
 import { PageUrl, type PageUrlState } from '../url-state.ts'
-import type { LayoutDocument } from '@notrecode/runtime-contracts/layout'
+import { builtinLayoutPresets, decodeLayoutPresets, type LayoutDocument, layoutPresetDocument } from '@notrecode/runtime-contracts/layout'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { BrowserDevice } from '@notrecode/web-plugin/browser-device'
+import { readSettings } from '@notrecode/web-plugin/setting-reads'
 import { ShellLayout } from './shell-layout.ts'
 import { DrawnLayout } from './drawn-layout.ts'
 import { KeepaliveInvoke } from '../keepalive-invoke.ts'
@@ -20,6 +21,32 @@ const guestLayoutKeyPrefix = 'notrecode.layout'
  * the guest's own participant, so two people in one browser profile keep their own arrangement.
  */
 const guestStore = (participant: string, storage: Storage) => browserStore({ key: `${guestLayoutKeyPrefix}.${participant}`, storage })
+
+/**
+ * The layout document `web.layoutPreset` / `web.layoutPresets` select, for a device with no saved layout: the layout a
+ * new browser profile starts on. The answer is kept in `ShellLayout` too, so Restore default layout uses the same
+ * document; a missing preset or a failure keeps today’s layout.
+ */
+const configuredDefaultLayout = (client: Context.Service.Shape<typeof KernelClient>): Effect.Effect<LayoutDocument | null> =>
+  readSettings(['web.layoutPreset', 'web.layoutPresets']).pipe(
+    Effect.provideService(KernelClient, client),
+    Effect.map(([selected, declared]) => {
+      const layout = layoutPresetDocument([...builtinLayoutPresets, ...decodeLayoutPresets(declared)], typeof selected === 'string' ? selected : undefined)
+      ShellLayout.setDefaultLayout(layout)
+      return layout
+    }),
+    Effect.orElseSucceed(() => null),
+  )
+
+/** A kernel store whose `load` takes the configured default layout when the device saved none. */
+const withConfiguredDefault = (kernel: LayoutStoreShape, client: Context.Service.Shape<typeof KernelClient>): LayoutStoreShape => ({
+  ...kernel,
+  load: Effect.gen(function* () {
+    const saved = yield* kernel.load
+
+    return saved ?? (yield* configuredDefaultLayout(client))
+  }),
+})
 
 /** Moves the settings a link carries under the sender's panel id to the panel it landed on, before any panel reads them. */
 const settleLink = (landed: LayoutDocument, url: PageUrlState): LayoutDocument => {
@@ -99,11 +126,12 @@ export const layoutStoreLayer = Layer.effect(
             }),
         )
       const store =
-        tab?.store ??
-        guestStore(
-          Option.getOrElse(participant, () => ''),
-          storage,
-        )
+        tab === undefined
+          ? guestStore(
+              Option.getOrElse(participant, () => ''),
+              storage,
+            )
+          : withConfiguredDefault(tab.store, client)
       // The copy this page paints before the store answers: this participant's, on this device, read once here, with the
       // link this page was opened on already applied, and the sidebar edge it drew so the frame holds still.
       const key = DrawnLayout.keyOf({ participant: Option.getOrElse(participant, () => ''), device })

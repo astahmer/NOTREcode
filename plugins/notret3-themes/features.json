@@ -1,0 +1,50 @@
+{
+  "plugin": "notret3-themes",
+  "features": [
+    {
+      "id": "notret3-themes",
+      "title": "Pick a NOTREt3 theme for the web UI",
+      "summary": "The five built-in t3code palettes ported for the NOTREt3 pack: Chat, Grove, Ocean, Ember and Iris, each with a light and a dark scheme and mapped onto NOTREcode's seventeen theme roles. The palettes are plain data, one palette document per theme in `palettes/<id>.json` (`name`, `appearance`, `canvas`, `accent`, `colors`, optional `variants` and optional `syntax`), decoded by `PaletteDocument` and mapped by the generic `loadPaletteThemes` loader (`@notrecode/notret3-themes/palette`) so another pack or plugin can ship its own palettes as data. Each is a `Theme` UI contribution: `@notrecode/design/theme` places its colours on the semantic tokens and fits every text role to WCAG AA. Settings › Appearance offers each as a card with a light | dark preview; picking one paints it at once through `page.theme.choose` (`web.theme.name`). The plugin is off by default until the NOTREt3 pack turns it on; turning it off leaves the built-in themes.",
+      "surfaces": ["web"],
+      "operations": [],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/notret3-themes/test/catalog.test.ts",
+          "test": "ports the five t3code palettes under notret3- ids, each with a light and a dark scheme"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notret3-themes/test/registration.test.ts",
+          "test": "registers the five themes as Theme UI contributions"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notret3-themes/test/catalog.test.ts",
+          "test": "every text role keeps 4.5:1, and rings and field edges 3:1, in every scheme of every theme"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notret3-themes/test/registration.test.ts",
+          "test": "ships off by default in its built-in entry and loads the plugin on demand"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notret3-themes/test/palette.test.ts",
+          "test": "decodes a palette document, maps its t3code roles and passes syntax through"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/notret3-themes/artifacts/notret3-themes-01-appearance-desktop.webp",
+          "phone": "plugins/notret3-themes/artifacts/notret3-themes-01-appearance-phone.webp"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/notret3-themes/artifacts/notret3-themes-02-thread-desktop.webp",
+          "phone": "plugins/notret3-themes/artifacts/notret3-themes-02-thread-phone.webp"
+        }
+      ]
+    }
+  ]
+}

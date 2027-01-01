@@ -1,10 +1,12 @@
 import type { ContributedSlash } from '@notrecode/cli-plugin/composer-commands'
 import type { TuiChoiceAsk, TuiCommand, TuiContextRead, TuiPickerRow } from '@notrecode/cli-plugin/tui'
 import type { ContextCardView } from '@notrecode/runtime-contracts/context-cards'
+import type { TuiLook } from '@notrecode/runtime-contracts/cli-settings'
 import type { DraftSuggestionRow } from '@notrecode/runtime-contracts/draft-suggestions'
 import type { RenderSpec } from '@notrecode/runtime-contracts/exposure-presentation'
 import type { AgentEvent, AgentInfo } from '@notrecode/agent-loop/contracts'
 import type { StatusItemText } from '@notrecode/runtime-contracts/status-items'
+import type { StatusLineCommandResult, StatusLineSession, StatusLineSetting, TerminalTitleSetting } from '@notrecode/runtime-contracts/status-line'
 import type { ApprovalView } from '@notrecode/runtime-contracts/ui'
 import type { ToolDescriptor } from '@notrecode/runtime-contracts/exposure'
 import type { PendingWait, RunState, RunSummary } from '@notrecode/runs/contracts'
@@ -17,9 +19,11 @@ import type { Drafts } from './draft-history.ts'
 import type { FieldEdit } from './field.ts'
 import type { HelpPage } from './key-help.ts'
 import type { PaneIntent } from './pane-policy.ts'
+import type { Decision } from './look.ts'
 import type { ScreenRow } from './screens/spec.ts'
 import type { PasteBlock } from './pastes.ts'
 import { emptyLive, type LiveStep, type SteerStatus } from './timeline.ts'
+import { initialVim, type VimState } from './vim.ts'
 import { type ViewportState, TranscriptViewport } from './transcript-viewport.ts'
 
 export type Focus = 'sidebar' | 'timeline' | 'composer' | 'card'
@@ -77,6 +81,25 @@ export type Overlay =
           }
         | undefined
     }
+  /** `/model` drawn under the transcript (`tui.look.modelPicker: inline`): the marked row and the effort ←/→ set. */
+  | { readonly _tag: 'ModelMenu'; readonly index: number; readonly effort: string | null }
+  /** The `/statusline` or `/title` picker: its own selection, unsaved until Enter. */
+  | {
+      readonly _tag: 'StatusLinePicker'
+      readonly target: 'statusLine' | 'terminalTitle'
+      readonly index: number
+      readonly selected: ReadonlyArray<string>
+    }
+  /** The `/tui` next-launch mode picker: Scrollback (`repl`) or Fullscreen (`tui`). */
+  | { readonly _tag: 'TuiModePicker'; readonly index: number }
+  /** `/copy` (`tui.look.overlay: bottom`): the whole last answer or one of its code blocks, copied on Enter. */
+  | {
+      readonly _tag: 'CopyPicker'
+      readonly index: number
+      readonly rows: ReadonlyArray<{ readonly label: string; readonly detail: string; readonly text: string }>
+    }
+  /** `/feedback` (`tui.look.overlay: bottom`): the report category handed to the feedback operation. */
+  | { readonly _tag: 'FeedbackPicker'; readonly index: number; readonly operation: string }
   /**
    * A request asked as data (`@notrecode/ui-control/dialog`): the question, and which button holds the keys (`0` is always
    * Cancel, then the request's own choices). The web panel draws the same `PendingDialog`, so the two surfaces cannot
@@ -187,6 +210,19 @@ export interface ThreadChoice {
   readonly model: string | null
 }
 
+/**
+ * One `tui` keymap binding as the terminal runs it: the key, the command id and its input, and whether its `when` holds
+ * with the composer holding the keys (`composerFocus`) and without, decided once when the keymap is read so the key
+ * layer never evaluates an expression.
+ */
+export interface TuiKeymapBinding {
+  readonly key: string
+  readonly command: string
+  readonly input: Readonly<Record<string, Schema.Json>>
+  readonly inComposer: boolean
+  readonly elsewhere: boolean
+}
+
 export interface Model {
   readonly width: number
   readonly height: number
@@ -257,8 +293,33 @@ export interface Model {
   /** The feature that drew it, so the answer travels back through the same declaration. */
   readonly questionFeature: string | null
   readonly questionPick: ReadonlyArray<string>
+  /** The row the `menu` approval marks (`tui.look`): 0 is Yes; ↑↓ move it, Enter answers it. */
+  readonly menuPick: number
+  /**
+   * What a local command said in this thread (`/model` closed with `Kept model as …`), drawn after the transcript as the
+   * command and its answer; never posted, and gone when another thread opens.
+   */
+  readonly echoes: ReadonlyArray<{ readonly key: string; readonly command: string; readonly answer: string }>
+  /**
+   * Local command answers drawn in the transcript when the look names their marks (`tui.look.notes`): the info and error
+   * notes a command's answer and failure leave, in order. Empty for a look without marks, which uses `notice` and `error`.
+   */
+  readonly notes: ReadonlyArray<{ readonly key: string; readonly tone: 'info' | 'error'; readonly text: string }>
+  /** What the person answered each approval of this thread with, by call id: the look's record line above the call (`approvalRecord`). */
+  readonly decisions: Readonly<Record<string, Decision>>
   readonly focus: Focus
   readonly composer: Field
+  /**
+   * Vim editing in the composer (`tui.composer.vim`, `/vim`): its mode, pending operator, counts, register, search,
+   * undo/redo and dot-repeat history, all as plain data so an update, a test and the TUI MCP drive the same state.
+   */
+  readonly vim: VimState
+  /** `/voice` dictation: true while a recorder runs; the transcript lands in the composer as a draft, never sent. */
+  readonly voice: { readonly recording: boolean }
+  /** `/raw`: show the transcript as plain source text for clean terminal selection, without rich Markdown rendering. */
+  readonly raw: boolean
+  /** `/tui`: what bare `notre` opens on the next launch (`cli.defaultInterface`), or null before it is read. */
+  readonly interfaceMode: 'repl' | 'tui' | null
   /** The slash completion list under a composer holding `/word`: its selection, and whether Esc dismissed it. */
   readonly slash: { readonly index: number; readonly dismissed: boolean }
   /**
@@ -298,6 +359,8 @@ export interface Model {
   readonly tools: ReadonlyArray<ToolDescriptor> | null
   /** The `/` commands plugins contribute (`ComposerCommand`), read with the tools: offered while their operation is. */
   readonly composerCommands: ReadonlyArray<ContributedSlash>
+  /** The `cli-repl.aliases` setting: extra slash names → existing command names or operation ids. */
+  readonly aliases: Readonly<Record<string, string>>
   /** The answers plugins declare for a run waiting on their tool (`ApprovalView`), read with the tools. */
   readonly approvalViews: ReadonlyArray<ApprovalView>
   /** The page commands plugins contribute whose run is an operation (`PageCommand`), read with the tools: their keys and the card actions run them. */
@@ -322,6 +385,32 @@ export interface Model {
    * status line's numbers (the budget, the context share).
    */
   readonly statusItems: ReadonlyArray<StatusItemText>
+  /** The project folder this terminal acts on, when known: the `folder` status line item reads it. */
+  readonly project: string | null
+  /** The person's home folder, which the welcome block writes as `~`; `null` where the entry does not say. */
+  readonly home: string | null
+  /** The `notre` build this terminal runs (`0.0.2`); empty where the entry does not say. */
+  readonly version: string
+  /** `tui.statusLine`: null when unset (the default items and every plugin status item). */
+  readonly statusLine: StatusLineSetting | null
+  /** `tui.look`: how the frame draws (`TuiLook`); `{}` is the panes look. */
+  readonly look: TuiLook
+  /** The resolved `tui` keymap (`web.keymapActive.tui`, `web.keymapBindings`): a press it binds runs its command first. */
+  readonly keymap: ReadonlyArray<TuiKeymapBinding>
+  /** `tui.terminalTitle`: null when unset (off); an empty item list is off too. */
+  readonly terminalTitle: TerminalTitleSetting | null
+  /** The last outcome of `tui.statusLine.command`, for the frame it draws. */
+  readonly statusLineResult: StatusLineCommandResult | null
+  /** Facts read through operations for the status line items (approval, effort, branch). */
+  readonly statusFacts: {
+    readonly effort: string | null
+    readonly approval: string | null
+    readonly branch: string | null
+    /** The model a new turn starts on when nothing names one (`agent-loop.modelRoute`), so the footer names it before the first turn. */
+    readonly model: string | null
+    /** Open health entries (`health.list`), counted in the footer's warning notice when the look draws one. */
+    readonly warnings?: number | null
+  }
   /**
    * Whether this installation is solo, shared or shared with the team profile (`sharing.status`), read once connected and
    * after every plugin generation; `null` until read, or where the server does not say. A solo home offers Share.
@@ -345,6 +434,10 @@ const initialModel = (options: {
   readonly channel: 'local' | 'remote'
   /** Defaults to the channel: only an attach to this installation's own daemon tells them apart. */
   readonly place?: 'local' | 'remote' | undefined
+  /** `tui.composer.vim`: start with modal Vim editing in the composer (default off). */
+  readonly vim?: boolean | undefined
+  /** `cli.defaultInterface`: the next-launch interface preference; null before it is read. */
+  readonly interfaceMode?: 'repl' | 'tui' | null | undefined
 }): Model => ({
   width: options.width,
   height: options.height,
@@ -373,8 +466,16 @@ const initialModel = (options: {
   question: null,
   questionFeature: null,
   questionPick: [],
+  menuPick: 0,
+  echoes: [],
+  notes: [],
+  decisions: {},
   focus: 'composer',
   composer: emptyField,
+  vim: initialVim(options.vim ?? false),
+  voice: { recording: false },
+  raw: false,
+  interfaceMode: options.interfaceMode ?? null,
   slash: { index: 0, dismissed: false },
   mentions: { index: 0, dismissed: false, query: null, files: [], backlog: [], error: '' },
   timeline: { view: TranscriptViewport.make(), selected: null, expanded: [] },
@@ -390,6 +491,7 @@ const initialModel = (options: {
   choices: {},
   tools: null,
   composerCommands: [],
+  aliases: {},
   approvalViews: [],
   tuiCommands: [],
   cards: null,
@@ -397,6 +499,15 @@ const initialModel = (options: {
   suggestions: [],
   suggestionsLoaded: false,
   statusItems: [],
+  project: null,
+  home: null,
+  version: '',
+  statusLine: null,
+  look: {},
+  keymap: [],
+  terminalTitle: null,
+  statusLineResult: null,
+  statusFacts: { effort: null, approval: null, branch: null, model: null, warnings: null },
   sharing: null,
   context: null,
   overlay: { _tag: 'None' },
@@ -485,7 +596,15 @@ export type Msg =
   /** The dialog `id` was answered: the box closes, and the overlay it covered comes back. */
   | { readonly _tag: 'DialogSettled'; readonly id: string }
   | { readonly _tag: 'StatusItemsLoaded'; readonly thread: string | null; readonly items: ReadonlyArray<StatusItemText> }
+  | { readonly _tag: 'StatusLineSaved'; readonly setting: StatusLineSetting }
+  | { readonly _tag: 'TerminalTitleSaved'; readonly setting: TerminalTitleSetting }
+  | { readonly _tag: 'StatusLineCommand'; readonly result: StatusLineCommandResult }
+  | { readonly _tag: 'StatusLineFactsLoaded'; readonly facts: Model['statusFacts'] }
+  /** Something changed what the footer shows (a bound key, a mode the approval menu switched to): read its facts again. */
+  | { readonly _tag: 'StatusFactsStale' }
   | { readonly _tag: 'SharingRead'; readonly mode: 'solo' | 'shared' | 'team' | null }
+  /** The `cli-repl.aliases` setting, read on connect and after every plugin generation. */
+  | { readonly _tag: 'AliasesLoaded'; readonly aliases: Readonly<Record<string, string>> }
   | { readonly _tag: 'ContextLoaded'; readonly thread: string; readonly context: NonNullable<Model['context']> }
   | { readonly _tag: 'QuestionsLoaded'; readonly thread: string; readonly question: QuestionCard | null; readonly feature: string }
   | { readonly _tag: 'QuestionAnswered'; readonly thread: string }
@@ -522,6 +641,8 @@ export type Msg =
       readonly at: { readonly index: number; readonly section: number } | null
       /** The thread the answer names, for a plugin `/` command that `opens` one: the terminal moves there. */
       readonly opened?: string | undefined
+      /** The `/` command that invoked it, when a plugin command or slash row did: its answer may draw as a transcript note. */
+      readonly command?: string | undefined
     }
   | { readonly _tag: 'Notice'; readonly text: string }
   /** A paired agent asked for a screen (`tui.screen.open`); the registry refused an id this connection does not offer. */
@@ -535,6 +656,24 @@ export type Msg =
   /** The editor `ctrl+g` opened answered: its saved file is the whole draft now, paste markers and all. */
   | { readonly _tag: 'DraftEdited'; readonly text: string }
   | { readonly _tag: 'ComposerEdit'; readonly edit: FieldEdit }
+  /** `/vim` or `tui.composer.vim`: switch Vim mode and write `tui.composer.vim` through `config.set`. */
+  | { readonly _tag: 'SetVim'; readonly enabled: boolean }
+  /** The answer or rollback of a `SetVimSetting` command: the model follows what the config operation did. */
+  | { readonly _tag: 'VimSet'; readonly enabled: boolean }
+  /** `/raw` or `tui.transcript.raw`: switch the transcript between rich and raw rendering. */
+  | { readonly _tag: 'SetRaw'; readonly enabled: boolean }
+  /** `/tui` or `tui.interface.set`: choose the next-launch interface and write `cli.defaultInterface` through `config.set`. */
+  | { readonly _tag: 'SetInterfaceMode'; readonly mode: 'repl' | 'tui' }
+  /** The save answered: the preference follows what `config.set` accepted. */
+  | { readonly _tag: 'InterfaceModeSaved'; readonly mode: 'repl' | 'tui' }
+  /** The save failed: the preference goes back to the one before it. */
+  | { readonly _tag: 'InterfaceModeReverted'; readonly mode: 'repl' | 'tui' | null }
+  /** `/voice` started or stopped recording, with the status line notice to show. */
+  | { readonly _tag: 'VoiceState'; readonly recording: boolean; readonly notice: string }
+  /** A dictation transcript to insert into the composer at the caret; it is never sent. */
+  | { readonly _tag: 'VoiceTranscript'; readonly text: string }
+  /** Dictation failed before a transcript: the banner says what and the one next step. */
+  | { readonly _tag: 'VoiceFailed'; readonly message: string }
   /** A paired agent ran one palette row by its key, the same as choosing it. */
   | { readonly _tag: 'PaletteRun'; readonly key: string }
   /** A sidebar row's own command, on the row the cursor is on rather than the thread the transcript holds. */
@@ -558,7 +697,18 @@ export type Command =
   | { readonly _tag: 'SendAndRun'; readonly thread: string; readonly text: string; readonly agent: string | null; readonly model: string | null }
   | { readonly _tag: 'Steer'; readonly runId: string; readonly text: string; readonly mode: SteerMode }
   | { readonly _tag: 'Interrupt'; readonly runId: string }
-  | { readonly _tag: 'Approve'; readonly runId: string; readonly key: string; readonly request: string | null }
+  | {
+      readonly _tag: 'Approve'
+      readonly runId: string
+      readonly key: string
+      readonly request: string | null
+      /** `thread`: the same tool runs unasked in this thread from now on; `prefix`: a command that starts with this one does. */
+      readonly remember?: 'thread' | 'prefix'
+      /** The approval mode a thread switches to once the call is approved (`tui.look.approvalRows`). */
+      readonly switchMode?: { readonly thread: string; readonly mode: string }
+    }
+  /** A key `tui.look.keys` binds: its operation, the input with the thread filled in. */
+  | { readonly _tag: 'RunBound'; readonly operation: string; readonly input: Schema.Json }
   | { readonly _tag: 'Reject'; readonly runId: string; readonly key: string }
   | { readonly _tag: 'ReadRun'; readonly runId: string }
   | { readonly _tag: 'FindRun'; readonly thread: string }
@@ -573,9 +723,21 @@ export type Command =
   /** The workspace paths a composer's `@` menu offers for one query. */
   | { readonly _tag: 'LoadMentions'; readonly thread: string | null; readonly query: string }
   /** Reads the plugins' status items (`ui.contributions`) and each one's query, `{threadId}` filled with `thread`. */
-  | { readonly _tag: 'LoadStatusItems'; readonly thread: string | null }
+  | { readonly _tag: 'LoadStatusItems'; readonly thread: string | null; readonly hidden?: ReadonlyArray<string> | undefined }
+  /** Reads the approval mode, reasoning effort and workspace branch the status line items show. */
+  | { readonly _tag: 'LoadStatusLineFacts'; readonly thread: string | null }
+  /** Runs `tui.statusLine.command` with the session JSON on stdin. */
+  | { readonly _tag: 'RunStatusLine'; readonly setting: StatusLineSetting; readonly session: StatusLineSession; readonly cwd?: string | undefined }
+  /** Writes `tui.statusLine` through `config.set`. */
+  | { readonly _tag: 'SaveStatusLine'; readonly setting: StatusLineSetting }
+  /** Writes `tui.terminalTitle` through `config.set`. */
+  | { readonly _tag: 'SaveTerminalTitle'; readonly setting: TerminalTitleSetting }
   /** Reads whether the installation is solo, shared or team (`sharing.status`). */
   | { readonly _tag: 'LoadSharing' }
+  /** Reads the shared slash alias table (`cli-repl.aliases`). */
+  | { readonly _tag: 'LoadAliases' }
+  /** Reads the approval mode and deny policies for `/permissions` and shows them as one result. */
+  | { readonly _tag: 'InspectPermissions'; readonly thread: string | null }
   /** Reads the thread's context cards (`ui.contributions`) and each one's query. */
   | { readonly _tag: 'LoadCards'; readonly thread: string }
   /** Runs a contributed page command's operation (a key or a card action), then reads the thread's cards again. */
@@ -648,6 +810,14 @@ export type Command =
    * answers with `DraftEdited`. A person's key only — a paired agent never opens someone's editor.
    */
   | { readonly _tag: 'EditDraft'; readonly text: string }
+  /** Writes `tui.composer.vim`; a refused write rolls the model back through `VimSet`. */
+  | { readonly _tag: 'SetVimSetting'; readonly enabled: boolean; readonly previous: boolean }
+  /** Writes `cli.defaultInterface`; a refused write rolls the model back through `InterfaceModeReverted`. */
+  | { readonly _tag: 'SaveInterfaceMode'; readonly mode: 'repl' | 'tui'; readonly previous: 'repl' | 'tui' | null }
+  /** `/voice` while not recording: starts a recorder and, on the second `/voice`, transcribes into the composer. */
+  | { readonly _tag: 'StartVoiceRecording' }
+  /** `/voice` while recording: stops the recorder, which then transcribes into the composer. */
+  | { readonly _tag: 'StopVoiceRecording' }
 
 /** A long-lived kernel stream the model wants open; the runtime diffs the set by key after every update. */
 export type Subscription =

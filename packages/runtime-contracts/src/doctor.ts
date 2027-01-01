@@ -43,3 +43,29 @@ export const installationDoctor = defineOperation({
   }),
   output: DoctorReport,
 })
+
+export class InstallationFeedbackFailed extends Schema.TaggedError<InstallationFeedbackFailed>()('InstallationFeedbackFailed', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export const InstallationFeedback = Schema.Struct({
+  /** Absolute path of the bundle file written under `<home>/feedback/`. */
+  path: Schema.String,
+  bytes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+})
+export type InstallationFeedback = typeof InstallationFeedback.Type
+
+export const installationFeedback = defineOperation({
+  id: 'installation.feedback',
+  kind: 'mutation',
+  exposure: ['default'],
+  description:
+    'Writes a local diagnostic bundle under `<home>/feedback/` with the doctor report, runtime details and recent log tails, credential-shaped text redacted. Never uploads or sends anything; the answer names the file it wrote. Runs only when the person asked.',
+  input: Schema.Struct({
+    /** The report category `/feedback` asked for before writing the bundle, such as `bug`; kept inside the bundle. */
+    category: Schema.optionalKey(Schema.String),
+  }),
+  output: InstallationFeedback,
+  error: InstallationFeedbackFailed,
+})

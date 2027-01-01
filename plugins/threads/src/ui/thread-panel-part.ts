@@ -52,6 +52,7 @@ import { YourMessages } from './your-messages-button.ts'
 import { registerReloadSave } from '@notrecode/web-plugin/reload-save'
 import { ScrollPlace } from '@notrecode/web-plugin/scroll-place'
 import { ReloadIsland } from './reload-island.ts'
+import { newPageQuestionOf } from './new-page-question.ts'
 import { isFollowing, ReadingPlace, ReloadScroll, tellPlaces } from './reload-scroll.ts'
 import {
   decodeRoutePick,
@@ -241,6 +242,8 @@ export const ThreadPanelModel = Schema.Struct({
   status: Schema.Struct({ open: Schema.Boolean, opener: Schema.String }),
   /** `threads.newPageHeading`: the new page draws its project's mark and "What should change in <project>?" above the composer. */
   newPageHeading: Schema.Boolean,
+  /** `threads.newPageQuestion`: the heading's own words, `{project}` standing for the project's name; empty keeps the built-in ones. */
+  newPageQuestion: Schema.String,
   /** `threads.newPageTint`: the new page wears a static radial gradient of its project's hue behind it. */
   newPageTint: Schema.Boolean,
   /** `web.clockStyle`: how every clock time of this page reads; a change redraws the page's times in place. */
@@ -312,7 +315,7 @@ export const ThreadPanelMessage = UiSchema.TaggedEnum({
     sending: Schema.NullOr(Schema.String),
   },
   /** `threads.newPageHeading` and `threads.newPageTint` answered for the new page (`config.get`). */
-  LoadedNewPageSettings: { heading: Schema.Boolean, tint: Schema.Boolean },
+  LoadedNewPageSettings: { heading: Schema.Boolean, question: Schema.String, tint: Schema.Boolean },
   /** `web.clockStyle` as the page follows it now (and after each change). */
   LoadedClockStyle: { style: ClockStyle },
   /** The projects' pictures answered for the new page's heading (`projects.list`). */
@@ -710,6 +713,7 @@ const init = (): ThreadPanelStep => {
       composerMount: 0,
       status: { open: false, opener: '' },
       newPageHeading: false,
+      newPageQuestion: '',
       newPageTint: false,
       clockStyle: 'none',
       newPagePictures: {},
@@ -790,9 +794,9 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
     // A child started a turn (approving a plan): the header follows its run.
     HeaderAsked: (message): ThreadPanelStep => ({ model: { ...model, runControl: RunControlPart.init(message.ask.runId) }, commands: [] }),
     LoadedNewPageSettings: (message): ThreadPanelStep =>
-      model.newPageHeading === message.heading && model.newPageTint === message.tint
+      model.newPageHeading === message.heading && model.newPageQuestion === message.question && model.newPageTint === message.tint
         ? { model, commands: [] }
-        : { model: { ...model, newPageHeading: message.heading, newPageTint: message.tint }, commands: [] },
+        : { model: { ...model, newPageHeading: message.heading, newPageQuestion: message.question, newPageTint: message.tint }, commands: [] },
     LoadedNewPagePictures: (message): ThreadPanelStep => ({ model: { ...model, newPagePictures: message.pictures }, commands: [] }),
     LoadedClockStyle: (message): ThreadPanelStep =>
       model.clockStyle === message.style ? { model, commands: [] } : { model: { ...model, clockStyle: message.style }, commands: [] },
@@ -1413,6 +1417,8 @@ const styles = {
     '&[data-context-slot="folded"]': { width: '40px' },
     '&[data-context-slot="folded"] [data-ui-item]:not([data-ui-item="core:context"])': { display: 'none' },
     '&:not([data-context-slot]):not(:has([data-part="context-column"]))': { display: 'none' },
+    // A region with no item left (`web.regions` hid the core column and no plugin adds one) keeps no empty column either.
+    '&:not(:has([data-ui-item]))': { display: 'none' },
     '@container (inline-size < 56rem)': { display: 'none' },
   }),
   /**
@@ -1891,6 +1897,8 @@ const styles = {
   }),
   /** DSH's composer card (its chrome is `PluginComposer.card`, shared with the question form): this card's states only. */
   card: css.class({
+    // A quiet theme (`Theme.quiet`) draws focus as one line: the card's own border takes the focus colour, no ring around it.
+    quietTheme: { _focusWithin: { borderColor: 'focus', outlineStyle: 'none' } },
     // While the run card asks a question, its choices are the field that counts: the composer steps back (flat, hairline)
     // until the person reaches for it.
     '&[data-quiet="true"]:not(:focus-within)': { borderColor: 'border', backgroundColor: 'bg', boxShadow: 'none' },
@@ -2565,7 +2573,7 @@ const newPageHeadingView = <M>(h: Html.H<M>, model: ThreadPanelModel) => {
     .attr('data-part', 'new-page-heading')
     .children(
       ...(name === '' ? [] : [ProjectMark.draw(h, { name, icon: model.newPagePictures[model.threadView.project], size: 'large' })]),
-      h.h2.class(styles.newPageHeadline).children(name === '' ? 'What should change?' : `What should change in ${name}?`),
+      h.h2.class(styles.newPageHeadline).children(newPageQuestionOf(model.newPageQuestion, name)),
     )
 }
 

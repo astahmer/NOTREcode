@@ -83,6 +83,10 @@ export const ThreadsConfig = Schema.Struct({
     description: 'Draw the project heading (its mark and “What should change in <project>?”) above a new page’s composer. Default false.',
     default: false,
   }),
+  newPageQuestion: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(120))).annotate({
+    description:
+      'The words of the new page\'s heading (`threads.newPageHeading`), with `{project}` standing for the project\'s name, such as “What should we build in {project}?”. Unset, it asks “What should change in <project>?”.',
+  }),
   newPageTint: Schema.optionalKey(Schema.Boolean).annotate({
     description: 'Tint a new page with its project’s hue behind the composer. Default false.',
     default: false,

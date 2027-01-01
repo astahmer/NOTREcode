@@ -52,6 +52,7 @@ describe.concurrent('shell.run', () => {
         const result = yield* kernel
           .invoke(shellRun, { command: '/bin/ls; pwd -P; echo oops >&2; exit 3', cwd: 'sub' })
           .pipe(Effect.provideService(Tracer.Tracer, tracer))
+        assert(result._tag === 'Completed' && typeof result.durationMs === 'number', 'a finished command says how long it ran')
         assert.deepStrictEqual(result, {
           _tag: 'Completed',
           status: 'exited',
@@ -60,6 +61,7 @@ describe.concurrent('shell.run', () => {
           stderr: 'oops\n',
           stdoutDropped: 0,
           stderrDropped: 0,
+          durationMs: result.durationMs,
         })
         // The outcome is recorded as data on the run's existing span: a nonzero exit is still a success, so the effect's
         // own exit cannot say it. No command, output or path joins it.

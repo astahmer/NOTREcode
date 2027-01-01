@@ -44,6 +44,8 @@ export const ComposerFacts = Schema.Struct({
   /** A new thread's folder and the paired server it runs on: the params of the `thread.composer.lead` items, which name the draft's words. */
   draftProject: Schema.optionalKey(Schema.String),
   draftHost: Schema.optionalKey(Schema.String),
+  /** What a new thread's empty, idle field says instead of the built-in line (`web.composerPlaceholder`). */
+  newPlaceholder: Schema.optionalKey(Schema.String),
   /** How many queued messages Send now sends from the empty field; 0 when that is not several of them. */
   sendsQueued: Schema.Number,
 })
@@ -91,6 +93,7 @@ const sameOtherFacts = (left: ComposerFacts, right: ComposerFacts): boolean =>
   left.busyEnter === right.busyEnter &&
   left.draftProject === right.draftProject &&
   left.draftHost === right.draftHost &&
+  left.newPlaceholder === right.newPlaceholder &&
   left.sendsQueued === right.sendsQueued
 
 const sameFacts = (left: ComposerFacts, right: ComposerFacts): boolean => left.draft === right.draft && sameOtherFacts(left, right)

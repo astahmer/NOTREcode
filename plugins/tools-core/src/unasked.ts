@@ -172,6 +172,7 @@ export const unasked = {
     'shareLinks.revoke',
     'shares.revoke',
     'sharing.stop',
+    'shell.endThreadJobs',
     'tailscale.serve.stop',
     'team.remove',
     'tunnel.stop',
