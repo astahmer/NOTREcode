@@ -314,6 +314,8 @@ export const resolveSettings = (settings: AgentLoopSettings) => {
     memory,
     steering,
     mode,
+    rememberModePerFolder: settings.rememberModePerFolder ?? true,
+    modeByFolder: settings.modeByFolder ?? {},
     editFormatFor,
     droppedTools,
     promptCache,

@@ -14,6 +14,7 @@ export const agentLoopBuiltin = {
   startsOnServer: 'always' as const,
   config: AgentLoopSettings,
   threadSettings: ThreadSettings.fields,
+  machineSettings: ['modeByFolder'],
   pageSettings: ['modelRoute'],
   threadOnlySettings: ThreadSettings.threadOnlyFields,
   personLoosens: { agents: agentsLoosen },

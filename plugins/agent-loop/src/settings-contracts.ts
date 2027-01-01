@@ -1,5 +1,6 @@
 import { ModelId } from '@notrecode/models/contracts'
 import { AccountChoice } from '@notrecode/runtime-contracts/account-choice'
+import { ApprovalMode } from '@notrecode/runtime-contracts/approvals'
 import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { settingKindKey } from '@notrecode/runtime-contracts/settings'
 import { Option, Schema } from 'effect'
@@ -331,6 +332,21 @@ export const AgentLoopSettings = Schema.Struct({
   memory: Schema.optionalKey(MemorySettings),
   /** `build` (default) or `plan` (only reads); usually set per thread (`agent.mode`, `/plan`). */
   mode: Schema.optionalKey(AgentMode).annotate({ description: '`build` (default) or `plan` (only reads); usually set per thread (`agent.mode`, `/plan`).' }),
+  /**
+   * Remember a thread's permission mode for its folder so a new thread there starts with it. Plan mode and Bypass
+   * permissions are never remembered: a new thread must not start without permission checks because an older one did.
+   */
+  rememberModePerFolder: Schema.optionalKey(Schema.Boolean).annotate({
+    description:
+      'Remember the permission mode a person chose for a thread’s folder, so a new thread in that folder starts with it. Plan mode and Bypass permissions are never remembered. Default true.',
+    default: true,
+  }),
+  /** The permission mode each folder remembers, by its absolute path; only `ask` and `auto-edit` are written. */
+  modeByFolder: Schema.optionalKey(Schema.Record(Schema.String, ApprovalMode)).annotate({
+    description:
+      'The permission mode each folder remembers, by its absolute path: written when a person changes a thread’s mode with agent-loop.rememberModePerFolder on. Default {}.',
+    default: {},
+  }),
   /**
    * Model id pattern (`*` matches anything: `openai/*`, `*codex*`) → edit format, first match wins. Replaces the default
    * `{ 'openai/*': 'patch' }`; models that match nothing get `both`.

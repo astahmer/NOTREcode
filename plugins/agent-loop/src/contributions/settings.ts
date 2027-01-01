@@ -1,9 +1,12 @@
-import { Participants } from '@notrecode/kernel/invocation'
+import { Participants, callerIsPerson, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
+import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
+import { ApprovalMode } from '@notrecode/runtime-contracts/approvals'
 import { messagesList, messagesSend, type ThreadArchived, threadsGet, type ThreadNotFound, type ThreadsStorageFailure } from '@notrecode/threads/contracts'
 import { MessagePages } from '@notrecode/threads/message-pages'
-import { Effect, Option } from 'effect'
+import { approvalsGetMode, approvalsSetMode } from '@notrecode/tools-core/contracts'
+import { Effect, Option, Path, Schema } from 'effect'
 import { AgentLoopFailure, agentRun } from '../contracts.ts'
 import { Conversation } from '../history.ts'
 import { LastTurn, nextTurnOf } from '../last-turn.ts'
@@ -20,6 +23,47 @@ const threadErrorTags: ReadonlyArray<string> = ['ThreadNotFound', 'ThreadArchive
 /** Thread errors pass through as the contract declares them; anything else a dependency adds becomes an `AgentLoopFailure`. */
 const isThreadError = <E extends { readonly _tag: string }>(error: E): error is Extract<E, ThreadNotFound | ThreadArchived | ThreadsStorageFailure> =>
   threadErrorTags.includes(error._tag)
+
+/** The modes a folder remembers: Plan and Bypass permissions (full-access, full-auto) are never remembered. */
+const rememberableMode = (mode: string): mode is ApprovalMode => mode === 'ask' || mode === 'auto-edit'
+
+/** The absolute folder a thread records as its project, when it has one. */
+const folderOf = Effect.fnUntraced(function* (thread: string) {
+  const kernel = yield* Kernel
+  const project = yield* kernel.invoke(threadsGet, { thread }).pipe(
+    Effect.map(record => record.project),
+    Effect.orElseSucceed(() => null),
+  )
+  if (project === null || project === '') return undefined
+  const path = Option.getOrUndefined(yield* Effect.serviceOption(Path.Path))
+
+  return path === undefined ? (project.startsWith('/') ? project : undefined) : path.isAbsolute(project) ? project : undefined
+})
+
+/** `agent-loop.modeByFolder` read at call time: the setting when a layer sets it, else the plugin's own config. */
+const modeByFolderOf = Effect.fnUntraced(function* (fallback: Readonly<Record<string, ApprovalMode>>) {
+  const found = yield* resolveSetting({ key: 'agent-loop.modeByFolder', schema: Schema.Record(Schema.String, ApprovalMode) })
+
+  return Option.getOrElse(found, () => fallback)
+})
+
+/** Writes a folder's mode through `config.set`; a write that fails does not undo the mode the person already chose. */
+const rememberFolderMode = Effect.fnUntraced(function* (sources: AgentLoopSources, input: { readonly thread: string; readonly mode: ApprovalMode }) {
+  const on = Option.getOrElse(
+    yield* resolveSetting({ key: 'agent-loop.rememberModePerFolder', schema: Schema.Boolean }),
+    () => sources.settings.rememberModePerFolder,
+  )
+  if (!on) return
+  const folder = yield* folderOf(input.thread)
+  if (folder === undefined) return
+  const current = yield* modeByFolderOf(sources.settings.modeByFolder)
+  if (current[folder] === input.mode) return
+  const kernel = yield* Kernel
+  if (Option.isNone(yield* Effect.option(kernel.operation('config.set')))) return
+  yield* Participants.asPartOf('agent-loop')(
+    kernel.invokeEncoded('config.set', { key: 'agent-loop.modeByFolder', value: { ...current, [folder]: input.mode } }),
+  ).pipe(Effect.catchCause(cause => Effect.logWarning('the permission mode of the folder was not saved', { folder, cause: String(cause) })))
+})
 
 /** A thread's mode is its `agent-loop.mode` setting, written like `notre config set --thread` does. */
 const setThreadMode = Effect.fnUntraced(function* (threadId: string, mode: 'build' | 'plan') {
@@ -79,6 +123,51 @@ export const settingsDomain: ContributionDomain = {
             yield* setThreadMode(input.threadId, mode)
 
             return { threadId: input.threadId, mode, previous }
+          }),
+      }),
+      // A person's mode change remembers the folder's mode for new threads there; Plan (agent.mode) and Bypass
+      // permissions (full-access, full-auto) are never written, and an agent's change never is either.
+      contribute(approvalsSetMode).around({
+        name: 'remember-folder-mode',
+        wrap: next => input =>
+          Effect.gen(function* () {
+            const result = yield* next(input)
+            const { level, id, mode } = input
+            if (level !== 'thread' || mode === null || !rememberableMode(mode)) return result
+            if (!(yield* callerIsPerson)) return result
+            yield* rememberFolderMode(sources, { thread: id, mode })
+
+            return result
+          }),
+      }),
+      // A thread or project without a mode of its own starts from what its folder remembers.
+      contribute(approvalsGetMode).around({
+        name: 'remembered-folder-mode',
+        wrap: next => input =>
+          Effect.gen(function* () {
+            const answer = yield* next(input)
+            if (answer.source !== 'default') return answer
+            const scope =
+              input.project === undefined && input.thread === undefined ? yield* Effect.map(CurrentInvocation, invocation => invocation.scope) : input
+            const folder =
+              scope.project !== undefined && scope.project !== null && scope.project !== ''
+                ? scope.project
+                : scope.thread === undefined
+                  ? undefined
+                  : yield* folderOf(scope.thread)
+            if (folder === undefined) return answer
+            const remembered = (yield* modeByFolderOf(sources.settings.modeByFolder))[folder]
+            if (remembered === undefined || !rememberableMode(remembered)) return answer
+            if (scope.thread !== undefined) {
+              const named = Option.getOrUndefined(
+                yield* resolveSetting({ key: 'agent-loop.agent', threadId: scope.thread, schema: Schema.String, threadOnly: true }),
+              )
+              const agent = yield* sources.settings.agent(named).pipe(Effect.catch(() => sources.settings.agent(undefined)))
+              // A thread whose agent asks before every change is never loosened by a remembered folder mode.
+              if (agent.approvalMode === 'ask') return answer
+            }
+
+            return { mode: remembered, source: 'project' as const }
           }),
       }),
       contribute(agentPlanApprove).impl({
