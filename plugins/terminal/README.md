@@ -45,12 +45,10 @@ A follow slows down once nothing was printed or typed for 3 s (`src/follow-pace.
 and a `ps` and a record read every 5 s instead of every second. `terminal.input` and `terminal.close` wake it at once, so
 an echo is as fast as before; output nobody typed for can show up to 250 ms late (`followIdlePollMs`).
 
-**Show or hide the terminal** (`page.terminal.show`, human authority): with a terminal panel of the open thread it
-shows the bottom panel and focuses that terminal; while the bottom panel shows a focused terminal it hides the panel
-(the toggle); with no terminal open it opens one in the bottom panel. The shell action `terminal.show` runs the decision
-(`src/show.ts`), with the existing `panel.open` layout path and `ToggledBottom` / `ActivatedTab` messages. ``Ctrl+` `` is
-not bound by default here: the page's current key grammar cannot spell it and this base has no keymap preset; a keymap
-preset or the person binds it to `page.terminal.show`.
+**Show or hide the terminal** (`page.terminal.show`, person only): while a terminal has the focus in the shown bottom
+panel it hides the bottom panel; else it shows and focuses the open thread's terminal wherever it is, or opens one in
+the bottom panel. It is data, an `OpenPanel` page command with `toggle` (`Layouts.togglePanel` chooses), so the shell
+knows no terminal. No key is bound by default: the page's key grammar cannot spell ``Ctrl+` ``; a person binds it.
 
 **Run in terminal** (a shell block of an answer, a package.json script) runs the code in the first of the open terminals
 it may go to that is at its prompt and not taken, else in a
@@ -135,9 +133,8 @@ with `host-open`, so no shell is involved.
 - `test/shell-reader.test.ts` covers the prompt check, unreadable state and when to list all processes.
 - `test/fresh-prompt.test.ts` covers resizing before and after a prompt and output arriving during a check.
 - `test/terminal-ui.effect.test.ts`: the panel's close question while its shell runs something, its alert on a failing exit.
-- `test/terminal-show.test.ts`: `page.terminal.show` decodes as UI data, and its pure decision opens a terminal in the
-  bottom panel when the open thread has none, shows the open thread's hidden terminal, and hides the panel when a
-  focused terminal sits in the bottom panel.
+- `test/terminal-show.test.ts`: `page.terminal.show` is a person-only `OpenPanel` page command with `toggle`; the
+  toggle's choice is tested in `packages/runtime-contracts/test/layout.test.ts`.
 - `test/terminal.system.test.ts` (real supervisor): open by key, type, follow the echo, reopen the same key returns the
   same pid, it lists as a terminal process, close ends the follow with `Ended`; `terminal.run` takes a free
   terminal, drops a half-typed line, and opens a new one while `cat` or `read` runs.

@@ -195,11 +195,17 @@ const PanelAnswer = Schema.Struct({ operation: Schema.NonEmptyString, input: Jso
  * page-local state such as inspect mode flips at once even while the host is busy). A string value
  * `{threadId}` in `input` or `params` is the focused thread's id, `{input.<field>}` is that field of the command's own
  * input (left out when the input has none), as `ComposerCommand.run` substitutes `{threadId}`, and `{run.<fact>}` is a
- * fact of the focused thread's run (`PageCommand.when`).
+ * fact of the focused thread's run (`PageCommand.when`). An `OpenPanel` with `toggle` hides the bottom panel instead
+ * when it is shown and a panel of the kind there has the focus, so one key shows and hides it (VS Code's Ctrl+`).
  */
 const PageCommandRun = Schema.Union([
   Schema.TaggedStruct('Operation', { operation: Schema.NonEmptyString, input: JsonObject }),
-  Schema.TaggedStruct('OpenPanel', { kind: Schema.NonEmptyString, params: Schema.optionalKey(JsonObject), from: Schema.optionalKey(PanelAnswer) }),
+  Schema.TaggedStruct('OpenPanel', {
+    kind: Schema.NonEmptyString,
+    params: Schema.optionalKey(JsonObject),
+    from: Schema.optionalKey(PanelAnswer),
+    toggle: Schema.optionalKey(Schema.Boolean),
+  }),
   Schema.TaggedStruct('Copy', {
     operation: Schema.NonEmptyString,
     input: JsonObject,

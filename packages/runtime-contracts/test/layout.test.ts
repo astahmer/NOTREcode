@@ -495,3 +495,38 @@ describe('layout documents', () => {
     expect(pruned.states).toEqual({ p0: { text: 'a' } })
   })
 })
+
+describe('a toggling page command (Show or hide the terminal)', () => {
+  /** A thread tab in the main area, its terminal in the bottom panel (focused, since it opened last), another thread's terminal beside it. */
+  const withTerminals = () => {
+    const thread = valid(Layouts.openPanel(emptyLayout, { kind: 'thread', params: { threadId: 'a' } }))
+    const other = valid(Layouts.openPanel(thread, { kind: 'terminal', params: { thread: 'b' }, to: { _tag: 'Bottom', index: 0 } }))
+    return valid(Layouts.openPanel(other, { kind: 'terminal', params: { thread: 'a' }, to: { _tag: 'Bottom', index: 1 } }))
+  }
+  const terminalOf = (layout: Layout, thread: string) =>
+    Layouts.panelOrder(layout).find(panel => panel.kind === 'terminal' && panel.params['thread'] === thread)?.id
+
+  it('hides the bottom panel while a terminal has the focus there', () => {
+    expect(Layouts.togglePanel(withTerminals(), 'terminal', { thread: 'a' })).toEqual({ _tag: 'Hide' })
+  })
+
+  it('shows the thread’s own terminal when the focus is elsewhere or the bottom panel is hidden', () => {
+    const layout = withTerminals()
+    const own = terminalOf(layout, 'a')
+    const threadTab = Layouts.panelOrder(layout).find(panel => panel.kind === 'thread')?.id ?? ''
+    const focusedThread = valid(Layouts.activatePanel(layout, { panel: threadTab }))
+    expect(Layouts.togglePanel(focusedThread, 'terminal', { thread: 'a' })).toEqual({ _tag: 'Show', panel: own })
+    const hidden = valid(Layouts.toggleBottom(layout, {}))
+    expect(Layouts.togglePanel(hidden, 'terminal', { thread: 'a' })).toEqual({ _tag: 'Show', panel: own })
+    // Showing it reveals the bottom panel again.
+    expect(Layouts.bottomOf(Layouts.activatePanel(hidden, { panel: own ?? '' })).collapsed).toBe(false)
+  })
+
+  it('opens one when only another thread has a terminal, and hides nothing for another kind', () => {
+    const layout = withTerminals()
+    const threadTab = Layouts.panelOrder(layout).find(panel => panel.kind === 'thread')?.id ?? ''
+    const focusedThread = valid(Layouts.activatePanel(layout, { panel: threadTab }))
+    expect(Layouts.togglePanel(focusedThread, 'terminal', { thread: 'c' })).toEqual({ _tag: 'Open' })
+    expect(Layouts.togglePanel(layout, 'notes', {})).toEqual({ _tag: 'Open' })
+  })
+})

@@ -93,10 +93,10 @@ export const runInNewTerminalCommand = {
 } satisfies UiContribution
 
 /**
- * Show or hide the open thread's terminal (`page.terminal.show`): a terminal panel of the thread exists → show the bottom
- * panel and focus it; the bottom panel is shown with a terminal focused → hide the panel (the toggle); otherwise open a
- * terminal in the bottom panel. The page's shell action `terminal.show` runs the decision (`show.ts`); this PageCommand
- * carries the command's data and palette row. Human only: a terminal is the machine.
+ * Show or hide the open thread's terminal (`page.terminal.show`, VS Code's Ctrl+`): a focused terminal in the shown
+ * bottom panel → hide the bottom panel; an open terminal of the thread → show and focus it; none → open one, in the
+ * bottom panel where a terminal opens. Declared as data (`OpenPanel` with `toggle`), so the shell knows no terminal.
+ * Only a person runs it: a terminal is the machine.
  */
 export const showTerminalCommand = {
   _tag: 'PageCommand',
@@ -104,11 +104,11 @@ export const showTerminalCommand = {
   id: 'page.terminal.show',
   title: 'Show or hide the terminal',
   description:
-    "Shows the open thread's terminal in the bottom panel and focuses it; while the bottom panel already shows a focused terminal it hides the panel, and with no terminal open it opens one in the bottom panel. Owner only; runs only when the person asked.",
+    "Shows the open thread's terminal and focuses it, opening one in the bottom panel when the thread has none; while a terminal has the focus in the bottom panel, hides the bottom panel. Runs only when the person asked.",
   input: PageCommands.input(Schema.Struct({})),
   authority: 'human',
   needsThread: true,
-  run: { _tag: 'OpenPanel', kind: terminalPanel.id, params: { thread: '{threadId}' } },
+  run: { _tag: 'OpenPanel', kind: terminalPanel.id, params: { thread: '{threadId}' }, toggle: true },
   palette: [
     {
       label: 'Show or hide the terminal',

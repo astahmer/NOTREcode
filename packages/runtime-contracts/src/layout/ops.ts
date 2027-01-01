@@ -155,6 +155,21 @@ const activePanel = (layout: Layout): Panel | undefined => {
   return group === undefined ? undefined : layout.panels[group.active]
 }
 
+/** What a toggling page command (`OpenPanel.toggle`) does: hide the bottom panel, show an open panel, or open one. */
+type PanelToggle = { readonly _tag: 'Hide' } | { readonly _tag: 'Show'; readonly panel: PanelId } | { readonly _tag: 'Open' }
+
+/**
+ * A toggling page command's choice (Show or hide the terminal, VS Code's Ctrl+`): the focused tab is a panel of `kind` in
+ * the shown bottom panel → hide the bottom panel; else an open panel of `kind` whose params hold every one of `params` →
+ * show and focus it, wherever it is; else open one.
+ */
+const togglePanel = (layout: Layout, kind: string, params: Readonly<Record<string, unknown>>): PanelToggle => {
+  const bottom = bottomOf(layout)
+  if (bottom.group !== null && !bottom.collapsed && layout.active === bottom.group && activePanel(layout)?.kind === kind) return { _tag: 'Hide' }
+  const open = panelOrder(layout).find(panel => panel.kind === kind && Object.entries(params).every(([param, value]) => panel.params[param] === value))
+  return open === undefined ? { _tag: 'Open' } : { _tag: 'Show', panel: open.id }
+}
+
 /**
  * The panel kinds on screen: the focused tab's, then each side dock's shown view unless the dock is folded (what a rail
  * marks selected), each once.
@@ -796,6 +811,7 @@ export const Layouts = {
   groupOf,
   isFloating,
   activePanel,
+  togglePanel,
   shownKinds,
   openPanel,
   restorePanel: (layout: Layout, panel: Panel, to: DropTarget) => placeAt({ ...layout, panels: { ...layout.panels, [panel.id]: panel } }, panel.id, to),

@@ -39,7 +39,6 @@ import type { PaletteContext } from './views/palette.ts'
 import { PromptRecall, RecallStep } from '@notrecode/threads/web/composer-recall'
 import { QueueChange } from '@notrecode/threads/web/queue-change'
 import { MentionTemplating } from '@notrecode/threads/web/mention-templates'
-import { terminalShowDecision } from '@notrecode/terminal/show'
 import { RailFolderIcons } from './shell/rail-folder-icons.ts'
 import { earlierRow, WebItems, WebOverlays, WebPaths, WebWhen } from './ui-control/snapshot.ts'
 
@@ -1073,6 +1072,11 @@ const runContributed = (call: ActionCall, command: PageCommand, input: JsonObjec
   const kind = registry.kind(run.kind)
   if (kind === undefined) return `${command.title} opens the ${run.kind} panel, which no plugin registers now: turn its plugin on in Settings › Plugins.`
   const params = filled(run.params ?? {}, values)
+  if (run.toggle === true) {
+    const toggle = Layouts.togglePanel(call.model.panels.layout, kind.id, params)
+    if (toggle._tag === 'Hide') return [call.m.GotPanelsMessage({ message: LayoutMessage.ToggledBottom() })]
+    if (toggle._tag === 'Show') return [call.m.GotPanelsMessage({ message: LayoutMessage.ActivatedTab({ panel: toggle.panel }) })]
+  }
   if (run.from === undefined) return openPanel(call, kind, params)
   const { layout, recent } = call.model.panels
   const panels = Layouts.panelOrder(layout).filter(panel => panel.kind === kind.id)
@@ -3339,49 +3343,6 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       const wanted = call.input.pinned ?? pinned === undefined
       return [call.m.GotPanelsMessage({ message: LayoutMessage.PinnedView({ kind, pinned: wanted }) })]
     },
-  }),
-  action({
-    name: 'terminal.show',
-    affects: ['layout.panels'],
-    title: 'Show or hide the terminal',
-    description:
-      "Shows the open thread's terminal in the bottom panel and focuses it; while the bottom panel already shows a focused terminal it hides the panel, and with no terminal open it opens one in the bottom panel. Owner only; runs only when the person asked.",
-    input: noInput,
-    run: call => {
-      const owned: PluginOwned = { label: 'Terminals', plugin: 'terminal' }
-      if (pluginOff(owned, call.model)) return refusal(owned)
-      const kind = registry.kind('terminal')
-      if (kind === undefined) return refusal(owned)
-      const layout = call.model.panels.layout
-      const thread = ShellRead.tabThreadId(call.model)
-      const bottom = Layouts.bottomOf(layout)
-      const focused = ShellRead.focusedPanel(layout)
-      const decision = terminalShowDecision({
-        thread,
-        panels: Layouts.panelOrder(layout).map(panel => ({
-          id: panel.id,
-          kind: panel.kind,
-          thread: typeof panel.params['thread'] === 'string' ? panel.params['thread'] : undefined,
-        })),
-        focusedPanel: focused?.id ?? '',
-        bottomShown: bottom.group !== null && !bottom.collapsed,
-      })
-      if (decision._tag === 'Hide') return [call.m.GotPanelsMessage({ message: LayoutMessage.ToggledBottom() })]
-      if (decision._tag === 'Show') return [call.m.GotPanelsMessage({ message: LayoutMessage.ActivatedTab({ panel: decision.panel }) })]
-      return openPanel(call, kind, thread === '' ? {} : { thread }, 'bottom')
-    },
-    palette: query =>
-      pluginOff({ label: 'Terminals', plugin: 'terminal' }, query)
-        ? []
-        : [
-            {
-              label: 'Show or hide the terminal',
-              icon: 'terminal',
-              keywords: 'terminal shell console pty command line bottom panel toggle hide show',
-              input: empty,
-              onQuery: true,
-            },
-          ],
   }),
   action({
     name: 'sidebar.collapse',
