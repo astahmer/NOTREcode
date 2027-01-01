@@ -135,7 +135,7 @@ const WebConfig = Schema.Struct({
   contextPlacement: Schema.optionalKey(
     Schema.Literals(['column', 'card']).annotate({
       description:
-        "Where an open thread's details show: `column` docks them beside the conversation, `card` floats them as a card over the thread's top right, which takes no width from it. The thread details toggle opens and closes either. Every open page follows a change.",
+        "Where an open thread's details show: `column` docks them beside the thread, `card` floats them as a card over the thread's top right, which takes no width from it. The thread details toggle opens and closes either. Every open page follows a change.",
       default: 'column',
     }),
   ),

@@ -95,7 +95,7 @@ export const ThreadsConfig = Schema.Struct({
   }),
   newPageWidth: Schema.optionalKey(Schema.Number.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
     description:
-      'The widest the new page’s composer and heading grow, in pixels, on a wide screen. 0 keeps the conversation’s reading width. Default 0.',
+      'The widest the new page’s composer and heading grow, in pixels, on a wide screen. 0 keeps the thread’s reading width. Default 0.',
     default: 0,
   }),
   newPageTint: Schema.optionalKey(Schema.Boolean).annotate({
