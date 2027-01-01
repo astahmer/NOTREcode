@@ -133,6 +133,8 @@ NOTREcode scripts, and these settings that match t3code:
 - `web.workRow`: a finished turn's "Worked for" row spans the column, shows when it ended and a line under it, with no Expand all
 - `web.settingsRows` and `web.settingsControls`: Settings rows drop the "Set in … · default" line and Reset, and choices are switches and selects
 - `web.startHeading`: the new-thread question is regular weight with the project in medium; on a phone the heading and message box centre and the boxed project/machine buttons go; on a desktop the row under the box is small and muted
+- `web.startWorks`: under a new thread's message box, the checkout's branch with a branch icon next to the folder
+- `workspace.folderActions`: the git actions in the details card are one button for the next step (Commit, Push, Create PR) with a menu of all three, t3code's split button
 - `web.terminalChrome`: the terminal has no tab bar, only a small floating cluster of split, new, kill and hide buttons
 - `web.settingsNav`: each section has its own icon
 - `web.composerPlaceholder` and `web.replyPlaceholder`: the empty message box
@@ -153,8 +155,9 @@ NOTREcode scripts, and these settings that match t3code:
   with attach, the model, send and nothing under it; no timeline rail; the
   details card instead of the docked thread details; no phone navbar; a
   sidebar top bar with its toggle and the app's name and no header over
-  the thread sidebar; Settings first in the sidebar's foot, as t3code draws
-  them
+  the thread sidebar; Settings first in the sidebar's foot; the git actions
+  of a thread in its project folder (branch, Commit, Push, Create PR) in the
+  details card, as t3code draws them
 
 Removing the pack puts each of these settings back as it was.
 
