@@ -216,6 +216,13 @@ const WebConfig = Schema.Struct({
       default: 'initials',
     }),
   ),
+  pathLinks: Schema.optionalKey(
+    Schema.Literals(['code',  'plain']).annotate({
+      description:
+        'How a reply draws a file it names: `code` as an inline code chip; `plain` as coloured text after a small file icon. Either opens the file. Every open page follows a change.',
+      default: 'code',
+    }),
+  ),
   startRow: Schema.optionalKey(
     Schema.Literals(['packed', 'spread']).annotate({
       description:
@@ -511,6 +518,7 @@ export const webBuiltin = {
     'phoneComposer',
     'sidebarLines',
     'projectBadge',
+    'pathLinks',
     'startRow',
     'modelNames',
     'topBars',

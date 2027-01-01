@@ -30,6 +30,8 @@ export const pageLooks = [
   { key: 'web.sidebarLines', attribute: 'data-sidebar-lines', values: ['foot', 'edge'] },
   /** A project without a picture (`web.projectBadge`): tinted initials, or a plain folder glyph. */
   { key: 'web.projectBadge', attribute: 'data-project-badge', values: ['initials', 'folder'] },
+  /** A file a reply names (`web.pathLinks`): an inline code chip, or coloured text after a file icon. */
+  { key: 'web.pathLinks', attribute: 'data-path-links', values: ['code', 'plain'] },
   /** The new-thread page's row under the message box (`web.startRow`): every chip at the start, or the folder at the start and the rest at the end. */
   { key: 'web.startRow', attribute: 'data-start-row', values: ['packed', 'spread'] },
   /** The model chip's name (`web.modelNames`): the whole id, or its last part alone. */

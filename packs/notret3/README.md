@@ -121,6 +121,8 @@ NOTREcode scripts, and these settings that match t3code:
   sidebar's icon foot
 - `web.projectBadge`: a project without a picture shows a plain folder glyph in the
   thread header instead of tinted initials
+- `web.pathLinks`: a file a reply names is coloured text after a small file icon,
+  not a code chip
 - `web.startRow`: under it, the folder on the left, where it runs on the right
 - `reviews.filesStartCollapsed` and `reviews.toolbar`: the diff panel lists
   its files folded, under a Diff tab and a "Changes vs main" row

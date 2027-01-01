@@ -1942,6 +1942,14 @@ const styles = {
     _hover: { textDecoration: 'underline' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px' },
   }),
+  // `web.pathLinks: plain`: t3code's file link, coloured text in the prose's own face after a small file icon, no chip.
+  pathPlain: css.class({
+    '[data-path-links="plain"] &': { $raw: { backgroundColor: 'transparent', fontFamily: 'inherit', fontSize: 'inherit', paddingInline: '0' } },
+  }),
+  pathIcon: css.class({
+    'html:not([data-path-links="plain"]) &': { display: 'none' },
+    '[data-path-links="plain"] &': { width: '12px', height: '12px', marginRight: '3px', verticalAlign: '-1px', display: 'inline-block' },
+  }),
   pathTab: css.class({ overflowWrap: 'anywhere' }),
   // The room Copy link takes at the end of a path. It is part of the line's text and the button is laid over it: a line
   // breaks on either side of a button, which left the icon, or the comma after it, alone on the next line.
@@ -3037,24 +3045,24 @@ export const Timeline = TimelineDef.make({
             return [
               h.button
                 .attr('type', 'button')
-                .class(classes(codeSpan, styles.pathOpen))
+                .class(classes(codeSpan, styles.pathOpen, styles.pathPlain))
                 .attr('data-path-open', target.path)
                 .attr('data-path-revision', at.revision)
                 .attr('data-tip', opening.title)
                 .attr('aria-label', name)
                 .on('click', ran)
-                .children(...label),
+                .children(h.span.class(classes(iconMasks.file, styles.pathIcon)).attr('aria-hidden', 'true'), ...label),
             ]
           const link = h.a
             .attr('href', opening.href)
             .attr('target', '_blank')
             .attr('rel', 'noopener')
-            .class(classes(codeSpan, styles.pathOpen))
+            .class(classes(codeSpan, styles.pathOpen, styles.pathPlain))
             .attr('data-path-open', target.path)
             .attr('data-path-revision', at.revision)
             .attr('data-tip', opening.title)
             .attr('aria-label', name)
-            .children(...label)
+            .children(h.span.class(classes(iconMasks.file, styles.pathIcon)).attr('aria-hidden', 'true'), ...label)
           // A plain press runs the opener's command; with a modifier the browser follows the address, as for any link.
           if (opening.newTab !== true)
             return [link.on('click', (press: Html.PointerPayload) => (Link.intent(press) === 'current' ? ran : undefined), { preventDefault: true })]
