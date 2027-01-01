@@ -2058,7 +2058,8 @@ const styles = {
   cardInline: css.class({
     '[data-phone-composer="inline"] [data-phone] [data-thread-empty="false"] &': {
       '& [data-part="composer-editor"]': { minHeight: '22.75px', paddingRight: '56px' },
-      '& [data-part="composer-bar"] [data-ui-item="core:send"]': {
+      // The item's wrappers are `display: contents` and take no position: the seat holding the button does.
+      '& [data-part="composer-bar"] [data-ui-item="core:send"] [data-part="composer-seat"]': {
         position: 'absolute',
         top: '27px',
         right: '8px',
