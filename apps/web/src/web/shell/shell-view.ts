@@ -633,8 +633,10 @@ export const makeShellView = (options: ShellViewOptions) => {
               ? {
                   threadId,
                   agent: ThreadViewPart.roleOf(threadView),
-                  // The folder picked for the new thread: what a suggestion above the composer is about.
-                  ...(name === ThreadRegions.composer || name === ThreadRegions.composerStart ? { project: threadView.project } : {}),
+                  // The folder picked for the new thread: what a suggestion above the composer, or a card beside it, is about.
+                  ...(name === ThreadRegions.composer || name === ThreadRegions.composerStart || name === ThreadRegions.context
+                    ? { project: threadView.project }
+                    : {}),
                   ...seat,
                 }
               : {

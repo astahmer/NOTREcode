@@ -1426,6 +1426,11 @@ const styles = {
         // `threads.phoneHeader: crumb` (t3code's phone) keeps its 12 px edge with the card there too (`columnBase`).
         '[data-phone] [data-phone-header="crumb"] & [data-part="thread-column"]': { paddingInline: 1.5 },
       },
+      // The new-thread page centres its question and message box in the room left of the card, as t3code's does.
+      '&:has(~ [data-part="context-host"]:not([data-context-slot]) [data-ui-item] [data-part]:not([hidden]))': {
+        paddingInlineEnd: '276px',
+        '@container (inline-size < 56rem)': { paddingInlineEnd: 0 },
+      },
     },
     // `web.startHeading: regular` on a phone (t3code's hero): the heading and message box stand centred in the page.
     // 120 px held under them lifts the block to t3code's place, its question about 320 px from the top of a 844 px screen.
@@ -1482,6 +1487,12 @@ const styles = {
       backgroundColor: 'bg-raised',
       boxShadow: 'popover',
       '&[data-context-slot="folded"]': { display: 'none' },
+      // A new thread has no fold yet; a card is drawn there only when a plugin's item shows a part (the picked project's
+      // details), and it takes no room, so nothing moves when it arrives.
+      // A phone's New page shows no card (t3code's neither).
+      '@container (inline-size >= 56rem)': {
+        '&:not([data-context-slot]):has([data-ui-item] [data-part]:not([hidden]))': { display: 'flex' },
+      },
     },
   }),
   /**
