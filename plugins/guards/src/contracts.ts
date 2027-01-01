@@ -331,7 +331,7 @@ export const guardsConsult = defineOperation({
   id: 'guards.consult',
   kind: 'query',
   description:
-    "For a judge in front of a guard (plan 32 G7, G8): evaluate the guard, say whether it is trusted (written by hand, or compiled and its fixtures passed), and recall the judge's answer to the same question at the same evidence. No model.",
+    "For a judge in front of a guard: evaluate the guard, say whether it is trusted (written by hand, or compiled and its fixtures passed), and recall the judge's answer to the same question at the same evidence. No model.",
   input: Schema.Struct({ id: guardId, questionHash }),
   output: Schema.Struct({ verdict: GuardVerdict, trusted: Schema.Boolean, memo: Schema.NullOr(Memo) }),
   error: Schema.Union([GuardNotFound, GuardStorageFailure]),
@@ -341,7 +341,7 @@ export const guardsObserve = defineOperation({
   id: 'guards.observe',
   kind: 'mutation',
   description:
-    'Journal what a judge answered beside a guard verdict (plan 32 G7, G9): it becomes the memo for that evidence and question, and disagreements with a met or unmet verdict are counted. Returns the tally and a revision proposal once the guard looks wrong. Runs only when a judge has answered.',
+    'Journal what a judge answered beside a guard verdict: it becomes the memo for that evidence and question, and disagreements with a met or unmet verdict are counted. Returns the tally and a revision proposal once the guard looks wrong. Runs only when a judge has answered.',
   input: Schema.Struct({
     id: guardId,
     revision: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),

@@ -145,7 +145,7 @@ export const invitesCreate = defineOperation({
       }),
     ),
     approve: Schema.optionalKey(
-      Schema.Boolean.annotate({ description: 'Refused: a guest never approves or rejects a thread’s runs (D69). Kept so an old caller gets a clear refusal.' }),
+      Schema.Boolean.annotate({ description: 'Refused: a guest never approves or rejects a thread’s runs. Kept so an old caller gets a clear refusal.' }),
     ),
     origin: Schema.optionalKey(
       WebUrl.annotate({
@@ -215,7 +215,7 @@ export const invitesRemoveGuest = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Remove one guest of an invitation and keep the link live for the others (D86): that guest is refused on its next call, its open browser pages end, and its browser cannot sign in with the same link again. The other guests keep the thread. Needs the right to share the thread (`threads.share`; `manage` from renaming or archiving is not enough) or the installation owner. Runs only when the person asked.',
+    'Remove one guest of an invitation and keep the link live for the others: that guest is refused on its next call, its open browser pages end, and its browser cannot sign in with the same link again. The other guests keep the thread. Needs the right to share the thread (`threads.share`; `manage` from renaming or archiving is not enough) or the installation owner. Runs only when the person asked.',
   input: Schema.Struct({
     id: InviteId.annotate({ description: 'The invitation id (`inv_…`, from invites.list).' }),
     guest: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(120)).annotate({
@@ -243,7 +243,7 @@ export const invitesLink = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    'The browser link of one live invitation, as it was created (owner decision D43: the server keeps the code, so a person can copy it again after a reload). Null once the invitation is revoked, expired or used up, or when it was made before links were kept. Needs the right to share the thread (`threads.share`; `manage` from renaming or archiving is not enough) or the installation owner; read-only. The link signs a browser in: hand it only to the person it is for.',
+    'The browser link of one live invitation, as it was created, so a person can copy it again after a reload. Null once the invitation is revoked, expired or used up, or when it was made before links were kept. Needs the right to share the thread (`threads.share`; `manage` from renaming or archiving is not enough) or the installation owner; read-only. The link signs a browser in: hand it only to the person it is for.',
   input: Schema.Struct({ id: InviteId.annotate({ description: 'The invitation id (`inv_…`, from invites.list).' }) }),
   output: Schema.Struct({ id: Schema.String, link: Schema.NullOr(Schema.String) }),
   error: InviteFailure,

@@ -80,7 +80,7 @@ export const tailscaleServeStatus = defineOperation({
   id: 'tailscale.serve.status',
   kind: 'query',
   description:
-    'How this machine is published on its tailnet: every HTTPS port `tailscale serve` answers on, the target its `/` handler proxies, and whether that target is this installation’s `notre serve`. `funnelOn` says whether a Funnel is on, as read-only information: this plugin never turns one on. Read-only.',
+    'How this machine is published on its tailnet: every HTTPS port `tailscale serve` answers on, the target its `/` handler proxies, and whether that target is this installation’s `notre serve`. `funnelOn` says whether a Funnel is on; this plugin never turns one on. Read-only.',
   input: Schema.Struct({}),
   output: Schema.Struct({ entries: Schema.Array(ServeEntry), funnelOn: Schema.Boolean }),
   error: TailscaleUnavailable,

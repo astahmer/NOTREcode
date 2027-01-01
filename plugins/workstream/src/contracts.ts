@@ -272,7 +272,7 @@ const ProjectionStatus = Schema.Literals(['open', 'partial', 'done', 'reverted']
 export const Projection = Schema.Struct({
   nodeId: WorkId,
   kind: Schema.Literals(['milestone', 'issue']).annotate({
-    description: 'The object the tracker holds for the node: a phase is a milestone, a plan an issue (owner decision 2).',
+    description: 'The object the tracker holds for the node: a phase is a milestone, a plan an issue.',
   }),
   title: Schema.String,
   checklist: Schema.Array(ProjectionItem),
