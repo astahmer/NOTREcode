@@ -8,6 +8,7 @@ import { Effect, Option, Queue, Schema, Stream } from 'effect'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import type { AuthorName, Item, SteerStatus, SteerWait } from '@notrecode/threads/timeline'
 import type { MenuItem } from '@notrecode/runtime-contracts/ui'
+import { UiContribution } from '@notrecode/runtime-contracts/ui-contribution'
 import { NearView, ReachEdge } from '@notrecode/web-plugin/reach-edge'
 import { pageSlots, slotSource } from '@notrecode/web-plugin/page-sources'
 import { CopiedMessages } from '@notrecode/web-plugin/copied-message'
@@ -29,6 +30,7 @@ import {
 import { type TimelineFacts, timelineChannels } from '@notrecode/threads/web/timeline-facts'
 import type { Uploading } from '@notrecode/threads/web/uploading'
 import { CodeBlockMenu, CodeBlockMenuEvents } from '../src/ui/code-block-menu.ts'
+import { forkFromCommand, forkMessageMenuItem } from '../src/ui-metadata.ts'
 import { registerCodeBlockAction, registerMenuItem, registerPathOpener, registerToolView } from './timeline-registry.ts'
 
 /**
@@ -1291,6 +1293,12 @@ describe("a message's ⋯ lists the plugins' entries", () => {
  * order, a plugin's action as its own icon; the ⋯ keeps the rest, and an action whose plugin is off leaves no gap.
  */
 describe('an answer draws the actions web.answerActions lists', () => {
+  // The page drops a MenuItem its contract refuses (a command id with a capital), so the shipped entry is decoded here.
+  it('the shipped Fork entry decodes as a contribution and runs the fork page command', () => {
+    assert.deepStrictEqual(Schema.decodeUnknownSync(UiContribution)(forkMessageMenuItem), forkMessageMenuItem)
+    assert.strictEqual(forkMessageMenuItem.command, forkFromCommand.id)
+  })
+
   const answer: Item = {
     _tag: 'Prose',
     key: 'm3:0',
@@ -1313,7 +1321,7 @@ describe('an answer draws the actions web.answerActions lists', () => {
       menu: 'message',
       title: 'Fork from here',
       icon: 'fork',
-      command: 'page.threads.forkFrom',
+      command: 'page.threads.fork',
       input: { threadId: '{threadId}', atSeq: '{seq}' },
     },
     {
@@ -1343,7 +1351,7 @@ describe('an answer draws the actions web.answerActions lists', () => {
       // A plugin that is off has no entry: nothing is drawn for it.
       s.expect(Locator.attr('data-action', 'voice/read-aloud')).toBeAbsent()
       s.click(Locator.attr('data-action', 'threads/fork'))
-      s.expectHas(RunPageCommand.make({ command: 'threads.forkFrom', input: { threadId: 't1', atSeq: 7 } })).resolve(RunPageCommand, TimelineMessage.SentCommand())
+      s.expectHas(RunPageCommand.make({ command: 'threads.fork', input: { threadId: 't1', atSeq: 7 } })).resolve(RunPageCommand, TimelineMessage.SentCommand())
       s.click(Locator.attr('data-action', 'annotations/reply'))
       s.expectHas(RunPageCommand.make({ command: 'annotations.add', input: { text: 'Fixed the loop.', messageId: 'm3' } })).resolve(
         RunPageCommand,

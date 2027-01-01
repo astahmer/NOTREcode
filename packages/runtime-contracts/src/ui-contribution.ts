@@ -543,14 +543,14 @@ export type PanelAction = typeof PanelAction.Type
 /**
  * The context menus a plugin adds entries to, each with the facts its input templates may name: a tab's (also the
  * thread's ⋯ in its header; `{threadId}` is empty outside a thread, `{phoneThreadId}` also on a wide page), a thread list row's, a message's ⋯
- * (`{text}` its first 500 characters, `{title}` its first line cut to 120), a changed or produced file's row, a
+ * (`{text}` its first 500 characters, `{title}` its first line cut to 120, `{seq}` its number once it is posted), a changed or produced file's row, a
  * revision of a repository's history (`{revision}` its commit, `{root}` the repository, `{trunk}` the trunk's commit when
  * the history names one) and a pull request row (`{number}`, `{threadId}` the thread it belongs to).
  */
 export const menuFacts = {
   tab: ['panel', 'threadId', 'phoneThreadId'],
   'thread.row': ['threadId'],
-  message: ['threadId', 'messageId', 'text', 'title'],
+  message: ['threadId', 'messageId', 'text', 'title', 'seq'],
   file: ['path', 'threadId'],
   revision: ['revision', 'root', 'trunk'],
   'pull-request': ['number', 'threadId'],

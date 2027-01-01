@@ -328,14 +328,14 @@ export const startMenuCommand = {
 } satisfies UiContribution
 
 /**
- * `page.threads.forkFrom { threadId, atSeq }`: a new thread with the messages up to `atSeq`, opened in a tab once the
+ * `page.threads.fork { threadId, atSeq }`: a new thread with the messages up to `atSeq`, opened in a tab once the
  * server answers; the thread it forks is left as it was. t3code's "Fork from this response" and Claude's fork under an
  * answer; the message's ⋯ and `web.answerActions` reach it through `forkMessageMenuItem`.
  */
 export const forkFromCommand = {
   _tag: 'PageCommand',
   plugin: 'threads',
-  id: 'page.threads.forkFrom',
+  id: 'page.threads.fork',
   title: 'Fork from a message',
   description:
     'Fork the thread `threadId` at the message numbered `atSeq`: a new thread with the messages up to it, opened in a tab. The thread it forks does not change. Runs only when the person asked.',
@@ -357,6 +357,6 @@ export const forkMessageMenuItem = {
   title: 'Fork from here',
   icon: 'fork',
   group: 'open',
-  command: 'page.threads.forkFrom',
+  command: 'page.threads.fork',
   input: { threadId: '{threadId}', atSeq: '{seq}' },
 } satisfies UiContribution
