@@ -120,7 +120,7 @@ NOTREcode scripts, and these settings that match t3code:
   its files folded, under a Diff tab and a "Changes vs main" row
 - `web.topBars`: the sidebar's and the thread's top bars are 52 px tall with no line under the sidebar toggle
 - `web.threadStart`: a short thread starts under the header instead of the foot
-- `web.workRow`: a finished turn's "Worked for" row shows when it ended and a line under it
+- `web.workRow`: a finished turn's "Worked for" row spans the column, shows when it ended and a line under it, with no Expand all
 - `web.settingsRows` and `web.settingsControls`: Settings rows drop the "Set in … · default" line and Reset, and choices are switches and selects
 - `web.startHeading`: the new-thread question is regular weight with the project in medium; on a phone the heading and message box centre and the boxed project/machine buttons go
 - `web.terminalChrome`: the terminal has no tab bar, only a small floating cluster of split, new, kill and hide buttons

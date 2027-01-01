@@ -2067,7 +2067,8 @@ const styles = {
   }),
   foldActions: css.class({ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }),
   foldSticky: css.class({ position: 'sticky', top: 0, zIndex: 1, backgroundColor: 'bg' }),
-  foldAll: css.class({ ...foldLine, backgroundColor: 'transparent', whiteSpace: 'nowrap' }),
+  // The `ruled` work row (t3code's) folds one turn at a time: no Expand all beside it.
+  foldAll: css.class({ ...foldLine, backgroundColor: 'transparent', whiteSpace: 'nowrap', '[data-work-row="ruled"] &': { display: 'none' } }),
   /** The row after an open turn's work: folds it back in one press, where the reading ended. */
   foldCollapse: css.class({
     display: 'flex',
@@ -2099,6 +2100,8 @@ const styles = {
     // The `ruled` work row (`web.workRow`): across the column, its end time at the end and a line under it, t3code's.
     '[data-work-row="ruled"] &': {
       alignSelf: 'stretch',
+      flex: 1,
+      color: 'fg',
       marginLeft: 0,
       paddingInline: 0,
       borderRadius: 0,

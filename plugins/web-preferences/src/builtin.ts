@@ -226,7 +226,7 @@ const WebConfig = Schema.Struct({
   workRow: Schema.optionalKey(
     Schema.Literals(['plain', 'ruled']).annotate({
       description:
-        'A finished turn\'s "Worked for" row: `plain` is the line alone; `ruled` adds the time the turn ended at its end and a line under it. Every open page follows a change.',
+        'A finished turn\'s "Worked for" row: `plain` is the line alone; `ruled` spans the column, adds the time the turn ended at its end and a line under it, and drops Expand all. Every open page follows a change.',
       default: 'plain',
     }),
   ),
