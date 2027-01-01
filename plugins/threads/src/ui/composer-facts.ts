@@ -96,6 +96,7 @@ const sameOtherFacts = (left: ComposerFacts, right: ComposerFacts): boolean =>
   left.draftProject === right.draftProject &&
   left.draftHost === right.draftHost &&
   left.newPlaceholder === right.newPlaceholder &&
+  left.replyPlaceholder === right.replyPlaceholder &&
   left.sendsQueued === right.sendsQueued
 
 const sameFacts = (left: ComposerFacts, right: ComposerFacts): boolean => left.draft === right.draft && sameOtherFacts(left, right)

@@ -76,4 +76,43 @@ describe('composer keystroke facts', () => {
       assert.deepStrictEqual(drawn, ['a', 'ab'], 'another fact draws the composer')
     }).pipe(Effect.scoped),
   )
+
+  // An open thread's box reads `web.replyPlaceholder` from these facts: a change of that setting alone must reach a box
+  // already drawn, as a change of `web.composerPlaceholder` does.
+  it.effect('a change of web.replyPlaceholder alone reaches an open message box', () =>
+    Effect.gen(function* () {
+      const base: ComposerFacts = {
+        scope: '',
+        threadId: 't1',
+        opened: 0,
+        draft: '',
+        draftReplaces: 0,
+        taken: null,
+        recalling: false,
+        busy: false,
+        sideChat: false,
+        subagentWorking: false,
+        answerWait: false,
+        runId: '',
+        pending: [],
+        preparing: 0,
+        arriving: [],
+        inLine: false,
+        sendsQueued: 0,
+        busyEnter: 'queue',
+        replyPlaceholder: 'Ask for follow-up changes',
+      }
+      const channel = composerChannels.of('p-reply-words')
+      const drawn: Array<string | undefined> = []
+      drawComposerFacts({ panel: 'p-reply-words', facts: base, typed: false })
+      yield* channel.changes.pipe(
+        Stream.runForEach(facts => Effect.sync(() => drawn.push(facts.replyPlaceholder))),
+        Effect.forkScoped,
+      )
+      yield* Effect.yieldNow
+      drawComposerFacts({ panel: 'p-reply-words', facts: { ...base, replyPlaceholder: 'Ask anything' }, typed: false })
+      yield* Effect.yieldNow
+      assert.deepStrictEqual(drawn, ['Ask for follow-up changes', 'Ask anything'], 'the box draws the new words')
+    }).pipe(Effect.scoped),
+  )
 })
