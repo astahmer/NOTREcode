@@ -64,7 +64,7 @@ These 8 stay as they are: NOTREcode needs them to boot and to serve the web UI, 
 | `web-auth` | Signing in to the web app | [claude-code-on-the-web.md](https://code.claude.com/docs/en/claude-code-on-the-web.md) |
 | `web` | Preferences of the desktop and web app | [desktop.md](https://code.claude.com/docs/en/desktop.md) |
 
-It disables the other 116 built-ins, which Claude Code has no equivalent of or leaves off by default (Code Mode is experimental and off upstream; code intelligence is an add-on plugin there):
+It disables the other 117 built-ins, which Claude Code has no equivalent of or leaves off by default (Code Mode is experimental and off upstream; code intelligence is an add-on plugin there):
 
 - `acp`, `activity`, `advisor`, `agent-browser`, `agent-mail`, `agent-toolkit`, `agents`, `annotations`, `approved-command`, `assist`
 - `backlog`, `backup`, `best-of`, `branch-map`, `browser-cdp`, `browser-use`, `bubblify`, `budgets`, `carrier-iroh`, `carrier-lan`, `catch-up`
@@ -76,7 +76,7 @@ It disables the other 116 built-ins, which Claude Code has no equivalent of or l
 - `pr-cockpit`, `pr-cockpit-github`, `pr-steward`, `presence`, `processes-supervisor`, `project-checks`, `project-scripts`, `projects`, `prompt-stash`, `pull-requests-github`
 - `references`, `relay`, `replay`, `secret-sharing`, `secret-vaults`, `secrets`, `self-improve`, `server-clients`, `share-links`, `shared-panels`
 - `shared-work`, `skill-bench`, `spaces`, `starters`, `swarm`, `tailscale`, `task-collab`, `team`, `terminal`, `themes`
-- `thread-notify`, `timestamps`, `toolchain`, `tracing`, `tui-mcp`, `tunnel`, `tweet-context`, `ui-kit`, `vision`, `watchtower`
+- `thread-notify`, `timestamps`, `title-local`, `toolchain`, `tracing`, `tui-mcp`, `tunnel`, `tweet-context`, `ui-kit`, `vision`, `watchtower`
 - `webmcp`, `whiteboard`, `workflows`, `workstream`, `workstream-github`
 
 It also:
