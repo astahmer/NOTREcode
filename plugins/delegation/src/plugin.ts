@@ -429,8 +429,8 @@ const migrations: ReadonlyArray<Migration> = [
       Effect.service(SqlClient.SqlClient),
       sql =>
         sql`CREATE TABLE delegation_suggested_starts (
-        message TEXT NOT NULL, task TEXT NOT NULL, thread TEXT NOT NULL, started_at INTEGER NOT NULL,
-        PRIMARY KEY (message, task)
+        card_thread TEXT NOT NULL, message TEXT NOT NULL, task TEXT NOT NULL, thread TEXT NOT NULL, started_at INTEGER NOT NULL,
+        PRIMARY KEY (card_thread, message, task)
       )`,
     ),
   },
@@ -4172,17 +4172,21 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         ).pipe(Effect.catchCause(cause => Effect.logWarning('delegation: the automatic pool stopped', { cause: String(cause) }))),
       )
 
-      const startedOf = (message: string) =>
-        Effect.flatMap(sql`SELECT task, thread FROM delegation_suggested_starts WHERE message = ${message}`, decodeStartedRows).pipe(
+      // Read and written with the card's thread, so a right on that thread is what reads it (members guards `thread`).
+      const startedOf = (cardThread: string, message: string) =>
+        Effect.flatMap(
+          sql`SELECT task, thread FROM delegation_suggested_starts WHERE card_thread = ${cardThread} AND message = ${message}`,
+          decodeStartedRows,
+        ).pipe(
           Effect.mapError(storage('read started suggested tasks')),
           Effect.map(rows => Object.fromEntries(rows.map(row => [row.task, row.thread] as const))),
         )
 
-      const recordStarted = (input: { readonly message: string; readonly task: string; readonly thread: string }) =>
+      const recordStarted = (input: { readonly cardThread: string; readonly message: string; readonly task: string; readonly thread: string }) =>
         Effect.gen(function* () {
           const at = yield* Clock.currentTimeMillis
-          yield* sql`INSERT INTO delegation_suggested_starts (message, task, thread, started_at)
-            VALUES (${input.message}, ${input.task}, ${input.thread}, ${at})`.pipe(Effect.mapError(storage('record a started suggested task')))
+          yield* sql`INSERT INTO delegation_suggested_starts (card_thread, message, task, thread, started_at)
+            VALUES (${input.cardThread}, ${input.message}, ${input.task}, ${input.thread}, ${at})`.pipe(Effect.mapError(storage('record a started suggested task')))
         })
 
       const suggestedTasksOf = (input: { readonly thread: string; readonly message: string }) =>
@@ -4234,7 +4238,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 message: `This suggested task card holds no task ${missing.map(id => `"${id}"`).join(', ')}`,
                 hint: 'Reload the thread, then press the button on the card again.',
               })
-            const before = yield* startedOf(input.message)
+            const before = yield* startedOf(input.thread, input.message)
             const pending = wanted.flatMap(id => (before[id] === undefined ? [byId.get(id)!] : []))
             if (pending.length === 0) return { started: before }
             const parent =
@@ -4305,7 +4309,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                     ),
                   )
               }
-              yield* recordStarted({ message: input.message, task: task.id, thread })
+              yield* recordStarted({ cardThread: input.thread, message: input.message, task: task.id, thread })
               started[task.id] = thread
             }
 
@@ -4313,7 +4317,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           }),
         )
 
-      const suggestedState = (input: typeof delegationSuggestedState.input.Type) => Effect.map(startedOf(input.message), started => ({ started }))
+      const suggestedState = (input: typeof delegationSuggestedState.input.Type) => Effect.map(startedOf(input.thread, input.message), started => ({ started }))
 
       const suggestTasks = (input: typeof delegationSuggestTasks.input.Type) =>
         Effect.gen(function* () {
@@ -4352,7 +4356,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           name: 'person-only',
           guard: () =>
             Effect.map(callerIsPerson, person =>
-              person ? Verdict.allow : Verdict.deny('Only a person can start a suggested task: press Start session on the task card.'),
+              person ? Verdict.allow : Verdict.deny('Only a person can start a suggested task: press Start thread on the task card.'),
             ),
         }),
         contribute(delegationStartSuggested).impl({ name: 'threads', run: startSuggested }),

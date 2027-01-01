@@ -12,11 +12,11 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Menu } from '@notrecode/web-plugin/menu'
 import { stackIcons } from '@notrecode/web-plugin/stack-card'
 import { Effect, Option, Schema } from 'effect'
-import { delegationStartSuggested, delegationSuggestedState, type SuggestedTask, SuggestedTasks as SuggestedTasksData } from '../contracts.ts'
+import { delegationStartSuggested, delegationSuggestedState, SuggestedTask, SuggestedTasks as SuggestedTasksData } from '../contracts.ts'
 
 /**
  * The suggested task card (`timeline.part:delegation.suggestedTasks`): one row per task with its title, the first line
- * of its prompt and its actions. A person presses Start session (its own workspace, the default), Do it here (the
+ * of its prompt and its actions. A person presses Start thread (its own workspace, the default), Do it here (the
  * prompt in this thread as their message) or opens Options for the same choices plus Copy prompt. Two or more open
  * tasks also offer Start all, which starts every open task in its own workspace. A started row reads Started and opens
  * that thread in a tab. Everything a button does is a typed command: delegation.startSuggested runs only for a person
@@ -50,14 +50,14 @@ export const SuggestedTasksMessage = UiSchema.TaggedEnum({
   Loaded: {
     threadId: Schema.String,
     messageId: Schema.String,
-    tasks: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String, prompt: Schema.String, folder: Schema.optionalKey(Schema.String) })),
+    tasks: Schema.Array(SuggestedTask),
     started: Schema.Record(Schema.String, Schema.String),
   },
   Unreadable: { message: Schema.String },
   LoadFailed: {
     threadId: Schema.String,
     messageId: Schema.String,
-    tasks: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String, prompt: Schema.String, folder: Schema.optionalKey(Schema.String) })),
+    tasks: Schema.Array(SuggestedTask),
     message: Schema.String,
   },
   StartTask: { taskId: Schema.String, where: Schema.Literals(['workspace', 'here']) },
@@ -72,13 +72,6 @@ export const SuggestedTasksMessage = UiSchema.TaggedEnum({
   OpenThread: { threadId: Schema.String },
 })
 
-const Task = Schema.Struct({
-  id: Schema.String,
-  title: Schema.String,
-  prompt: Schema.String,
-  folder: Schema.optionalKey(Schema.String),
-})
-
 /** Reads this slot item's params and what already started for its card message. */
 export class LoadCard extends Command.Service<LoadCard>()('suggested-tasks/Load', { args: {}, success: SuggestedTasksMessage }) {
   static readonly layer = this.toLayer(
@@ -90,7 +83,7 @@ export class LoadCard extends Command.Service<LoadCard>()('suggested-tasks/Load'
       return () => {
         if (Option.isNone(decoded)) return Effect.succeed(SuggestedTasksMessage.Unreadable({ message: unreadable }))
         const card = decoded.value
-        return client.invoke(delegationSuggestedState, { message: card.messageId }).pipe(
+        return client.invoke(delegationSuggestedState, { thread: card.threadId, message: card.messageId }).pipe(
           Effect.map(answer => SuggestedTasksMessage.Loaded({ ...card, tasks: [...card.tasks], started: answer.started })),
           Effect.catch(error => Effect.succeed(SuggestedTasksMessage.LoadFailed({ ...card, tasks: [...card.tasks], message: describeError(error) }))),
         )
@@ -113,12 +106,16 @@ export class StartTasks extends Command.Service<StartTasks>()('suggested-tasks/S
     Effect.map(
       KernelClient,
       (client: (typeof KernelClient)['Service']) =>
-        (input: { readonly threadId: string; readonly messageId: string; readonly taskIds: ReadonlyArray<string>; readonly where: 'workspace' | 'here' }) =>
-          client
+        (input: { readonly threadId: string; readonly messageId: string; readonly taskIds: ReadonlyArray<string>; readonly where: 'workspace' | 'here' }) => {
+          const [first, ...rest] = input.taskIds
+          // The card only sends a press that names a task; an empty one starts nothing and says so.
+          if (first === undefined)
+            return Effect.succeed(SuggestedTasksMessage.StartFailed({ message: 'No task to start.', taskIds: [], where: input.where }))
+          return client
             .invoke(delegationStartSuggested, {
               thread: input.threadId,
               message: input.messageId,
-              taskIds: [...input.taskIds],
+              taskIds: [first, ...rest],
               where: input.where,
             })
             .pipe(
@@ -126,7 +123,8 @@ export class StartTasks extends Command.Service<StartTasks>()('suggested-tasks/S
                 onSuccess: output => SuggestedTasksMessage.Started({ started: output.started }),
                 onFailure: error => SuggestedTasksMessage.StartFailed({ message: describeError(error), taskIds: [...input.taskIds], where: input.where }),
               }),
-            ),
+            )
+        },
     ),
   )
 }
@@ -176,7 +174,7 @@ const styles = {
 const Model = Schema.Struct({
   threadId: Schema.String,
   messageId: Schema.String,
-  tasks: Schema.Array(Task),
+  tasks: Schema.Array(SuggestedTask),
   started: Schema.Record(Schema.String, Schema.String),
   error: Schema.String,
   retryKind: Schema.Literals(['', 'load', 'start']),
@@ -295,7 +293,7 @@ export const SuggestedTasksNoDeps = Def.make({
                             .attr('data-part', 'task-start')
                             .attr('disabled', model.busy ? '' : undefined)
                             .on('click', SuggestedTasksMessage.StartTask({ taskId: task.id, where: 'workspace' }))
-                            .children('Start session'),
+                            .children('Start thread'),
                           h.button
                             .attr('type', 'button')
                             .class(buttonClasses.secondarySm)

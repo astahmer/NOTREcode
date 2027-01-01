@@ -104,7 +104,7 @@ const start = (
   as: Invocation = alice,
 ) => kernel.invoke(delegationStartSuggested, { ...input, taskIds: [...input.taskIds] }).pipe(withInvocation(as))
 
-const state = (kernel: KernelShape, message: string) => kernel.invoke(delegationSuggestedState, { message }).pipe(withInvocation(alice))
+const state = (kernel: KernelShape, thread: string, message: string) => kernel.invoke(delegationSuggestedState, { thread, message }).pipe(withInvocation(alice))
 
 const textOf = (message: { readonly parts: ReadonlyArray<{ readonly _tag: string; readonly text?: string }> }) =>
   message.parts.flatMap(part => (part._tag === 'Text' && part.text !== undefined ? [part.text] : [])).join('\n')
@@ -127,14 +127,16 @@ describe('delegation.startSuggested', () => {
         const [first, second] = suggested.tasks
         assert.isDefined(first)
         assert.isDefined(second)
-        assert.deepStrictEqual(yield* state(kernel, suggested.messageId), { started: {} })
+        assert.deepStrictEqual(yield* state(kernel, parent.id, suggested.messageId), { started: {} })
 
         const started = yield* start(kernel, { thread: parent.id, message: suggested.messageId, taskIds: [first.id], where: 'workspace' })
         const newThread = started.started[first.id]
         assert.isDefined(newThread)
         assert.notStrictEqual(newThread, parent.id)
         assert.isUndefined(started.started[second.id])
-        assert.deepStrictEqual(yield* state(kernel, suggested.messageId), { started: { [first.id]: newThread } })
+        assert.deepStrictEqual(yield* state(kernel, parent.id, suggested.messageId), { started: { [first.id]: newThread } })
+        // What started is read with the card's thread: another thread naming the same message reads nothing.
+        assert.deepStrictEqual(yield* state(kernel, newThread, suggested.messageId), { started: {} })
 
         const created = yield* kernel.invoke(threadsGet, { thread: newThread }).pipe(withInvocation(alice))
         assert.strictEqual(created.project, otherRoot, 'the task folder decides the project')
@@ -192,7 +194,7 @@ describe('delegation.startSuggested', () => {
         assert.lengthOf(messages, 1)
         assert.strictEqual(messages[0]?.author.kind, 'human')
         assert.strictEqual(messages[0]?.author.id, 'alice')
-        assert.deepStrictEqual(yield* state(kernel, suggested.messageId), { started: { [taskId]: parent.id } })
+        assert.deepStrictEqual(yield* state(kernel, parent.id, suggested.messageId), { started: { [taskId]: parent.id } })
       }),
     ),
   )
@@ -213,7 +215,7 @@ describe('delegation.startSuggested', () => {
         const thread = first.started[taskId] ?? ''
         const stored = yield* kernel.invoke(messagesList, { thread }).pipe(withInvocation(alice))
         assert.lengthOf(stored.messages, 1, 'the prompt is sent once')
-        assert.deepStrictEqual(yield* state(kernel, suggested.messageId), { started: first.started })
+        assert.deepStrictEqual(yield* state(kernel, parent.id, suggested.messageId), { started: first.started })
       }),
     ),
   )
@@ -228,7 +230,7 @@ describe('delegation.startSuggested', () => {
         assert.strictEqual(refused._tag, 'OperationDenied')
         assert.include(String('reason' in refused ? refused.reason : ''), 'Only a person')
         assert.strictEqual((yield* kernel.invoke(threadsList, {}).pipe(withInvocation(alice))).threads.length, 1)
-        assert.deepStrictEqual(yield* state(kernel, suggested.messageId), { started: {} })
+        assert.deepStrictEqual(yield* state(kernel, parent.id, suggested.messageId), { started: {} })
       }),
     ),
   )

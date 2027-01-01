@@ -197,6 +197,11 @@ export const defaultOperationRights = {
   'annotations.sent': 'read',
   'accounts.next': 'read',
   'messages.send': 'queue',
+  // A card of suggested tasks is a message in the thread; starting one from it sends a prompt there or starts a thread in
+  // its own workspace under it, as `workspaces.startThread` does; what started is read with the thread.
+  'delegation.suggestTasks': 'queue',
+  'delegation.startSuggested': 'steer',
+  'delegation.suggestedState': 'read',
   // The thread's message queue (multiplayer M9): a queued message is a send that waits for the turn, and sending one now
   // is a steer or a new turn.
   'agent.queue.list': 'read',

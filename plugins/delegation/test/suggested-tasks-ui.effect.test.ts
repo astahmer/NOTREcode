@@ -18,7 +18,7 @@ import suggestedTasksIsland, {
 
 /**
  * The suggested task card (`timeline.part:delegation.suggestedTasks`): one row per task with its title, the first
- * prompt line, Start session, Do it here and Options; Start all with two or more open tasks; a started row says Started
+ * prompt line, Start thread, Do it here and Options; Start all with two or more open tasks; a started row says Started
  * and opens its thread. Every button drives the card's typed message and command, never a simulated click.
  */
 
@@ -73,7 +73,7 @@ describe('the suggested task card', () => {
       s.expect(partOf('task-1', 'task-prompt')).toHaveText('Write the changelog entry.')
       s.expect(partOf('task-2', 'task-title')).toHaveText('Fix the test')
       s.expect(partOf('task-2', 'task-prompt')).toHaveText('Find why the test is red.')
-      s.expect(partOf('task-1', 'task-start')).toHaveText('Start session')
+      s.expect(partOf('task-1', 'task-start')).toHaveText('Start thread')
       s.expect(partOf('task-1', 'task-here')).toHaveText('Do it here')
       s.expect(partOf('task-1', 'task-options')).toExist()
       s.expect(Locator.attr('data-part', 'start-all')).toHaveText('Start all')
@@ -86,7 +86,7 @@ describe('the suggested task card', () => {
       oneStarted.expect(Locator.attr('data-part', 'start-all')).toBeAbsent()
       oneStarted.expect(partOf('task-1', 'task-started')).toHaveText('Started')
       oneStarted.expect(partOf('task-1', 'task-start')).toBeAbsent()
-      oneStarted.expect(partOf('task-2', 'task-start')).toHaveText('Start session')
+      oneStarted.expect(partOf('task-2', 'task-start')).toHaveText('Start thread')
 
       const allStarted = yield* card({ started: { 'task-1': 't-a', 'task-2': 't-b' } })
       allStarted.expect(Locator.attr('data-part', 'start-all')).toBeAbsent()
@@ -94,7 +94,7 @@ describe('the suggested task card', () => {
     }),
   )
 
-  it.effect('every button dispatches its typed command: Start session, Do it here, Start all, Options and Copy prompt', () =>
+  it.effect('every button dispatches its typed command: Start thread, Do it here, Start all, Options and Copy prompt', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(SuggestedTasksNoDeps, {})
       s.resolve(LoadCard, loaded())

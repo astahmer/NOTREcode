@@ -26,7 +26,7 @@ workers and ends its turn; the runtime wakes it when a worker reports" (OR2), DS
 
 `delegation.suggestTasks` posts one card of up to eight follow-up tasks in a thread without starting them; the
 `timeline.part:delegation.suggestedTasks` island (`plugins/delegation/src/ui/suggested-tasks.ts`) draws one row per task
-with Start session, Do it here and Options (Start in its own workspace, Do it here, Copy prompt), plus Start all with two
+with Start thread, Do it here and Options (Start in its own workspace, Do it here, Copy prompt), plus Start all with two
 or more open tasks. `delegation.startSuggested` runs only for a person and records started task ids so a second press does
 nothing; a started row links to its thread. `delegation.suggestedTasks.enabled` (default true) turns the suggestTasks tool
 off.

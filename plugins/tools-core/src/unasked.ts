@@ -226,6 +226,8 @@ export const unasked = {
     'comments.edit',
     'comments.resolve',
     'context.compact',
+    // A card of suggested tasks is one message in the thread: it starts nothing, and a person starts each task.
+    'delegation.suggestTasks',
     'drafts.append',
     'drafts.claim',
     'drafts.create',

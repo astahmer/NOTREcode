@@ -672,7 +672,10 @@ export const delegationSuggestedState = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description: 'What started from one suggested task card: each started task id mapped to the thread it started in, keyed by the card’s message. Read-only.',
-  input: Schema.Struct({ message: Schema.String.annotate({ description: 'The message that holds the suggested task card.' }) }),
+  input: Schema.Struct({
+    thread: Schema.String.annotate({ description: 'The thread the suggested task card was posted in.' }),
+    message: Schema.String.annotate({ description: 'The message that holds the suggested task card.' }),
+  }),
   output: SuggestedStarted,
   error: DelegationError,
 })

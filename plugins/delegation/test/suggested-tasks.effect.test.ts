@@ -8,6 +8,7 @@ import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { temporaryDatabase } from '@notrecode/storage-test/database'
 import { messagesList, threadsCreate, threadsList } from '@notrecode/threads/contracts'
 import { threadsPlugin } from '@notrecode/threads'
+import { UndeclaredTools } from '@notrecode/tools-core/unasked'
 import { Effect, Schema } from 'effect'
 import type { DelegationOptions } from '../src/plugin.ts'
 import { delegationSuggestTasks, SuggestedTasks } from '../src/contracts.ts'
@@ -70,6 +71,13 @@ describe('delegation.suggestTasks', () => {
         [thread.id],
       )
     }).pipe(Effect.provide(database), Effect.scoped),
+  )
+
+  it.effect('an agent’s suggestion asks nobody: the approval rules list it as work inside the thread', () =>
+    Effect.sync(() => {
+      // A changing tool the rules know nothing about asks a person in general words; a card that starts nothing must not.
+      assert.isFalse(UndeclaredTools.possible(delegationSuggestTasks))
+    }),
   )
 
   it.effect('more than 8 tasks are refused', () =>
