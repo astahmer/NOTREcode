@@ -694,6 +694,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 217. ◐ One command, page.terminal.show, shows the open thread's terminal in the bottom panel and focuses it; while the bottom panel shows a focused terminal it hides the panel, and with no terminal open it opens one in the bottom panel. The palette offers it. missing: ``Ctrl+` `` in the pack keymap (no default is bound here: the page's key grammar cannot spell it and this base has no keymap preset; a preset or the person binds it), the terminal pane's `+` opening a second terminal tab, and visual review.
 
+218. ◐ A Customize panel gathers the places plugins add for setup and customization: its tabs are declared as data, so MCP servers and Plugins sit in one panel and a plugin adds a tab of its own; two panels keep their own tab. missing: look against the reference, visual review.
+
 ## 11. Distribution: federation, fleet, relay and pools
 
 1. ✓ Installations and participants have self-certifying identities. A thread's identity never depends on where it is hosted.

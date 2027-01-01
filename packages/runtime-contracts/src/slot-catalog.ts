@@ -30,6 +30,11 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
   { name: 'shell.empty-main', params: [], what: 'What the main area shows with no panel open.' },
   { name: 'shell.rail-foot', params: ['compact'], what: "The left rail's foot: one 30 px square each; the phone's More sheet rows. Takes Command items." },
   {
+    name: 'shell.sidebar-nav',
+    params: [],
+    what: "Over the left sidebar's list, under its head: one worded row per place (New thread, the plugins' Command items). Every item is offered hidden; nothing is drawn until `web.regions` shows one.",
+  },
+  {
     name: 'shell.rail-projects',
     params: ['compact'],
     what: "Under the left rail's + after a hairline: one place per project or space (a layout plugin's project tiles); the phone's More sheet rows.",
@@ -100,6 +105,11 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
   },
   { name: 'host.sections', params: [], what: 'Sections under the readings of the Machine panel, such as what runs on other machines.' },
   { name: 'settings.sections', params: [], what: 'One Settings page each (contribute a SettingsSection, not a SlotItem).' },
+  {
+    name: 'customize.tab',
+    params: ['tab'],
+    what: "The Customize panel's tabs: each item is a tab (its `title` is the label) and the panel draws the selected item's body; `tab` is the selected item's id.",
+  },
   { name: 'thread.header', params: ['threadId'], what: "A thread panel's top bar." },
   {
     name: 'thread.header.lead',

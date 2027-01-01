@@ -126,6 +126,9 @@ import { Sources } from './sources.ts'
 import { Store } from './store.ts'
 import { catalogEntries as catalogRows, installationUpdatesRender } from './exposures.ts'
 import {
+  customizePanel,
+  customizePluginsTab,
+  customizeSidebarPlace,
   discoverPanel,
   joinTeamCommand,
   joinTeamPanel,
@@ -1307,6 +1310,9 @@ export const makePluginManagerPlugin = (options: {
           sharingSettingsSection,
           zenModeSettingsSection,
           discoverPanel,
+          customizePanel,
+          customizePluginsTab,
+          customizeSidebarPlace,
           packsPanel,
           pluginPanel,
           whatsNewPanel,

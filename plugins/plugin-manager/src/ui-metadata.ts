@@ -38,6 +38,56 @@ export const discoverPanel = {
 } satisfies UiContribution
 
 /**
+ * Customize (the desktop apps' Customize): one panel whose tabs are declared as slot items on `customize.tab`, so MCP
+ * servers and Plugins sit in one place and a plugin adds a tab of its own without the shell knowing its name. Two panels
+ * keep their own tab in the URL (`params: ['tab']`).
+ */
+export const customizePanel = {
+  _tag: 'PanelKind',
+  plugin: 'plugin-manager',
+  id: 'customize',
+  title: 'Customize',
+  category: 'system',
+  description: 'MCP servers, plugins, and any other tab a plugin adds here.',
+  icon: 'settings',
+  multiple: true,
+  params: ['tab'],
+  keywords: 'customize connectors mcp servers plugins add-ons marketplace',
+  source: { _tag: 'Island', module: '@notrecode/plugin-manager/ui/customize' },
+} satisfies UiContribution
+
+/**
+ * The Plugins tab of Customize: the Discover marketplace, drawn by the same island, never a copy. Its slot item id is
+ * the value the panel's `tab` param carries, so a link opens this tab directly.
+ */
+export const customizePluginsTab = {
+  _tag: 'SlotItem',
+  plugin: 'plugin-manager',
+  slot: 'customize.tab',
+  id: 'plugin-manager.customize.plugins',
+  title: 'Plugins',
+  rank: 200,
+  when: [{ param: 'tab', equals: 'plugin-manager.customize.plugins' }],
+  source: { _tag: 'Island', module: '@notrecode/plugin-manager/ui/discover' },
+} satisfies UiContribution
+
+/**
+ * Customize as a worded place over the sidebar's list, offered hidden until `web.regions` › `shown` names it. On the base
+ * where the sidebar has no `shell.sidebar-nav` yet the declaration stays inert until that slot is drawn.
+ */
+export const customizeSidebarPlace = {
+  _tag: 'SlotItem',
+  plugin: 'plugin-manager',
+  slot: 'shell.sidebar-nav',
+  id: 'plugin-manager.customize',
+  title: 'Customize',
+  icon: 'package',
+  rank: 490,
+  hiddenByDefault: true,
+  source: { _tag: 'Command', command: 'page.panel.open', input: { kind: 'customize' } },
+} satisfies UiContribution
+
+/**
  * Settings › Plugins (DSH's and VS Code's extension manager): every plugin with its switch, filters, an info sheet with
  * its settings and versions, and install. The section belongs to the plugin that owns the operations it calls, so turning
  * plugin-manager off takes the page with it instead of leaving a section that answers nothing.

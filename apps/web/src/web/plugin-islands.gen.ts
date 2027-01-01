@@ -132,6 +132,7 @@ export const pluginIslands = {
   '@notrecode/notreui/ui/saved': () => import('@notrecode/notreui/ui/saved'),
   '@notrecode/participants/ui/profile': () => import('@notrecode/participants/ui/profile'),
   '@notrecode/plans/ui/plans': () => import('@notrecode/plans/ui/plans'),
+  '@notrecode/plugin-manager/ui/customize': () => import('@notrecode/plugin-manager/ui/customize'),
   '@notrecode/plugin-manager/ui/discover': () => import('@notrecode/plugin-manager/ui/discover'),
   '@notrecode/plugin-manager/ui/first-run': () => import('@notrecode/plugin-manager/ui/first-run'),
   '@notrecode/plugin-manager/ui/first-visit': () => import('@notrecode/plugin-manager/ui/first-visit'),

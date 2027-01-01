@@ -1204,6 +1204,37 @@
       ]
     },
     {
+      "id": "customize-panel",
+      "title": "One Customize panel whose tabs plugins declare",
+      "summary": "A Customize panel gathers the places a plugin adds for setup and customization: its tabs are SlotItems on customize.tab in rank order, so the panel draws its tab strip from what the enabled plugins declare, chooses the first tab when the URL leaves tab unset, and shows an empty state with a link to Settings › Plugins when no plugin adds one. The plugin manager contributes the Plugins tab over Discover's own view, and two Customize panels keep their own tab in the URL.",
+      "surfaces": ["web"],
+      "operations": [],
+      "settings": [],
+      "vision": ["10.217"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/customize-panel.effect.test.ts",
+          "test": "Tabs come from the given slot items in rank order, ignoring other slots"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/customize-panel.effect.test.ts",
+          "test": "unset tab shows the first tab and its body"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/customize-panel.effect.test.ts",
+          "test": "two panels keep their own tab"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/customize-panel.effect.test.ts",
+          "test": "a tab click selects it, writes the URL and moves the panel; no tabs shows the empty state with the link"
+        }
+      ]
+    },
+    {
       "id": "the-authors-update",
       "title": "Read the author's update for a plugin you changed",
       "summary": "plugins.edit.incoming fetches the author's newest version from the source plugins.lock.json records for the plugin — a caller names no address — and reads it as inert files: nothing from it is imported, run or tested. It merges that version with the one that runs, file by file against the author's version the change started from: the author's file where the change touched nothing, the changed file where the author did, either where both changed it the same way, and a three-way text merge where both changed different lines. add/add, delete/edit, binary files and a disagreement about whether a file runs as a program are structured conflicts that name both sides, never markers in a file, and a conflicting file keeps the version that runs. The answer is the version and its tree hash, the author's notes from the CHANGELOG.md it ships, the permissions it asks for beyond the granted ones, the plugins it requires and the running version does not, the size of the author's own change counted from the two author trees, every file's outcome, each conflict with its kind and paths, and the files the source check only flagged; the merge is kept under plugin-updates/<id>/incoming/<hash> so a later step binds an agreement to exactly that version. Nothing that runs changes, and a plugin nobody changed or an author with nothing newer is an answer, not an error.",
