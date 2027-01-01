@@ -106,6 +106,8 @@ export const workspaceKernel = (
     readonly vcsJj?: boolean | undefined
     /** The free-space limit and the disk a test pretends to have; absent, the test machine's own disk refuses nothing. */
     readonly disk?: Disk | undefined
+    /** Parent directory for `thread-<id>` workspace folders; absent keeps `<project>/../<project name>-threads`. */
+    readonly workspacesDirectory?: string | undefined
     /** Spare workspaces kept made ahead, by project folder. */
     readonly pool?: Readonly<Record<string, number>> | undefined
     /** Free bytes the pool reads; the real disk when absent. */
@@ -130,6 +132,7 @@ export const workspaceKernel = (
         vcsJj: options.vcsJj,
         ...(options.disk ?? anyDisk),
         pool: options.pool,
+        workspacesDirectory: options.workspacesDirectory,
         freeDiskBytes: options.freeDiskBytes,
       }),
       toolsCorePlugin(),

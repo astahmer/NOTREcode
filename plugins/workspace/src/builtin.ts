@@ -9,6 +9,9 @@ export const WorkspaceConfig = Schema.Struct({
     description:
       'Refuse a new workspace while the disk it goes on has less than this many GB free, so parallel threads cannot fill it. 0 never refuses. Default 6.',
   }),
+  workspacesDirectory: Schema.optionalKey(Schema.Trim.check(Schema.isNonEmpty())).annotate({
+    description: "Folder that holds each thread's workspace folder. Default: a `<project name>-threads` folder beside the project.",
+  }),
   pool: Schema.optionalKey(
     Schema.Record(Schema.String, Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 8 }))).annotate({
       description:
@@ -61,6 +64,7 @@ export const workspaceBuiltin = {
   startsOnServer: 'always' as const,
   config: WorkspaceConfig,
   threadSettings: ['autoWorkspace'],
+  machineSettings: ['workspacesDirectory'],
   manifest: {
     area: 'general' as const,
     tags: ['vcs'] as const,

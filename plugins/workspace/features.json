@@ -734,6 +734,21 @@
           "recording": "plugins/workspace/artifacts/projects-clone.txt"
         }
       ]
+    },
+    {
+      "id": "workspace-folder",
+      "title": "Choose the folder thread workspaces go in",
+      "summary": "`workspace.workspacesDirectory` (Settings › Code) sets the folder that holds each thread's `thread-<id>` workspace; unset keeps a `<project name>-threads` folder beside the project. Removing the workspace deletes its branch too.",
+      "surfaces": ["agent"],
+      "settings": ["workspace.workspacesDirectory"],
+      "vision": ["2.29"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/workspace-settings.test.ts",
+          "test": "a configured workspacesDirectory holds the created workspace and remove deletes its git branch"
+        }
+      ]
     }
   ]
 }

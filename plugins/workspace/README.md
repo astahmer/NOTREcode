@@ -5,6 +5,10 @@ snapshotted, inspected, integrated onto the base bookmark and removed, and the f
 thread's workspace automatically. A project that spans several repositories gets one worktree per repository in the same
 thread workspace, on the thread's branch: one turn edits them all, and every operation reports per repository.
 
+The `workspace.workspacesDirectory` setting (Settings › Code, or `notre config set workspace.workspacesDirectory <folder>`)
+puts each thread's `thread-<id>` folder under that folder instead of a `<project name>-threads` folder beside the project;
+a blank value is refused (`notre config schema --plugin workspace` shows what it accepts).
+
 ## Operations (`@notrecode/workspace/contracts`)
 
 | Operation                    | Kind     | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |

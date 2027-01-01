@@ -26,6 +26,7 @@ export const workspaceEntryPlugin = (config: WorkspaceConfig) =>
         landedVerdictsFile: `${home}/cache/landed-copies.json`,
         home,
         pool: config.pool,
+        workspacesDirectory: config.workspacesDirectory,
         liveStores: Option.getOrUndefined(Option.map(userHome, found => ({ home, userHome: found }))),
         autoWorkspace: {
           when: scope =>
