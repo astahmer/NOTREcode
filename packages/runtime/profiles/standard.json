@@ -197,6 +197,9 @@
         "prompt-stash": {
           "source": "notrecode:standard"
         },
+        "composer-suggest": {
+          "source": "notrecode:standard"
+        },
         "whiteboard": {
           "source": "notrecode:standard"
         },

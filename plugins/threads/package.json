@@ -35,6 +35,7 @@
     "./page-merge": "./src/page-merge.ts",
     "./message-pages": "./src/message-pages.ts",
     "./message-repeats": "./src/message-repeats.ts",
+    "./own-prompts": "./src/own-prompts.ts",
     "./history-hint": "./src/history-hint.ts",
     "./projects": "./src/projects-contracts.ts",
     "./folders": "./src/folders-contracts.ts",

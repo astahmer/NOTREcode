@@ -19,6 +19,7 @@ per concept](PRINCIPLES.md#one-word-per-concept).
 | What an agent asks a person and waits on                           | question                         | ask, asks (as nouns)                                       |
 | What a person asked for, tracked until it is done                  | ask                              | question (that is the agent's side)                        |
 | An ask or item whose work is finished, not on main yet             | built                            | landed (on main), closed (by the person)                   |
+| Grey text after the caret that Tab takes into the message box     | suggestion                       | ghost text, autocomplete                                   |
 | A subagent whose work ended well                                   | finished                         | succeeded, completed, done                                 |
 | A turn that waits for a free slot to start                         | in line                          | queued (that is a message)                                 |
 | A message that waits until the agent can take it                   | queued                           | in line (that is a turn)                                   |

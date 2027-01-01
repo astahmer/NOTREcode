@@ -218,6 +218,7 @@ describe('built-in plugins', () => {
               'artifacts',
               'workstream',
               'skills',
+              'composer-suggest',
               'assist',
               'launcher',
               'web-tools',

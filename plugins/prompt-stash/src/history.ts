@@ -1,8 +1,8 @@
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { CurrentInvocation, type Participant } from '@notrecode/kernel/invocation'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { type Message, messagesList, threadsGet, threadsList } from '@notrecode/threads/contracts'
-import { turnTriggerPartKind } from '@notrecode/threads/contracts/turn-triggers'
 import { MessagePages } from '@notrecode/threads/message-pages'
+import { OwnPrompts } from '@notrecode/threads/own-prompts'
 import { Effect, Option, Schema } from 'effect'
 import { historyPage, maxHistoryPromptLength, type PastPrompt, PromptInputInvalid, type promptsHistory, PromptStorageFailure } from './contracts.ts'
 import { HistorySearch } from './search.ts'
@@ -44,20 +44,6 @@ const decodeWalk = Schema.decodeUnknownEffect(WalkText)
 const encodeWalk = Schema.encodeSync(WalkText)
 
 const start: Walk = { places: [], threads: { cursor: null, updatedBy: Number.MAX_SAFE_INTEGER } }
-
-/** Whether `caller` wrote this message themselves: an agent working for them, a peer's namesake or a task's report did not. */
-const wroteIt = (caller: Participant, message: Message): boolean =>
-  message.author.kind === 'human' &&
-  message.author.id === caller.id &&
-  (message.author.installation ?? undefined) === caller.installation &&
-  message.onBehalfOf === null &&
-  !message.parts.some(part => part._tag === 'Extension' && part.kind === turnTriggerPartKind)
-
-const textOf = (message: Message): string =>
-  message.parts
-    .flatMap(part => (part._tag === 'Text' ? [part.text] : []))
-    .join('\n')
-    .trim()
 
 const failed = (what: string) => (error: { readonly _tag: string }) =>
   new PromptStorageFailure({ message: `${what} could not be read (${error._tag})`, hint: 'Try again in a moment; nothing was changed.' })
@@ -117,7 +103,7 @@ export const readHistory = Effect.fn('prompts history')(function* (input: typeof
       enough: () => true,
     })
 
-    return { messages: page.messages.filter(message => wroteIt(caller, message)), next: page.next, last: page.messages.at(-1) }
+    return { messages: page.messages.filter(message => OwnPrompts.wroteIt(caller, message)), next: page.next, last: page.messages.at(-1) }
   })
 
   while (prompts.length < limit && characters < charactersPerPage) {
@@ -162,7 +148,7 @@ export const readHistory = Effect.fn('prompts history')(function* (input: typeof
     // Taken: the walk stands after it, so a page that ends here goes on with the message before.
     const after = held.messages[0]
     places[top] = [thread, after === undefined && held.next !== null ? held.next : message.seq, after?.at ?? message.at]
-    const text = textOf(message)
+    const text = OwnPrompts.textOf(message)
     if (text === '' || text.length > maxHistoryPromptLength || seen.has(text) || !HistorySearch.matches({ text, words })) continue
     seen.add(text)
     characters += text.length

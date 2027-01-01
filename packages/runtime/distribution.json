@@ -43,6 +43,7 @@
     "@notrecode/codemode",
     "@notrecode/codex-resets",
     "@notrecode/comments",
+    "@notrecode/composer-suggest",
     "@notrecode/compositions",
     "@notrecode/compute",
     "@notrecode/compute-hetzner",
