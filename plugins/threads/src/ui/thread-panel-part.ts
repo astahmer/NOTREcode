@@ -1438,7 +1438,10 @@ const styles = {
     },
     // `web.startHeading: regular` on a phone (t3code's hero): the heading and message box stand centred in the page.
     // 120 px held under them lifts the block to t3code's place, its question about 320 px from the top of a 844 px screen.
-    '[data-start-heading="regular"] [data-phone] [data-thread-empty="true"] &': { justifyContent: 'center', paddingBottom: '120px' },
+    '[data-start-heading="regular"] [data-phone] [data-thread-empty="true"] &': { justifyContent: 'center', paddingTop: 0, paddingBottom: '120px' },
+    // `web.startHeading: regular` on a desktop: the centred heading and box sit 13 px lower, t3code's box top at 347 px
+    // of a 900 px window, not 334 (26 px of padding moves the centred block by half of it).
+    '[data-start-heading="regular"] [data-thread-empty="true"] &': { paddingTop: '26px' },
   }),
   /** What the marks take of the conversation while they show (`web.threadMarks`). */
   gutter: css.class({
