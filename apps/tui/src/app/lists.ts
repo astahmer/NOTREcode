@@ -145,7 +145,7 @@ const pickerRows = (model: Model, query: string): ReadonlyArray<Row<PickerAction
 }
 
 /** One row of the short model list: the configured default, a model an account can run, or the way to the full picker. */
-export interface ModelMenuRow {
+interface ModelMenuRow {
   readonly key: string
   readonly label: string
   readonly detail: string

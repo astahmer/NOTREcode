@@ -129,6 +129,21 @@ const eventually = <A, E, R>(read: Effect.Effect<A, E, R>, done: (value: A) => b
     Effect.flatMap(result => (Option.isSome(result) ? Effect.succeed(result.value) : Effect.sync(() => assert.fail(claim)))),
   )
 
+const WrittenJson = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json))
+
+/** Reads a JSON file a hook writes, waiting until the content has landed instead of its first empty moment. */
+const writtenJson = (file: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const text = yield* eventually(
+      fs.readFileString(file).pipe(Effect.orElseSucceed(() => '')),
+      value => value.trim() !== '',
+      `no hook wrote ${file}`,
+    )
+
+    return Schema.decodeUnknownSync(WrittenJson)(text)
+  })
+
 const setup = (options: {
   readonly source?: ExternalHooksSettings['sources']
   readonly claudeSettings?: (paths: Scratch) => Schema.Json
@@ -420,8 +435,7 @@ describe('external hooks: the user’s ~/.claude/settings.json and the new Claud
             pendingApproval: { key: 'approval:1', reason: 'shell.run needs approval' },
           })
           .pipe(asAgent)
-        yield* eventually(fs.exists(approvalFile), held => held, 'the approval Notification hook never ran')
-        const approval = JSON.parse(yield* fs.readFileString(approvalFile))
+        const approval = yield* writtenJson(approvalFile)
         assert.deepStrictEqual(
           {
             event: approval.hook_event_name,
@@ -442,13 +456,11 @@ describe('external hooks: the user’s ~/.claude/settings.json and the new Claud
 
         yield* fs.remove(approvalFile)
         yield* kernel.invoke(runsStart, { kind: 'agent.turn', input: null }).pipe(asAgent)
-        yield* eventually(fs.exists(approvalFile), held => held, 'the parked run’s Notification hook never ran')
-        assert.strictEqual(JSON.parse(yield* fs.readFileString(approvalFile)).message, 'git push needs approval')
+        assert.strictEqual((yield* writtenJson(approvalFile)).message, 'git push needs approval')
 
         yield* fs.remove(approvalFile)
         yield* kernel.invoke(questionsAsk, { questions: [{ question: 'Which database?' }], threadId: 't-2' }).pipe(asAgent)
-        yield* eventually(fs.exists(questionFile), held => held, 'the question Notification hook never ran')
-        const question = JSON.parse(yield* fs.readFileString(questionFile))
+        const question = yield* writtenJson(questionFile)
         assert.deepStrictEqual(
           {
             event: question.hook_event_name,

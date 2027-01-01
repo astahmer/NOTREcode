@@ -9,7 +9,7 @@ import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { outputStylesBuiltin, OutputStylesConfig } from '../src/builtin.ts'
 import { outputStylesGet, outputStylesList } from '../src/contracts.ts'
-import { outputStylesPlugin } from '../src/plugin.ts'
+import { outputStylesPlugin } from '../src/index.ts'
 
 class TrustUnreadable extends Schema.TaggedError<TrustUnreadable>()('TrustUnreadable', { reason: Schema.String }) {}
 

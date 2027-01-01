@@ -30,7 +30,7 @@ interface Mapped {
 }
 
 /** A rule after mapping: one per NOTREcode tool an entry covers (an `Edit` entry covers both file editors). */
-export interface ClaudeMappedRule {
+interface ClaudeMappedRule {
   readonly name: string
   readonly tool: string
   readonly match: string
@@ -276,7 +276,7 @@ type ClaudeModeMapping = {
 }
 
 /** How a Claude `permissions.defaultMode` maps onto the approval modes. */
-export const claudeMode = (defaultMode: string): ClaudeModeMapping => {
+const claudeMode = (defaultMode: string): ClaudeModeMapping => {
   if (defaultMode === 'default' || defaultMode === 'manual') return { mode: 'ask', dontAsk: false, pending: null }
   if (defaultMode === 'acceptEdits') return { mode: 'auto-edit', dontAsk: false, pending: null }
   if (defaultMode === 'bypassPermissions') return { mode: 'full-access', dontAsk: false, pending: null }

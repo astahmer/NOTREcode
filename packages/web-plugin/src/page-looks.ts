@@ -44,7 +44,7 @@ const ModeLabels = Schema.Struct({
   'auto-review': Schema.optionalKey(Schema.String),
   'full-access': Schema.optionalKey(Schema.String),
 })
-export type ModeLabels = typeof ModeLabels.Type
+type ModeLabels = typeof ModeLabels.Type
 
 /** What this browser's chip called each mode last: worn before the first settings read. */
 const modeLabelsStore = deviceStore('notrecode.modeLabels', ModeLabels, {})

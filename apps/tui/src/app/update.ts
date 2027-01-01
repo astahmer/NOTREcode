@@ -65,6 +65,9 @@ export interface Next {
 const stay = (model: Model): Next => ({ model, commands: [] })
 const run = (model: Model, ...commands: ReadonlyArray<Command>): Next => ({ model, commands })
 
+const routeGetOperation = 'models.route.get'
+const routeSetOperation = 'models.route.set'
+
 /** The transcript at the drawn width, and the rows the window has room for: the geometry keys and the mouse move in. */
 const transcriptOfModel = (model: Model) => {
   const frame = Layout.of(model)
@@ -462,7 +465,7 @@ const updateModelMenu = (model: Model, overlay: Extract<Overlay, { _tag: 'ModelM
   return run(
     { ...closeModelMenu(picked.model, said), notice: '' },
     ...picked.commands,
-    ...(effort === null ? [] : [{ _tag: 'RunBound' as const, operation: 'models.route.set', input: { target, effort } }]),
+    ...(effort === null ? [] : [{ _tag: 'RunBound' as const, operation: routeSetOperation, input: { target, effort } }]),
   )
 }
 
@@ -800,9 +803,9 @@ const runSlash = (model: Model, row: SlashRow, argument: string): Next => {
         { ...model, notice: level === '' ? 'reading the effort' : `setting effort ${level}` },
         {
           _tag: 'Invoke',
-          operation: level === '' ? 'models.route.get' : 'models.route.set',
+          operation: level === '' ? routeGetOperation : routeSetOperation,
           input: JSON.stringify(level === '' ? { target } : { target, effort: level }),
-          render: toolNamed(model, level === '' ? 'models.route.get' : 'models.route.set')?.render,
+          render: toolNamed(model, level === '' ? routeGetOperation : routeSetOperation)?.render,
         },
       )
     }

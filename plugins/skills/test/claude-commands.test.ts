@@ -6,14 +6,11 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { local } from '@notrecode/runtime'
-import { onlyBuiltins } from '@notrecode/runtime/testing'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { skillsGet, skillsList } from '../src/contracts.ts'
 
 const asPerson: Invocation = { participant: { id: 'local', kind: 'human' }, scope: {}, correlationId: 'corr-local' }
-
-const booted = onlyBuiltins(['skills', 'threads'])
 
 /** The one seam slash skills contribute to, without starting the agent loop or a model. */
 const injectProbe = defineOperation({
@@ -86,9 +83,14 @@ const session = <A, E>(
     )
     return yield* use.pipe(
       Effect.provide(
-        local({ project: dirs.project, pluginLoad: 'off', builtins: booted.entries, plugins: [probePlugin] }).pipe(Layer.provideMerge(environment)),
+        local({
+          project: dirs.project,
+          pluginLoad: 'off',
+          // The probe stands in for the agent loop, so the real plugin must stay out of this generation.
+          builtins: distribution => distribution.filter(entry => entry.id !== 'agent-loop'),
+          plugins: [probePlugin],
+        }).pipe(Layer.provideMerge(environment)),
       ),
-      booted.named,
     )
   })
 

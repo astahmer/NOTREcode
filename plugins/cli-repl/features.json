@@ -59,7 +59,7 @@
       "id": "slash-commands",
       "title": "One slash table and alias setting for the REPL and the TUI",
       "summary": "Both terminals read the same command table (`@notrecode/cli-plugin/slash-commands`) and the one `cli-repl.aliases` setting (empty by default: today's names only, a pack turns Claude Code names on). `/clear`, `/resume`, `/effort`, `/permissions`, `/hooks`, `/agents`, `/export`, `/memory` and `/doctor` call the operations that already exist (`threads.get/list`, `models.route.get/set`, `approvals.getMode`, `policies.list`, `hooks.list`, `agentPresets.list`, `threads.export`, `instructions.list`, `installation.doctor`); `/help` lists every command with one line, and an unknown command gets a did-you-mean. `/init` is left out: no operation exists for it.",
-      "surfaces": ["cli", "tui"],
+      "surfaces": ["cli"],
       "operations": [
         "threads.list",
         "threads.get",
@@ -75,6 +75,7 @@
         "installation.doctor"
       ],
       "settings": ["cli-repl.aliases"],
+      "evidence": {"cli": {"scenes": [], "screenshots": [], "recordings": ["plugins/cli-repl/artifacts/slash-commands.txt"]}},
       "proof": [
         {
           "kind": "unit",

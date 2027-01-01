@@ -97,13 +97,6 @@ const dontAskRefusal =
 const askDeniedInDontAsk = (rule: PolicyRule): string =>
   `Denied because Claude Code’s permissions.defaultMode is dontAsk: the ask rule “${rule.name}” would prompt. Add an allow rule that matches this call or change permissions.defaultMode.`
 
-/** One call's decision under the rules: the effect that decides, the rule that matched it (when one did), and the text. */
-export interface PolicyDecision<Rule extends PolicyRule = PolicyRule> {
-  readonly verdict: PolicyEffect
-  readonly rule?: Rule
-  readonly reason?: string
-}
-
 /** Rule effects in the precedence Claude Code documents: deny, then ask, then allow. */
 const precedences = ['deny', 'ask', 'allow'] as const
 

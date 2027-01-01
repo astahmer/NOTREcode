@@ -104,7 +104,7 @@ const listField = (fields: Readonly<Record<string, FrontmatterValue>>, key: stri
 }
 
 /** Claude Code agent front matter: parse once, then read fields as text or as a list. */
-export class Frontmatter {
+class Frontmatter {
   static readonly parse = parseFrontmatter
   static readonly text = textField
   static readonly list = listField

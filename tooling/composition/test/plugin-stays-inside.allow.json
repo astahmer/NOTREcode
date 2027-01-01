@@ -46,6 +46,9 @@
     "plugins/threads/test/claude-command-makes-way.system.test.ts → plugins/agent-runtimes",
     "plugins/threads/test/thread-list-waiting.system.test.ts → plugins/agent-runtimes",
     "plugins/plugin-manager/src/packs.ts → packs/notrecodex",
-    "plugins/plugin-manager/test/pack-skeleton.ts → packs"
+    "plugins/plugin-manager/test/pack-skeleton.ts → packs",
+    "plugins/plugin-manager/src/packs.ts → packs/notreclaude",
+    "plugins/plugin-manager/test/notreclaude-pack.test.ts → packs/notreclaude",
+    "plugins/policies/test/claude.test.ts → plugins/tools-core"
   ]
 }

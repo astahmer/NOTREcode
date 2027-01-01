@@ -25,9 +25,9 @@ const maxStyleBytes = 64 * 1024
 const builtinStyles: ReadonlyArray<OutputStyleDefinition> = [
   {
     name: 'concise',
-    description: 'Short answers and small diffs: the result first, then only what is needed to trust it.',
+    description: 'Short answers and small changes: the result first, then only what is needed to trust it.',
     content:
-      'Answer with the change or the result first, then only the context the person needs to trust it. Skip greetings, restating the request and recaps of work they can already see. Prefer short sentences, small diffs and one clear next step.',
+      'Answer with the change or the result first, then only the context the person needs to trust it. Skip greetings, restating the request and recaps of work they can already see. Prefer short sentences, small changes and one clear next step.',
   },
   {
     name: 'explanatory',
@@ -50,7 +50,7 @@ const builtinStyles: ReadonlyArray<OutputStyleDefinition> = [
 ]
 
 /** The notes and the styles one read found. A skipped file or an unreadable folder is a note, never a failed read. */
-export interface LoadedStyles {
+interface LoadedStyles {
   readonly styles: ReadonlyArray<LoadedOutputStyle>
   readonly diagnostics: ReadonlyArray<string>
 }

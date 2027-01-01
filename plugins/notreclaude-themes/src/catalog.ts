@@ -147,7 +147,7 @@ export const themeCatalog: ReadonlyArray<ThemeContribution> = [
     plugin: 'notreclaude-themes',
     id: 'notreclaude-ansi-dark',
     title: 'Dark, terminal colours',
-    description: 'On black, with the standard 16 ANSI colours for text, accents and diffs.',
+    description: 'On black, with the standard 16 ANSI colours for text, accents and changes.',
     provenance,
     quiet: true,
     dark: {
@@ -177,7 +177,7 @@ export const themeCatalog: ReadonlyArray<ThemeContribution> = [
     plugin: 'notreclaude-themes',
     id: 'notreclaude-ansi-light',
     title: 'Light, terminal colours',
-    description: 'On white, with the standard 16 ANSI colours for text, accents and diffs.',
+    description: 'On white, with the standard 16 ANSI colours for text, accents and changes.',
     provenance,
     quiet: true,
     light: {

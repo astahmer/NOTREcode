@@ -66,5 +66,3 @@ export const outputStylesGet = defineOperation({
   output: OutputStyleDetail,
   error: OutputStyleNotFound,
 })
-
-export const operations = [outputStylesList, outputStylesGet] as const

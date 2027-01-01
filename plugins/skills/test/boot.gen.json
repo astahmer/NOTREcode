@@ -1,6 +1,6 @@
 {
   "test/bundled.test.ts": ["accounts.list","harness.versions","health.list","installation.doctor","integrations.watch","models.list","models.recommend","runs.recover","runs.watch","skills.add","skills.get","skills.list","skills.remove","tools.exposed","workspaces.list"],
-  "test/claude-commands.test.ts": ["agent.context.inject","messages.list","messages.send","skills.get","skills.list","skills.loaded","threads.create","threads.get"],
+  "test/claude-commands.test.ts": ["agent.context.inject","health.list","integrations.watch","messages.list","messages.send","runs.recover","runs.watch","sharedPanels.get","sharedPanels.kinds","sharedPanels.seenOf","skills.get","skills.list","skills.loaded","threads.create","threads.get"],
   "test/skill-loads.test.ts": ["health.list","integrations.watch","messages.list","messages.send","presence.get","runs.recover","runs.watch","sharedPanels.get","sharedPanels.kinds","sharedPanels.seenOf","sharedPanels.set","skills.loaded","threads.create","threads.get","tools.exposed"],
   "test/skills.test.ts": ["skills.add","skills.get","skills.list","skills.remove","tools.exposed","tools.list","tools.search"]
 }

@@ -2,14 +2,13 @@
   ". catalog": 2,
   ". exports": 1,
   "deploy dependencies": 3,
-  "deploy exports": 8,
-  "deploy types": 1,
+  "deploy exports": 6,
   "docs exports": 3,
   "packages/conformance devDependencies": 1,
   "plugins/agent-loop dependencies": 1,
-  "plugins/ai-accounts exports": 35,
+  "plugins/ai-accounts exports": 1,
   "plugins/docklayout exports": 6,
   "plugins/docklayout types": 5,
   "plugins/models exports": 12,
-  "plugins/models types": 12
+  "plugins/models types": 11
 }

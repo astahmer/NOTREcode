@@ -27,6 +27,9 @@ import { ScreenRegistry } from './screens/index.ts'
  */
 const mentionOperation = () => import('@notrecode/tools-core/contracts').then(module => module.fsMentions)
 
+/** One string for the settings write, named once so every settings command uses the same operation id. */
+const configSetOperation = 'config.set'
+
 /** The backlog items the mention menu offers, read through the contribution's own operation id. */
 const BacklogMentions = Schema.Struct({
   items: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String, status: Schema.String })),
@@ -422,11 +425,11 @@ const body = (connection: Connection, command: Command, emit: Emit, settings: Co
     // one, a remote that does not expose it) leaves it unknown, and nothing is offered on a guess.
     SaveStatusLine: (command): Effect.Effect<void, unknown> =>
       connection
-        .invokeEncoded('config.set', { key: 'tui.statusLine', value: Schema.encodeSync(StatusLineSetting)(command.setting) })
+        .invokeEncoded(configSetOperation, { key: 'tui.statusLine', value: Schema.encodeSync(StatusLineSetting)(command.setting) })
         .pipe(Effect.andThen(emit({ _tag: 'StatusLineSaved', setting: command.setting }))),
     SaveTerminalTitle: (command): Effect.Effect<void, unknown> =>
       connection
-        .invokeEncoded('config.set', { key: 'tui.terminalTitle', value: Schema.encodeSync(TerminalTitleSetting)(command.setting) })
+        .invokeEncoded(configSetOperation, { key: 'tui.terminalTitle', value: Schema.encodeSync(TerminalTitleSetting)(command.setting) })
         .pipe(Effect.andThen(emit({ _tag: 'TerminalTitleSaved', setting: command.setting }))),
     LoadStatusLineFacts: (command): Effect.Effect<void, unknown> =>
       Effect.gen(function* () {
@@ -700,7 +703,7 @@ const body = (connection: Connection, command: Command, emit: Emit, settings: Co
     // `/vim` and `tui.composer.vim` write one boolean setting; a refused write puts the old mode back and shows why.
     SetVimSetting: (command): Effect.Effect<void, unknown> =>
       Effect.gen(function* () {
-        const result = yield* connection.invokeEncoded('config.set', { key: 'tui.composer.vim', value: command.enabled }).pipe(Effect.result)
+        const result = yield* connection.invokeEncoded(configSetOperation, { key: 'tui.composer.vim', value: command.enabled }).pipe(Effect.result)
         if (result._tag === 'Failure') {
           yield* emit({ _tag: 'VimSet', enabled: command.previous })
           yield* emit({ _tag: 'Failed', message: describe(result.failure) })

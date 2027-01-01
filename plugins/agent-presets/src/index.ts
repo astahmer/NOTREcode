@@ -10,7 +10,6 @@ export {
   agentPresetsUpdate,
   operations,
   PresetList,
-  PresetUnsupported,
   ToolPolicy,
 } from './contracts.ts'
 export { builtinPresets } from './builtin-presets.ts'

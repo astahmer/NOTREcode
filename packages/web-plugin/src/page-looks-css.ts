@@ -7,7 +7,7 @@ const sparkMask = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/
  * Each look's rules (`web.looks`), as plain CSS on the page's token names, matched only while the root names the look in
  * `data-page-looks`. They find the parts by the `data-part` and ids the page already draws, never by a generated class.
  */
-export const pageLookRules = {
+const pageLookRules = {
   // The field alone, boxed, with the row of controls under it instead of inside one card; Enter sends on a wide page.
   'flat-composer': [
     `[data-part='composer-card'] { background: transparent !important; border-color: transparent !important; box-shadow: none !important; outline: none !important; padding: 0 !important; }`,

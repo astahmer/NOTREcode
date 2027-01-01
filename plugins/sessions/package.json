@@ -39,6 +39,10 @@
   },
   "notrecode": {
     "id": "sessions",
+    "extends": [
+      "./settings-readers",
+      "./settings-plan"
+    ],
     "cli": [
       {
         "path": [

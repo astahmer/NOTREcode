@@ -156,7 +156,7 @@
       "id": "project-mcp-json",
       "title": "A trusted project's .mcp.json loads its MCP servers",
       "summary": "With projectMcpJson on (off by default; the NOTREclaude pack turns it on), a trusted project's .mcp.json is read through the sessions plugin's Claude settings reader and its servers join mcp.servers.list with source project and register their tools as mcp.<name>.<tool> operations, without being stored in mcp_servers. Environment and header values are never copied in clear: each becomes the same secret:ALIAS reference the settings importer uses, and a server whose secret is unset waits with the notre secrets set <ALIAS> command in its problem. An unsupported transport (SSE, WebSocket) is listed as unsupported with its reason, never dropped; an untrusted project loads nothing and lists a notice naming notre trust; turning the setting off removes the project servers again.",
-      "surfaces": ["agent", "mcp", "cli", "server"],
+      "surfaces": ["agent", "mcp", "server"],
       "operations": ["mcp.servers.list"],
       "settings": ["mcp.projectMcpJson"],
       "proof": [
