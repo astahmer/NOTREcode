@@ -1105,6 +1105,11 @@ const subscriptions = <M>(
     ),
   ),
   ...ThreadViewPart.subscriptions(model.threadView, message => wrap(fromThreadView(message)), panel, onScreen),
+  // Read on the new page too: its "project / New thread" crumb is drawn on a phone under `threads.phoneHeader: crumb`.
+  Subscription.make(
+    `${panel}/phone-header`,
+    readHeads(heads => heads.phoneHeader).pipe(Stream.map(phoneHeader => wrap(ThreadPanelMessage.LoadedPhoneHeader({ phoneHeader })))),
+  ),
   ...(model.threadView.threadId === ''
     ? [
         Subscription.make(
@@ -1143,10 +1148,6 @@ const subscriptions = <M>(
             Stream.provideService(IslandInstance, { id: panel, live: other => livePanels.includes(other) }),
             Stream.map(({ turnScope }) => wrap(ThreadPanelMessage.ReadTurnScope({ scope: turnScope }))),
           ),
-        ),
-        Subscription.make(
-          `${panel}/phone-header/${model.threadView.threadId}`,
-          readHeads(heads => heads.phoneHeader).pipe(Stream.map(phoneHeader => wrap(ThreadPanelMessage.LoadedPhoneHeader({ phoneHeader })))),
         ),
         Subscription.make(
           `${panel}/edge-bands`,
