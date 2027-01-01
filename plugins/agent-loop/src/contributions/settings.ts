@@ -162,9 +162,13 @@ export const settingsDomain: ContributionDomain = {
               const named = Option.getOrUndefined(
                 yield* resolveSetting({ key: 'agent-loop.agent', threadId: scope.thread, schema: Schema.String, threadOnly: true }),
               )
-              const agent = yield* sources.settings.agent(named).pipe(Effect.catch(() => sources.settings.agent(undefined)))
-              // A thread whose agent asks before every change is never loosened by a remembered folder mode.
-              if (agent.approvalMode === 'ask') return answer
+              const agent = yield* sources.settings.agent(named).pipe(
+                Effect.catch(() => sources.settings.agent(undefined)),
+                Effect.option,
+              )
+              // A thread whose agent asks before every change, or whose agent is unknown, is never loosened by a
+              // remembered folder mode.
+              if (Option.isNone(agent) || agent.value.approvalMode === 'ask') return answer
             }
 
             return { mode: remembered, source: 'project' as const }

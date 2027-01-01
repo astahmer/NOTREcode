@@ -281,7 +281,7 @@
     },
     {
       "id": "code-section",
-      "title": "Settings › Code gathers the settings a coding session needs",
+      "title": "Settings › Code gathers the settings a thread that writes code needs",
       "summary": "Settings › Code lists, in one place and in the order `codeSettingKeys` names, the folder workspaces go in, the branch prefix, whether a thread gets its own workspace, whether the permission mode is remembered per folder and automatic archiving, drawn with the same rows as every settings form; a key no loaded plugin has or whose plugin is off is left out.",
       "surfaces": ["agent"],
       "vision": ["2.29"],

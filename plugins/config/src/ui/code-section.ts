@@ -6,7 +6,7 @@ import { Schema } from 'effect'
 import { codeSettingKeys } from '../ui-metadata.ts'
 
 /**
- * Settings › Code: the settings a coding session needs, drawn by the one settings renderer (`pluginSettings`, the rows
+ * Settings › Code: the settings a thread that writes code needs, drawn by the one settings renderer (`pluginSettings`, the rows
  * of `plugins/config/src/ui/settings-form.ts`) in the order `codeSettingKeys` lists. Keys no loaded plugin has and keys
  * whose plugin is off are left out there, so the section stays useful with a plugin turned off.
  */

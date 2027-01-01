@@ -13,7 +13,7 @@ call the same `config.*` operations.
 
 Recorded CLI sessions: [`plugins/config/artifacts/config-session.txt`](../../plugins/config/artifacts/config-session.txt), and [`plugins/config/artifacts/config-live.txt`](../../plugins/config/artifacts/config-live.txt) (a running `notre serve` applying `notre config set` from another shell, without a restart).
 
-Settings › Code (`plugin:config.code`, under NOTREcode › General) gathers the settings a coding session needs from the plugins that own them, with the same rows as every settings form (`pluginSettings`): `workspace.workspacesDirectory`, `workspace.branchPrefix`, `workspace.autoWorkspace`, `agent-loop.rememberModePerFolder`, `threads.autoArchive` and `threads.archiveAfterMerge`. A key no loaded plugin has or whose plugin is off is left out.
+Settings › Code (`plugin:config.code`, under NOTREcode › General) gathers the settings a thread that writes code needs from the plugins that own them, with the same rows as every settings form (`pluginSettings`): `workspace.workspacesDirectory`, `workspace.branchPrefix`, `workspace.autoWorkspace`, `agent-loop.rememberModePerFolder`, `threads.autoArchive` and `threads.archiveAfterMerge`. A key no loaded plugin has or whose plugin is off is left out.
 
 ## Operations
 

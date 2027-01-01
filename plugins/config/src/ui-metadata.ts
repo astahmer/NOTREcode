@@ -56,7 +56,7 @@ export const codeSettingKeysShown = (keys: ReadonlyArray<string>, available: Rea
   keys.filter(key => available.some(entry => entry.key === key && !entry.off))
 
 /**
- * Settings › Code: the settings a coding session needs (where workspaces go, whether a thread gets its own workspace,
+ * Settings › Code: the settings a thread that writes code needs (where workspaces go, whether a thread gets its own workspace,
  * whether the permission mode is remembered per folder, auto-archiving), gathered from the plugins that own them and
  * drawn by the one settings renderer. Rank 9 keeps Profiles the first config section, whose settings form stays there.
  */
@@ -69,7 +69,7 @@ export const codeSettingsSection = {
   category: 'general',
   rank: 9,
   keywords: 'worktree workspace branch prefix permission mode folder archive merge',
-  description: 'Where sessions work and what they remember.',
+  description: 'Where threads work and what they remember.',
   source: { _tag: 'Island', module: '@notrecode/config/ui/code-section' },
 } satisfies UiContribution
 

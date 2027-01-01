@@ -1760,8 +1760,8 @@
     "annotations.watch": ["members","policies","relay","tracing"],
     "approvals.allowed": ["members","policies","relay","tracing"],
     "approvals.fullAccessAgent": ["policies","tracing"],
-    "approvals.getMode": ["policies","tracing"],
-    "approvals.setMode": ["mcp","policies","self-improve","tracing"],
+    "approvals.getMode": ["agent-loop","policies","tracing"],
+    "approvals.setMode": ["agent-loop","mcp","policies","self-improve","tracing"],
     "approvals.takeBack": ["mcp","members","policies","relay","self-improve","tracing"],
     "approvedCommand.addMachine": ["mcp","policies","self-improve","tracing"],
     "approvedCommand.pending": ["policies","tracing"],
@@ -3262,7 +3262,7 @@
     "workstream.unlink": ["mcp","members","policies","self-improve","tracing"]
   },
   "needs": {
-    "agent-loop": ["runs"],
+    "agent-loop": ["runs","tools"],
     "agent-runtimes": ["agent-loop","runs"],
     "backlog": ["runs","workstream"],
     "backup": ["mcp"],

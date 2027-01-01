@@ -229,7 +229,7 @@ export const resolveSettings = (settings: AgentLoopSettings) => {
     maxBytes: settings.memory?.maxBytes ?? 1_200,
   }
 
-  const agent = (id: string | undefined) => {
+  const agent = (id: string | undefined): Effect.Effect<ResolvedAgent, AgentNotFound> => {
     const found = byId.get(id ?? defaultAgentId)
     if (found) return Effect.succeed(found)
     const known = agents.map(entry => entry.id)

@@ -84,7 +84,7 @@ export interface WorkspaceOptions {
   /** Free bytes on the disk that holds a folder; a test names them, because its host may be short of space. */
   readonly freeDiskBytes?: ((folder: string) => Effect.Effect<number, unknown>) | undefined
   /** Parent directory for `thread-<id>` workspace folders. Default `<project>/../<project name>-threads`. */
-  readonly workspacesDirectory?: string
+  readonly workspacesDirectory?: string | undefined
   /**
    * Parent directory for each generation's shell trailer configs, for example under the installation home, so a process
    * that dies without running its finalizers leaves them where its owner's cleanup removes them. Default the host's

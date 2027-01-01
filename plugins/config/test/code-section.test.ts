@@ -58,7 +58,7 @@ describe('Settings › Code', () => {
         group: 'harness',
         category: 'general',
         plugin: 'config',
-        description: 'Where sessions work and what they remember.',
+        description: 'Where threads work and what they remember.',
         keywords: 'worktree workspace branch prefix permission mode folder archive merge config',
       },
     )
