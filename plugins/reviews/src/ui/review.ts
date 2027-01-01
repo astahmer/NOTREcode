@@ -682,6 +682,8 @@ const styles = {
   removed: css.class({ fontFamily: 'mono', fontSize: 'xs' }),
   /** A summary detail that gives way first when the pane narrows, so the bar keeps one line. */
   aside: css.class({ color: 'fg-subtle', fontSize: 'xs', '@container review-pane (max-width: 720px)': { display: 'none' } }),
+  /** t3code's row keeps `vs main` at every panel width; the narrow-pane fold is the progress toolbar's. */
+  sourceBase: css.class({ '[data-review-toolbar="source"] > &': { display: 'inline' } }),
   subtle: css.class({ color: 'fg-subtle', fontSize: 'xs' }),
   blocks: css.class({ display: 'inline-flex', flex: 'none', gap: 'px' }),
   blockAdd: css.class({ width: '7px', height: '7px', borderRadius: 'xs', backgroundColor: 'success' }),
@@ -1932,14 +1934,15 @@ const sourceSummaryView = ReviewDef.fragment((h, model: ReviewModel, diff: Threa
         .class(styles.sourceToggle)
         .on('click', () => ReviewMessage.ToggledTree())
         .children(h.span.children('Changes'), h.span.class(classes(styles.foldIcon, iconMasks.chevronDown)).attr('aria-hidden', 'true')),
-      ...(base === '' ? [] : [h.span.attr('data-review-base', '').class(styles.aside).children(`vs ${base}`)]),
-      h.span
-        .class(styles.progress)
-        .children(
-          h.span.class(classes(diffColors.added, styles.added)).children(`+${diff.stats.additions}`),
-          h.span.class(classes(diffColors.removed, styles.removed)).children(`−${diff.stats.deletions}`),
-        ),
+      ...(base === '' ? [] : [h.span.attr('data-review-base', '').class(classes(styles.aside, styles.sourceBase)).children(`vs ${base}`)]),
+      // t3code sets the totals at the end of the row, beside the tools.
       h.div.class(styles.summaryEnd).children(
+        h.span
+          .class(styles.progress)
+          .children(
+            h.span.class(classes(diffColors.added, styles.added)).children(`+${diff.stats.additions}`),
+            h.span.class(classes(diffColors.removed, styles.removed)).children(`−${diff.stats.deletions}`),
+          ),
         h.div.class(styles.toolbar).attr('role', 'toolbar').attr('aria-label', 'Diff tools').children(
           tool('refresh', 'Refresh diff', ReviewMessage.Retried(), { marker: 'data-review-refresh' }),
           tool(allOpen ? 'collapse' : 'expand', allOpen ? 'Collapse all files' : 'Expand all files', ReviewMessage.FoldedAll({ open: !allOpen }), {
