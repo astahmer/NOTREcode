@@ -144,7 +144,6 @@ export const builtinPlacements: ReadonlyArray<BuiltinPlacement> = [
   {"id":"comments","enabled":true,"conditional":false,"people":true,"operations":["comments.*"],"requires":["threads"]},
   {"id":"keep-awake","enabled":true,"conditional":false,"people":false,"operations":["keepAwake.status"],"requires":[]},
   {"id":"projects","enabled":true,"conditional":false,"people":false,"operations":["projects.summary"],"requires":[]},
-  {"id":"starters","enabled":true,"conditional":false,"people":false,"operations":["starters.list"],"requires":[]},
   {"id":"side-chat","enabled":true,"conditional":false,"people":false,"operations":["threads.side.*"],"requires":["threads","runs","agent-loop"]},
   {"id":"leftovers","enabled":true,"conditional":false,"people":false,"operations":["leftovers.list","leftovers.preview","leftovers.inspect","leftovers.land","leftovers.abandon","leftovers.keepCopy","leftovers.openSaved","leftovers.lastCleanup","leftovers.remove"],"requires":[]},
   {"id":"activity","enabled":true,"conditional":false,"people":false,"operations":["activity.list","activity.scan"],"requires":[]},

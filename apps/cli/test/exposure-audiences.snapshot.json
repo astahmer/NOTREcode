@@ -624,7 +624,6 @@
     "sharedPanels.set",
     "sharedPanels.show",
     "sharedPanels.watch",
-    "starters.list",
     "threads.archiveHolds",
     "threads.atWork",
     "threads.counts",

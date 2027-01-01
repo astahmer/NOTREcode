@@ -1112,7 +1112,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       }),
       Match.tag('RunAsked', (asked): ShellStep => askedRun(model, asked)),
       Match.tag('LookAsked', (asked): ShellStep => step({ ...model, look: { owner: asked.owner, theme: asked.theme, layout: asked.layout } })),
-      // The first-run card's island reports what the starter tasks wait for and whether the person dismissed it.
+      // The first-run card's island reports whether the empty page's items wait for it and whether the person dismissed it.
       Match.tag('FirstRunChanged', (asked): ShellStep =>
         model.firstRun.open === asked.open && model.firstRun.dismissed === asked.dismissed
           ? step(model)

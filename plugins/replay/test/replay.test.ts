@@ -25,7 +25,7 @@ import {
   threadScreenBuiltins,
 } from '@notrecode/cli-plugin/testing/tui'
 
-const builtins = await loadedBuiltins([...threadScreenBuiltins, 'starters'])
+const builtins = await loadedBuiltins(threadScreenBuiltins)
 
 /**
  * A session recorded through the real loop (`runTui`, a real kernel, a real SQLite home) and replayed through the TUI's
@@ -92,11 +92,9 @@ const maskedMachine = Layer.effect(
 
 const recordSession = Effect.gen(function* () {
   const home = yield* scratchHome({
-    // Starters is off by default and this session's draft asks for its rows: the recording keeps the call it made. The
-    // landing queue ships on and its screens keep reading, so it stays off here: the session has to fall quiet to settle.
+    // The landing queue ships on and its screens keep reading, so it stays off here: the session has to fall quiet to settle.
     plugins: {
       builtin: {
-        starters: { enabled: true },
         'integration-queue': { enabled: false },
         'agent-loop': { config: { agents: [{ id: 'default', tools: [], approvalMode: 'ask' }] } },
       },
@@ -192,11 +190,9 @@ const answers = (record: ReplayRecord, call: string): boolean => (record.kind ==
 
 const recordInterruption = Effect.gen(function* () {
   const home = yield* scratchHome({
-    // Starters is off by default and this session's draft asks for its rows: the recording keeps the call it made. The
-    // landing queue ships on and its screens keep reading, so it stays off here: the session has to fall quiet to settle.
+    // The landing queue ships on and its screens keep reading, so it stays off here: the session has to fall quiet to settle.
     plugins: {
       builtin: {
-        starters: { enabled: true },
         'integration-queue': { enabled: false },
         'agent-loop': { config: { agents: [{ id: 'default', tools: ['demo.wait'] }] } },
       },

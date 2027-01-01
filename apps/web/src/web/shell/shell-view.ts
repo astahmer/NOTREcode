@@ -644,7 +644,7 @@ export const makeShellView = (options: ShellViewOptions) => {
                   ...seat,
                   ...threadRegionExtra({ name, runId: threadView.runId, panel }),
                 },
-          // The first-run card is the empty page's one prompt: while it is on screen the starter tasks wait (VISION §2.13),
+          // The first-run card is the empty page's one prompt: while it is on screen the items gated on `firstRun` wait (VISION §2.13),
           // and on a page from another machine (every phone) they wait for the host's missing step, which that line reports too.
           // `phone` and `host` (the paired server the thread will run on) are for `when` too: neither mounts an item anew.
           // A new thread is a draft until its first send: what only a thread with turns draws stays out (`threadScope`).

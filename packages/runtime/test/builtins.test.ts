@@ -256,7 +256,6 @@ describe('built-in plugins', () => {
               'cli-repl',
               'keep-awake',
               'projects',
-              'starters',
               'side-chat',
               'leftovers',
               'activity',

@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { presentation } from '@notrecode/cli-plugin/presentation'
-import { ConfigProvider, Effect, Layer, Path, Schema, type Scope, Stdio, Stream } from 'effect'
+import { ConfigProvider, Effect, Layer, Schema, type Scope, Stdio, Stream } from 'effect'
 import { exposedManifest } from '../src/exposed/manifest.ts'
 import { bufferedOutput } from '../src/output.ts'
 import { withCliRuntime } from '../src/runtime.ts'
@@ -127,34 +127,6 @@ describe('the preview groups draw a screen, not a dump', () => {
         assert.notInclude(clean.output, '\t', 'a leftover line is not a tab row')
       }),
     // One in-process CLI boot.
-    20_000,
-  )
-
-  live(
-    'notre starters names each task and the prompt picking it writes',
-    () =>
-      Effect.gen(function* () {
-        const dirs = yield* scratch
-        const path = yield* Path.Path
-        // The starters answer the owner's page alone by default: `everywhere` gives the CLI its screen.
-        yield* dirs.writeFile(
-          path.join(dirs.home, 'config.json'),
-          JSON.stringify({ plugins: { builtin: { starters: { enabled: true, config: { screens: 'everywhere' } } } } }),
-        )
-        yield* seedManifest(dirs)
-        const tasks = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['starters'] })
-        assert.isTrue(tasks.success, tasks.output)
-        const drawn = lines(tasks)
-        assert.match(drawn[0] ?? '', /^project \S+$/u, 'the screen says which project the tasks are about')
-        assert.notInclude(tasks.output, '\t', 'a task is two indented lines, not a tab row')
-        // Every task is a title, then the prompt under it, so a long prompt reads as prose rather than a wide row.
-        const titled = drawn.filter(line => /^\S/u.test(line))
-        assert.isAtLeast(titled.length, 2, 'a title starts a task and nothing else starts at column one')
-        for (const line of drawn.slice(1)) {
-          if (line !== '' && !/^\S/u.test(line)) assert.match(line, /^ {2}\S/u, 'a task body is indented under its title')
-        }
-      }),
-    // One in-process CLI boot that derives the tasks from the scratch project.
     20_000,
   )
 

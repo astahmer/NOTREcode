@@ -172,7 +172,7 @@ export const archiveConnection = Effect.fn('archive connection')(function* (opti
     })
 
   /**
-   * A recorded failure of a call made by id (`starters.list`, `ui.statusItems`, a screen's own operation) keeps its tag
+   * A recorded failure of a call made by id (`ui.statusItems`, a screen's own operation) keeps its tag
    * too: the plugin the session ran without hides its rows instead of drawing a banner, so a drift here would replay a
    * `Failed` the session never showed. This build knows no error Schema for a by-id call, so the failure is one the
    * kernel classifies, and anything else is drift.

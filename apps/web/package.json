@@ -107,7 +107,6 @@
     "@notrecode/skill-bench": "workspace:*",
     "@notrecode/skills": "workspace:*",
     "@notrecode/spaces": "workspace:*",
-    "@notrecode/starters": "workspace:*",
     "@notrecode/task-collab": "workspace:*",
     "@notrecode/team": "workspace:*",
     "@notrecode/terminal": "workspace:*",

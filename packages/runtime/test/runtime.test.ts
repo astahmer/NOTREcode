@@ -173,7 +173,6 @@ describe('local profile', () => {
               'cli-repl',
               'keep-awake',
               'projects',
-              'starters',
               'side-chat',
               'leftovers',
               'activity',

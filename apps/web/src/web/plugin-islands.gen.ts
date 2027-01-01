@@ -204,7 +204,6 @@ export const pluginIslands = {
   '@notrecode/skill-bench/ui/arena': () => import('@notrecode/skill-bench/ui/arena'),
   '@notrecode/skills/ui/skills': () => import('@notrecode/skills/ui/skills'),
   '@notrecode/spaces/ui/spaces': () => import('@notrecode/spaces/ui/spaces'),
-  '@notrecode/starters/ui/starters': () => import('@notrecode/starters/ui/starters'),
   '@notrecode/task-collab/ui/tasks': () => import('@notrecode/task-collab/ui/tasks'),
   '@notrecode/team/ui/team': () => import('@notrecode/team/ui/team'),
   '@notrecode/terminal/ui/local': () => import('@notrecode/terminal/ui/local'),
