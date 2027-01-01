@@ -65,6 +65,8 @@ const branchPlaces = new Map(
     'plugins/pr-cockpit/src/ui/pull-request-detail/pull-request-detail-view.ts': 1,
     // The timeline's branch events: force push, base ref change, head ref deleted or restored.
     'plugins/pr-cockpit/src/ui/pull-request-review/timeline-view.ts': 1,
+    // `web.startWorks: branch`: the new thread's start bar names the branch it works on (t3code's).
+    'plugins/threads/src/ui/start-bar-component.ts': 1,
     // The Linked pull requests empty state names the thread's branch.
     'plugins/pr-cockpit/src/ui/thread-pull-requests/thread-pull-requests-view.ts': 1,
   }),

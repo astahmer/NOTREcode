@@ -26,6 +26,9 @@ import {
   copyFolderCommand,
 } from './ui-metadata.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+/** The reads `registeredProject` makes: the installation's own project and the registered ones. */
+const projectReads = { info: 'runtime.info', list: 'projects.list' } as const
+
 
 /**
  * `host-open`: the thread header's Open split button, server side. `machine.editors` lists the editors this machine has
@@ -133,7 +136,7 @@ export const makeHostOpenPlugin = (options: HostOpenPluginOptions = {}) =>
        */
       const targetOf = (input: { readonly thread?: string | undefined; readonly project?: string | undefined }, relative: string) =>
         Effect.gen(function* () {
-          const on = yield* threadOrProject(input).pipe(Effect.provideService(FileSystem.FileSystem, fs))
+          const on = yield* threadOrProject(projectReads, input).pipe(Effect.provideService(FileSystem.FileSystem, fs))
           if (on.kind === 'thread') {
             const invocation = yield* CurrentInvocation
             const resolve = yield* makeResolver.pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.provideService(Path.Path, path))

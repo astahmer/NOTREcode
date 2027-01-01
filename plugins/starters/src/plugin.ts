@@ -9,6 +9,9 @@ import { deriveStarters } from './derive.ts'
 import { readFacts } from './facts.ts'
 import type { StarterScreens } from './screens.ts'
 import { starterSuggestions, startersSlot } from './ui-metadata.ts'
+/** The reads `registeredProject` makes: the installation's own project and the registered ones. */
+const projectReads = { info: 'runtime.info', list: 'projects.list' } as const
+
 
 /**
  * Three starter tasks for an empty thread (VISION §2.14). The project comes from the installation (`runtime.info`), or is
@@ -19,7 +22,7 @@ import { starterSuggestions, startersSlot } from './ui-metadata.ts'
 
 /** The project a caller named, when it is registered (`registeredProject`); any other folder is refused. */
 const knownProject = (project: string, own: string | null) =>
-  Effect.flatMap(registeredProject(project, own), known =>
+  Effect.flatMap(registeredProject(projectReads, project, own), known =>
     known === null ? Effect.fail(new StartersProjectNotFound({ project, hint: unregisteredProjectHint })) : Effect.succeed(known),
   )
 
@@ -44,7 +47,7 @@ export const startersPlugin = (dependencies: StartersDependencies = {}) => {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
 
-      const project = dependencies.project ?? installationProject
+      const project = dependencies.project ?? installationProject(projectReads)
       // One read per project: pages that ask at once share it, and a read that failed is not kept.
       const tasksOf = yield* Cache.makeWith(
         (root: string) => Effect.map(readFacts({ fs, path, root }), facts => ({ tasks: deriveStarters(facts), unreadable: facts.unreadable })),

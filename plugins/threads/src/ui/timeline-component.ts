@@ -1883,8 +1883,11 @@ const styles = {
     '& > :has([data-meta-end])': { order: 1, marginLeft: 'auto' },
     // `web.replyMeta: hidden` on a wide screen: the newest answer's Copy waits for the hover too, as every other message's
     // does (t3code's replies end with their words).
-    '[data-reply-meta="hidden"] [data-turn]:not(:hover) &[data-last="true"]:not(:focus-within, :has([aria-expanded="true"]), :has([data-meta-pinned]))':
-      { opacity: 0, touch: { opacity: 1 }, phone: { opacity: 1 } },
+    // A touch screen has no hover to wait for, so the rule rides the `hoverable` media.
+    hoverable: {
+      '[data-reply-meta="hidden"] [data-turn]:not(:hover) &[data-last="true"]:not(:focus-within, :has([aria-expanded="true"]), :has([data-meta-pinned]))':
+        { opacity: 0, phone: { opacity: 1 } },
+    },
     // `web.replyMeta: hidden` on a phone: an answer's row lines up under its words, as t3code's does. The 44 px target
     // centres a 16 px icon 14 px in; pulled back 8 px, the icon starts 6 px after the text's edge, t3code's inset.
     '[data-reply-meta="hidden"] [data-turn="agent"] > &': { phone: { marginLeft: '-8px' } },

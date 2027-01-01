@@ -95,6 +95,9 @@ import type { VcsFileChange } from './vcs-contracts.ts'
 import { JjState } from '@notrecode/runtime-contracts/jj-state'
 import { PersonGate, type PersonGateStep } from '@notrecode/runtime-contracts/person-only'
 import { TextKit } from '@notrecode/runtime-contracts/text'
+/** The reads `registeredProject` makes: the installation's own project and the registered ones. */
+const projectReads = { info: 'runtime.info', list: 'projects.list' } as const
+
 
 /**
  * Which project a `workspaces.create` or `workspaces.recipe` call acts on, and where that answer came from: a refusal
@@ -1487,7 +1490,7 @@ export const workspaceContributions = ({
       run: input =>
         Effect.gen(function* () {
           // A registered project only, resolved here; the folder answered is the server's, never the caller's spelling.
-          const target = yield* threadOrProject({ project: input.project }).pipe(Effect.provideService(FileSystem.FileSystem, fs))
+          const target = yield* threadOrProject(projectReads, { project: input.project }).pipe(Effect.provideService(FileSystem.FileSystem, fs))
           const folder = target.kind === 'project' ? target.folder : input.project
           const last = yield* projectFigures(folder)
 

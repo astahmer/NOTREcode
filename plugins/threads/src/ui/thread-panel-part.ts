@@ -2056,7 +2056,7 @@ const styles = {
       },
       '& [data-part="composer-bar"]': { paddingTop: 1 },
       // No grip on its top edge until the pointer or the keyboard reaches it: t3code's card has a plain edge.
-      '& [data-part="composer-resize"]:not(:hover, :focus-visible)::after': { opacity: 0 },
+      hoverable: { '& [data-part="composer-resize"]:not(:hover, :focus-visible)::after': { opacity: 0 } },
     },
     // While the run card asks a question, its choices are the field that counts: the composer steps back (flat, hairline)
     // until the person reaches for it.

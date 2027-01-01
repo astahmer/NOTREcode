@@ -9,6 +9,9 @@ import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { projectScriptsList, projectScriptsRun, projectScriptsStop, ScriptNotFound, T3JsonInvalid } from './contracts.ts'
 import type { ProjectScript, ProjectScriptsOptions } from './settings.ts'
 import { runProjectScriptCommand, runScriptCommand, scriptsMenu } from './ui-metadata.ts'
+/** The reads `registeredProject` makes: the installation's own project and the registered ones. */
+const projectReads = { info: 'runtime.info', list: 'projects.list' } as const
+
 
 /**
  * `project-scripts`: the run actions a project declares, run under the process supervisor. The scripts come from the
@@ -202,7 +205,7 @@ export const makeProjectScriptsPlugin = (options: ProjectScriptsOptions = {}) =>
           strength: 'default',
           run: input =>
             Effect.gen(function* () {
-              const named = input.project === undefined ? undefined : yield* threadOrProject({ project: input.project })
+              const named = input.project === undefined ? undefined : yield* threadOrProject(projectReads, { project: input.project })
               const scripts = yield* effectiveScripts(named?.kind === 'project' ? named.folder : undefined)
 
               return { scripts: scripts.map(script => ({ ...script, process: processOf(script) })) }
@@ -215,7 +218,7 @@ export const makeProjectScriptsPlugin = (options: ProjectScriptsOptions = {}) =>
             Effect.gen(function* () {
               const kernel = yield* Kernel
               if (input.project !== undefined) {
-                const named = yield* threadOrProject({ thread: input.thread, project: input.project })
+                const named = yield* threadOrProject(projectReads, { thread: input.thread, project: input.project })
                 const folder = named.kind === 'project' ? named.folder : input.project
                 const script = yield* find(yield* effectiveScripts(folder), input.id)
                 const process = yield* kernel.invoke(processesStart, { name: processOf(script), command: script.command, cwd: folder })
