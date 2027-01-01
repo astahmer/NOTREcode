@@ -1,0 +1,77 @@
+---
+work: plan
+id: 9h7pr8jd
+workstream: rcjhw814
+short: UX writing
+audience: internal
+---
+
+# Every text in the glossary's words, with the right number of them
+
+The owner asked (2027-01-01): "now that the glossary PR has been merged; we also want to start 1 opus 5.5 subagent to
+plan & rewrite every text/messages we have everywhere to use that glossary properly and also to strive to get a very good
+UX by using the right amount of words and not a surplus (or a lack of). im sure there are a lot of places where we could
+reduce the number of words/phrases & have a better UX overall; just by having a better wording. lets go. btw dont run
+many verifications for now so we can focus on building stuff without overloading the machine. we will run most of the
+verifications steps afterwards. code changes first"
+
+Follows [terminology.md](terminology.md): the words come from [GLOSSARY.md](../../GLOSSARY.md); this pass fixes how many
+of them a string uses. Verification is deferred by the owner: every line below says "rewritten, not verified yet" until
+the checks under ^83d8jwkg pass.
+
+Resume here: bookmark `ux-writing/rewrite`; the next open line below, top to bottom.
+
+## Writing rules
+
+1. The glossary word and verb, always; no synonym. A concept with no row gets one in GLOSSARY.md in the same revision.
+2. Lead with what the person needs: the result, then the one next step. Delete a sentence that repeats the title, the
+   label or the control, or explains how it works inside.
+3. Labels 1-3 words. Buttons: a verb, plus its object when the object is not obvious. Setting descriptions: one
+   sentence; a second only for a consequence the person would regret missing. Empty state: what goes here, plus one
+   action. Error: what happened, plus what to do.
+4. Sentence case, active voice, present tense, plain words. No filler (please, simply, just, successfully, in order to,
+   currently, note that), no apology, no exclamation mark.
+5. Too short is a fault too: keep the words that prevent a wrong click, name what a destructive action deletes, and keep
+   the recovery path of every error (AGENTS.md, Writing plugins 4). Never drop a unit, default, limit, security or cost
+   warning, nor the "runs only when the person asked" and explicit opt-in clauses of operation descriptions.
+6. Shortened visible text keeps a meaningful accessible name. Placeholders and interpolations stay intact. Synonyms stay
+   in search `keywords`.
+7. Text only: no behaviour, layout, identifier, operation id, setting key or stored format changes. A fix that needs
+   more than words is one line under "Needs more than words".
+8. Refined against real strings: "This setting…", "Whether to…", "Allows you to…" openings go; a description starts with
+   what the thing does or shows ("Shows…", "Sends…"). "Click"/"tap" become the control's own verb. A parenthesis that
+   restates the label goes.
+
+## Areas, in the order a person reads them
+
+- [x] a. Web shell, thread, composer, thread list, inbox, permission requests, questions: 18 strings; rewritten, not verified yet ^exc6hv7j
+- [ ] b. Empty, loading and error states, toasts, notifications, confirm dialogs ^d5sg93sa
+- [ ] c. Settings: titles and descriptions ^sf3gqaqy
+- [ ] d. Onboarding, accounts, plugins page ^w971msss
+- [ ] e. Every other plugin panel ^tz8vkvkf
+- [ ] f. CLI help, output and errors; TUI ^d8abbvcd
+- [ ] g. Operation and field descriptions (agents pay tokens: trim hard, keep every constraint) ^zdde8rne
+- [ ] h. READMEs and docs/ ^xktr33dq
+
+## Left alone
+
+- `packs/notret3`, `packs/notrecodex`, `packs/notreclaude` and their look and theme code: they copy t3code, Codex and
+  Claude on purpose.
+- `plugins/drop*` and the any-plugin-off work ([drop-finish.md](drop-finish.md), [any-plugin-off.md](any-plugin-off.md)).
+- The config scope-to-layer rename (^k7zq3c9w) and the open decisions under ^37ds81b2: today's wording stays.
+- [ ] After the open PRs merge (notret3/pack, notrecodex/pack, notreclaude/pack, instance-invites-s1 on `fork`), the
+      strings of these files, skipped because those branches change them: see the list below ^m0s4wm6d
+
+Files skipped for the open PRs: `plugins/tools-core/src/ui-metadata.ts` and `plugins/usage/src/ui-metadata.ts` (region title "message box" → "composer"), `plugins/web-preferences/src/regions-page.ts` ("In/Under the message box"), `plugins/mcp/src/plugin.ts` ("the message box of the web app"), and most of `apps/web/src/web/shell/`, `plugins/threads/src/ui/` rail and thread-list files
+
+## Needs more than words
+
+(filled per area)
+
+## Verify afterwards
+
+- [ ] Deferred by the owner: `node --run test:remote -- preflight` on the tip (registrations and generated files
+      change), the unit files that quote a changed string (`vitest related` over the stack), the system tests that
+      quote one, `node --run regen` (generated CLI tables, `docs/reference/*`), `node --run proofs:generate`, the boot
+      rows and feature map, `apps/cli/build.ts --no-binaries` for the CLI help, and one visual review (desktop and
+      phone) of every changed screen ^83d8jwkg

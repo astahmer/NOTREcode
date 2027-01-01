@@ -21,7 +21,7 @@ const closed = (resolution: NotificationClosed['resolution']) =>
 const targetFailure = () =>
   new NotificationActionFailed({
     message: 'The source operation did not complete the notification action.',
-    hint: 'Open the source directly to check its current state before trying again.',
+    hint: 'Open the source to check its state, then retry.',
   })
 
 const sameDescriptor = (left: NotificationAction, right: NotificationAction) =>

@@ -2367,7 +2367,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
       if (question.status !== 'open' && !late)
         return yield* new QuestionRefused({
           message: `question ${question.id} is already ${question.status}`,
-          hint: 'Nothing to answer; ask the agent again in the thread if needed.',
+          hint: 'Nothing to answer; ask the agent again in the thread.',
         })
       const proposal = question.proposal?.messageId === input.fromMessageId ? question.proposal : undefined
       if (input.fromMessageId !== undefined) {

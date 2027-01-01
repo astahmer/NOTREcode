@@ -191,7 +191,7 @@ describe('a named picture the server will not read for the page', () => {
           id: 'sha256:0123456789abcdef',
           mediaType: 'text/html',
           name: 'compare.html',
-          hint: 'Press the file to open it in File preview.',
+          hint: 'Open it in File preview.',
         }),
       )
       const shot = yield* loadImage(client, { uri: 'artifact:sha256:fedcba9876543210', threadId: 't1', size: 'thumbnail' })

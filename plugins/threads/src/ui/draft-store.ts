@@ -78,7 +78,7 @@ const device = Effect.tryPromise({
   catch: cause =>
     new DeviceStorageClosed({
       message: 'Device storage could not open.',
-      hint: 'You can still send now or reload and reattach the files.',
+      hint: 'Send now, or reload and attach the files again.',
       cause: String(cause),
     }),
 }).pipe(
@@ -261,7 +261,7 @@ const writeDraft = (threadId: string, saved: Saved) => {
     )
   } catch {
     volatile.set(threadId, saved)
-    if (saved.pending.length) warn(threadId, 'Device storage is full or unavailable. You can still send now or free space and reattach the files.')
+    if (saved.pending.length) warn(threadId, 'Device storage is full or unavailable. Send now, or free space and attach the files again.')
   }
 }
 

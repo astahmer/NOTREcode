@@ -58,7 +58,7 @@ const holdingDriftedWatches = (client: TransportClient): TransportClient => ({
                   kind: 'contract',
                   message: `${operation.id} was not sent: the server was updated`,
                   // A reload that brings this back means the server serves a web build older than itself (`notre serve` says so).
-                  hint: 'Reload the page to continue. If it says this again after a reload, rebuild the web UI on the server (`node apps/web/src/build.ts` in its checkout), then reload.',
+                  hint: 'Reload the page. If this comes back, rebuild the web UI on the server (`node apps/web/src/build.ts` in its checkout) and reload.',
                 }),
               ),
         ),

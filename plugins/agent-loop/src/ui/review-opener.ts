@@ -108,7 +108,7 @@ const Opener = Html.component({
       )
     },
     Answered: ($, { threadId }) => {
-      toasts.show({ message: 'That is answered already: nothing is left to look at' })
+      toasts.show({ message: 'Already answered' })
       return $.evolve({ opened: $.model.opened + 1 }).emit(IslandEvents.RunCommand({ command: 'thread.open', input: { threadId } }))
     },
     Unknown: ($, { threadId }) => $.emit(IslandEvents.RunCommand({ command: 'thread.open', input: { threadId } })),

@@ -85,8 +85,8 @@ class PathImageUnread extends Schema.TaggedError<PathImageUnread>()('PathImageUn
 export const pathReadFailure = <E>(error: E, path: string): E | PathImageUnread =>
   typeof error === 'object' && error !== null && '_tag' in error && error._tag === 'OperationDenied' && 'by' in error && error.by === 'transport'
     ? new PathImageUnread({
-        message: `${path}: this server does not read files for this page (its file tools are off, or not open to this page)`,
-        hint: 'start the server in the thread’s project folder so its file tools load, or ask the agent to show the picture (an agent’s pictures are copied for every page)',
+        message: `${path}: this server does not read files for this page`,
+        hint: 'start the server in the thread’s project folder, or ask the agent to show the picture',
       })
     : error
 
@@ -210,7 +210,7 @@ export const loadImage = Effect.fn('image load')(function* (
 
 const notAPicture = (id: string, artifact: { readonly mediaType: string; readonly name: string | null }) =>
   Effect.fail(
-    new NotAPicture({ id, mediaType: artifact.mediaType, name: artifact.name ?? id.slice(0, 12), hint: 'Press the file to open it in File preview.' }),
+    new NotAPicture({ id, mediaType: artifact.mediaType, name: artifact.name ?? id.slice(0, 12), hint: 'Open it in File preview.' }),
   )
 
 class ImageNotSent extends Schema.TaggedError<ImageNotSent>()('ImageNotSent', { message: Schema.String, hint: Schema.String }) {}

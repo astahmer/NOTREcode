@@ -1538,7 +1538,7 @@ export const VisualReviewNoDeps = VisualReviewDef.make({
           h.textarea
             .class(styles.field)
             .attr('aria-label', 'What should change')
-            .attr('placeholder', 'What should change? You can leave this empty.')
+            .attr('placeholder', 'What should change? (optional)')
             .attr('data-review-words', '')
             .attr('readonly', open ? undefined : '')
             .value(model.words[index] ?? words)

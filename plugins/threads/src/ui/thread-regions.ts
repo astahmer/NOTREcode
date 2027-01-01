@@ -163,14 +163,14 @@ export const threadCoreItems: ReadonlyArray<ThreadSlotItem> = [
   {
     ...coreItem(ThreadRegions.composerStart, 'core:quota', 250, inRow),
     title: 'Auto-retry',
-    destinations: [{ slot: ThreadRegions.composerMeter, title: 'footer under the message box' }],
+    destinations: [{ slot: ThreadRegions.composerMeter, title: 'footer under the composer' }],
     hideable: { peer: { slot: ThreadRegions.composerMeter, id: 'core:quota' } },
   },
   // t3code's folder chip, quiet: where an open thread runs (a new thread picks it in the start bar).
   {
     ...coreItem(ThreadRegions.composerStart, 'core:folder', 300, inRow),
     title: 'Folder',
-    destinations: [{ slot: ThreadRegions.composerMeter, title: 'footer under the message box' }],
+    destinations: [{ slot: ThreadRegions.composerMeter, title: 'footer under the composer' }],
     hideable: { peer: { slot: ThreadRegions.composerMeter, id: 'core:folder' } },
   },
   // Status: the rows folded into the thread's one line, reachable when there is no line too.
@@ -190,13 +190,13 @@ export const threadCoreItems: ReadonlyArray<ThreadSlotItem> = [
   {
     ...coreItem(ThreadRegions.composerMeter, 'core:folder', 100, onMeter),
     title: 'Folder',
-    destinations: [{ slot: ThreadRegions.composerStart, title: 'message box' }],
+    destinations: [{ slot: ThreadRegions.composerStart, title: 'composer' }],
     hideable: { peer: { slot: ThreadRegions.composerStart, id: 'core:folder' } },
   },
   {
     ...coreItem(ThreadRegions.composerMeter, 'core:quota', 300, onMeter),
     title: 'Auto-retry',
-    destinations: [{ slot: ThreadRegions.composerStart, title: 'message box' }],
+    destinations: [{ slot: ThreadRegions.composerStart, title: 'composer' }],
     hideable: { peer: { slot: ThreadRegions.composerStart, id: 'core:quota' } },
   },
   coreItem(ThreadRegions.composerDock, 'core:live', 100, undefined, true),

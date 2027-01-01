@@ -1613,7 +1613,7 @@ export const QuestionsNoDeps = QuestionsDef.make({
             h.div
               .class(styles.empty)
               .attr('data-questions-empty', '')
-              .children('Nothing asked yet. An agent asks with `questions.ask`, and its question waits for your answer here.'),
+              .children("Nothing asked yet. An agent's questions wait here for your answer."),
             tally,
           )
       if (shown.length === 0)

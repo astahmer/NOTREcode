@@ -44,7 +44,7 @@ export const bootFailureView = (input: { readonly error: unknown; readonly secur
       `Or tunnel it to loopback: \`ssh -N -L ${port}:127.0.0.1:${port} <user>@<this host>\`, then open http://127.0.0.1:${port}.`,
       'Then run `notre web sign-in` and open the new link.',
     ],
-    hint: 'A browser only exposes the APIs this page needs (WebCrypto, the clipboard, service workers) on https, localhost or a tailnet HTTPS origin; plain HTTP on a LAN address has none of them.',
+    hint: 'Open it over https, on localhost or on a tailnet HTTPS address: on plain HTTP the browser turns off WebCrypto, the clipboard and service workers.',
   }
 }
 
