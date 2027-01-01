@@ -1956,8 +1956,9 @@ const styles = {
     // On phones, More reveals this row in the composer so even a wrapped row reserves its full height.
     phoneLayout: { display: 'none' },
     '[data-wb-focus] &': { display: 'none' },
-    // A line whose items are all hidden (`web.regions`) takes no room: t3code's box stands 20 px over the page's foot.
-    '&:not(:has([data-ui-item] > *))': { display: 'none' },
+    // `web.composerPadding: roomy` (t3code's box): a line whose items are all hidden (`web.regions`) takes no room, so the
+    // box stands 20 px over the page's foot.
+    '[data-composer-padding="roomy"] &:not(:has([data-ui-item] > *))': { display: 'none' },
     // Spelled whole: nested under `phoneLayout`, the panel's selector would land before `[data-phone]`, not inside it.
     '&:is([data-phone] *):has([data-ui-moved])': { display: 'flex' },
     '&:is([data-phone] [data-thread-panel]:not(:has([data-meter-toggle] > input:checked)) *):has([data-ui-moved]) [data-ui-item]:not([data-ui-moved])': {
