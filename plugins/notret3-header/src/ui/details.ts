@@ -273,7 +273,7 @@ export const ThreadDetailsNoDeps = Def.make({
         h.div
           .class(styles.row)
           .attr('data-details-row', 'host')
-          .children(icon('database'), h.span.class(classes(styles.label, truncate)).children(where?.machine ?? 'This machine')),
+          .children(icon('server'), h.span.class(classes(styles.label, truncate)).children(where?.machine ?? 'This machine')),
         ...(where === null
           ? []
           : [
@@ -288,7 +288,7 @@ export const ThreadDetailsNoDeps = Def.make({
                 .attr('data-details-row', 'editor')
                 .attr('disabled', where.editor === null ? '' : undefined)
                 .on('click', DetailsMessage.OpenedEditor())
-                .children(icon('link'), h.span.class(classes(styles.label, truncate, styles.muted)).children('Open in editor'), chevron()),
+                .children(icon('externalLink'), h.span.class(classes(styles.label, truncate, styles.muted)).children('Open in editor'), chevron()),
             ]),
         ...(script === null
           ? []

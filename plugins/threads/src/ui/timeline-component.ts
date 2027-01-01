@@ -4617,7 +4617,7 @@ export const Timeline = TimelineDef.make({
                   .class(styles.foldSummary)
                   .attr('data-part', 'fold-actions')
                   .children(
-                    h.span.class(iconMasks.wrench).attr('aria-hidden', 'true'),
+                    h.span.class(iconMasks.hammer).attr('aria-hidden', 'true'),
                     h.span.class(truncate).children(
                       ToolViews.groupLabel({
                         tools: item.tools,

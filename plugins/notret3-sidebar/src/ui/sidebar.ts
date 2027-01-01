@@ -299,7 +299,7 @@ const rowView = SidebarDef.fragment((h, model: SidebarModel, row: SidebarRow, pl
       h.span
         .class(classes(styles.line, styles.meta))
         .attr('data-sidebar-meta', '')
-        .children(glyph(h, model, 'monitor', styles.small), row.host, row.model === '' ? h.span : h.span.class(styles.model).children(row.model)),
+        .children(glyph(h, model, 'server', styles.small), row.host, row.model === '' ? h.span : h.span.class(styles.model).children(row.model)),
     )
   if (place === null) return h.li.key(row.id).class(styles.item).children(button)
   const moves = model.arranging
