@@ -2058,6 +2058,8 @@ const styles = {
   cardInline: css.class({
     '[data-phone-composer="inline"] [data-phone] [data-thread-empty="false"] &': {
       '& [data-part="composer-editor"]': { minHeight: '22.75px', paddingRight: '56px' },
+      // The placeholder stands over the padding box, so it stops short of Send instead of under it.
+      '& [data-part="composer-editor"][data-empty="true"]::before': { maxWidth: 'calc(100% - 88px)' },
       // The item's wrappers are `display: contents` and take no position: the seat holding the button does.
       '& [data-part="composer-bar"] [data-ui-item="core:send"] [data-part="composer-seat"]': {
         position: 'absolute',
