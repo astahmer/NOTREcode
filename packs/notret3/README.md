@@ -107,7 +107,9 @@ NOTREcode scripts, and these settings that match t3code:
   Browser, Devices, Scheduled tasks; Code; Connections); every other section
   follows under Plugins. A phone shows an icon rail beside the section
 - `web.timeDividers`: no day and time lines between messages
-- `web.composerFocus`: the message box keeps a quiet border when focused
+- `web.composerFocus`: the message box keeps its resting border when focused
+- `web.composerPadding`: the message box keeps t3code's room, the words 16 px
+  in on two lines
 - `web.tintOwnMessages`: your messages take a neutral fill
 - `web.modelNames`: the model chip names the model without its provider path
 - `threads.newPageHeading`, `threads.newPageQuestion`, `threads.newPageMark`

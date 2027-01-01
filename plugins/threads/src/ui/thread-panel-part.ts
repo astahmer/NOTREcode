@@ -1941,6 +1941,8 @@ const styles = {
     // On phones, More reveals this row in the composer so even a wrapped row reserves its full height.
     phoneLayout: { display: 'none' },
     '[data-wb-focus] &': { display: 'none' },
+    // A line whose items are all hidden (`web.regions`) takes no room: t3code's box stands 20 px over the page's foot.
+    '&:not(:has([data-ui-item] > *))': { display: 'none' },
     // Spelled whole: nested under `phoneLayout`, the panel's selector would land before `[data-phone]`, not inside it.
     '&:is([data-phone] *):has([data-ui-moved])': { display: 'flex' },
     '&:is([data-phone] [data-thread-panel]:not(:has([data-meter-toggle] > input:checked)) *):has([data-ui-moved]) [data-ui-item]:not([data-ui-moved])': {
@@ -1979,8 +1981,22 @@ const styles = {
   }),
   /** DSH's composer card (its chrome is `PluginComposer.card`, shared with the question form): this card's states only. */
   card: css.class({
-    // `web.composerFocus: quiet` (t3code's box): the lighter border alone says where the caret is.
-    '[data-composer-focus="quiet"] &': { '&:focus-within': { outlineWidth: 0 } },
+    // `web.composerFocus: quiet` (t3code's box): no ring and no lighter border; the caret alone says where typing goes, as
+    // t3code's box keeps its resting white/0.08 edge when focused.
+    '[data-composer-focus="quiet"] &': { '&:focus-within': { outlineWidth: 0, borderColor: 'border-strong' } },
+    // `web.composerPadding: roomy` (t3code's box): the words 16 px in on two 22.75 px lines, the bar 8 px around its
+    // 32 px buttons, 112 px in all.
+    '[data-composer-padding="roomy"] &': {
+      '& [data-part="composer-editor"]': {
+        boxSizing: 'content-box',
+        paddingTop: 2,
+        paddingInline: 2,
+        paddingBottom: 0,
+        minHeight: '46px',
+        lineHeight: '22.75px',
+      },
+      '& [data-part="composer-bar"]': { paddingTop: 1 },
+    },
     // While the run card asks a question, its choices are the field that counts: the composer steps back (flat, hairline)
     // until the person reaches for it.
     '&[data-quiet="true"]:not(:focus-within)': { borderColor: 'border', backgroundColor: 'bg', boxShadow: 'none' },

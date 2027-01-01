@@ -22,6 +22,8 @@ export const pageLooks = [
   { key: 'web.timeDividers', attribute: 'data-time-dividers', values: ['shown', 'hidden'] },
   /** The message box with the focus (`web.composerFocus`): the focus ring, or a lighter border alone. */
   { key: 'web.composerFocus', attribute: 'data-composer-focus', values: ['ring', 'quiet'] },
+  /** The message box's inset (`web.composerPadding`): snug, or t3code's roomier two-line box. */
+  { key: 'web.composerPadding', attribute: 'data-composer-padding', values: ['snug', 'roomy'] },
   /** The new-thread page's row under the message box (`web.startRow`): every chip at the start, or the folder at the start and the rest at the end. */
   { key: 'web.startRow', attribute: 'data-start-row', values: ['packed', 'spread'] },
   /** The model chip's name (`web.modelNames`): the whole id, or its last part alone. */

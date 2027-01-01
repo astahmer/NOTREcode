@@ -184,8 +184,15 @@ const WebConfig = Schema.Struct({
   composerFocus: Schema.optionalKey(
     Schema.Literals(['ring', 'quiet']).annotate({
       description:
-        'How the message box shows it has the focus: `ring` draws the focus ring around it, `quiet` only lightens its border. Every open page follows a change.',
+        'How the message box shows it has the focus: `ring` draws the focus ring around it, `quiet` draws neither ring nor a lighter border, only the caret. Every open page follows a change.',
       default: 'ring',
+    }),
+  ),
+  composerPadding: Schema.optionalKey(
+    Schema.Literals(['snug', 'roomy']).annotate({
+      description:
+        'How much room the message box keeps around its words and buttons: `snug` is the compact box; `roomy` starts the words 16 px in on two lines and keeps 8 px around the buttons under them. Every open page follows a change.',
+      default: 'snug',
     }),
   ),
   startRow: Schema.optionalKey(
@@ -479,6 +486,7 @@ export const webBuiltin = {
     'settingsChrome',
     'timeDividers',
     'composerFocus',
+    'composerPadding',
     'startRow',
     'modelNames',
     'topBars',
