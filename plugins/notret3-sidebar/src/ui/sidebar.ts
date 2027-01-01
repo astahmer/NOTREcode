@@ -126,7 +126,18 @@ const shownRows = (model: SidebarModel) =>
 
 const styles = {
   root: css.class({ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, color: 'fg' }),
-  search: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, paddingInline: 1, paddingBlock: 0.75, flex: 'none' }),
+  // t3code's search row: 28 px high, 10 px under the header, its glyph 16 px in, the rows 12 px under it.
+  search: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    minHeight: '28px',
+    paddingLeft: 2,
+    paddingRight: 1,
+    marginTop: '10px',
+    marginBottom: '10px',
+    flex: 'none',
+  }),
   searchField: css.class({
     flex: 1,
     minWidth: 0,
@@ -139,29 +150,31 @@ const styles = {
   }),
   glyph: css.class({ width: '16px', height: '16px', flex: 'none', color: 'fg-muted' }),
   small: css.class({ width: '12px', height: '12px', flex: 'none' }),
-  list: css.class({ listStyle: 'none', margin: 0, padding: 0, paddingInline: 0.5, display: 'flex', flexDirection: 'column', gap: 0.75 }),
+  list: css.class({ listStyle: 'none', margin: 0, paddingBlock: 0, paddingInline: 1, display: 'flex', flexDirection: 'column', gap: '5px' }),
   scroll: css.class({ flex: 1, minHeight: 0, overflowY: 'auto' }),
   item: css.class({ display: 'flex', alignItems: 'stretch', gap: 0.25, borderRadius: 'md' }),
   row: css.class({
     display: 'flex',
     flexDirection: 'column',
-    // t3code's SidebarThreadRow: three lines about 22 px apart in a row about 78 px tall, `rounded-md`.
-    gap: 0.75,
+    // t3code's SidebarThreadRow: a 78 px row inset 8 px from the sidebar's edges, its text 10 px in, `rounded-md`; the
+    // project line, 6 px, the title, 2 px, the host line (`title`, `meta`).
     flex: 1,
     minWidth: 0,
     width: '100%',
     textAlign: 'left',
-    paddingInline: 1,
-    paddingBlock: 1.25,
+    paddingInline: 1.25,
+    paddingTop: 1.25,
+    paddingBottom: 1,
     borderRadius: 'md',
     borderWidth: 0,
-    backgroundColor: 'transparent',
     color: 'fg',
     cursor: 'pointer',
-    minHeight: 'tap',
-    _hover: { backgroundColor: 'bg-hover' },
+    minHeight: '78px',
   }),
-  selected: css.class({ backgroundColor: 'bg-active', _hover: { backgroundColor: 'bg-active' } }),
+  // The wash is on one class or the other, never both: two atomic backgrounds on one row follow the stylesheet's order.
+  idle: css.class({ backgroundColor: 'transparent', _hover: { backgroundColor: 'bg-hover' } }),
+  selected: css.class({ backgroundColor: 'bg-active' }),
+  meta: css.class({ marginTop: 0.25 }),
   line: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0, fontSize: 'xs', color: 'fg-muted' }),
   project: css.class({
     display: 'inline-flex',
@@ -173,11 +186,11 @@ const styles = {
     whiteSpace: 'nowrap',
   }),
   status: css.class({ marginLeft: 'auto', flex: 'none', display: 'inline-flex', alignItems: 'center', gap: 0.25 }),
-  // t3code's title: `text-sm font-medium` in the sidebar's foreground.
-  title: css.class({ fontSize: 'sm', fontWeight: 'medium', color: 'fg', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
-  unread: css.class({ fontWeight: 'semibold' }),
+  // t3code's title: `text-sm` at three quarters of the foreground; the open thread's and an unread one's are `font-medium` in full.
+  title: css.class({ marginTop: 0.75, fontSize: 'sm', fontWeight: 'normal', color: 'fg', opacity: 0.75, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  strong: css.class({ fontWeight: 'medium', opacity: 1 }),
   model: css.class({ marginLeft: 'auto', flex: 'none', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '50%' }),
-  foot: css.class({ flex: 'none', display: 'flex', flexDirection: 'column', paddingInline: 0.5, paddingBlock: 0.5 }),
+  foot: css.class({ flex: 'none', display: 'flex', flexDirection: 'column', paddingInline: 1, paddingBlock: 1 }),
   // t3code's icon foot under the folds. A wide page has the dock's foot row there; a phone opens this panel over the whole
   // page with no dock, so the panel draws the row itself, 44 px targets.
   phoneFoot: css.class({ display: 'none', phoneLayout: { display: 'flex', alignItems: 'center', gap: 0.5, paddingInline: 0.5 } }),
@@ -240,7 +253,7 @@ const rowView = SidebarDef.fragment((h, model: SidebarModel, row: SidebarRow, pl
   const moving = place !== null
   const button = h.button
     .attr('type', 'button')
-    .class(row.id === model.focused ? classes(styles.row, styles.selected) : styles.row)
+    .class(classes(styles.row, row.id === model.focused ? styles.selected : styles.idle))
     .attr('data-sidebar-row', row.id)
     .attr('aria-current', row.id === model.focused ? 'page' : undefined)
     .attr('aria-keyshortcuts', moving ? 'Alt+ArrowUp Alt+ArrowDown' : undefined)
@@ -269,9 +282,9 @@ const rowView = SidebarDef.fragment((h, model: SidebarModel, row: SidebarRow, pl
               .children(glyph(h, model, toneIcons[row.status.tone], styles.small), row.status.label)
           : h.span.class(styles.status).attr('data-sidebar-age', '').children(row.status.label),
       ),
-      h.span.class(row.unread ? classes(styles.title, styles.unread) : styles.title).children(row.title),
+      h.span.class(row.unread || row.id === model.focused ? classes(styles.title, styles.strong) : styles.title).children(row.title),
       h.span
-        .class(styles.line)
+        .class(classes(styles.line, styles.meta))
         .attr('data-sidebar-meta', '')
         .children(glyph(h, model, 'monitor', styles.small), row.host, row.model === '' ? h.span : h.span.class(styles.model).children(row.model)),
     )
@@ -432,6 +445,7 @@ export const SidebarNoDeps = SidebarDef.make({
     }
     return h.section
       .attr('data-panel-page', '')
+      .attr('data-panel-flush', '')
       .attr('data-notret3-sidebar', '')
       .class(styles.root)
       .children(

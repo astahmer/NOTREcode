@@ -682,7 +682,7 @@ const styles = {
     minHeight: 0,
     overflow: 'auto',
     containerType: 'inline-size',
-    '& [data-panel-page]': { padding: 1.5 },
+    '& [data-panel-page]:not([data-panel-flush])': { padding: 1.5 },
     '& [data-panel-header]': { display: 'none' },
   }),
   // One group of a dock's list; a stacked dock's two share its height by their stack's split.

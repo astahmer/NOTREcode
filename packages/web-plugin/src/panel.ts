@@ -18,7 +18,8 @@ import { statusDot } from './status-dot.ts'
  * states"). Class strings, as `buttonClasses` are, so the shell's islands and every plugin's view draw the same parts.
  *
  * The attributes a view sets beside them (`data-panel-page`, `data-panel-header`) are what the shell and the tests find
- * a panel's parts by; the Settings dialog drops the page inset and the title (it draws its own) through them.
+ * a panel's parts by; the Settings dialog drops the page inset and the title (it draws its own) through them. A page that
+ * draws its own edges (a sidebar laid out to the pixel) adds `data-panel-flush`, and no host insets it.
  */
 
 const touchTarget = { minHeight: 'tap', minWidth: 'tap' } as const
