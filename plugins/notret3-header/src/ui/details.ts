@@ -11,7 +11,7 @@ import { Effect, Option, Schema, Stream } from 'effect'
 /**
  * t3code's thread details card (`apps/web/src/components/chat/ThreadDetails*` at `4ecc20bc`, MIT; reimplemented, no code
  * copied): where the thread runs, its checkout, Open in editor, the project's first run action, then its branch and its
- * changes against the base with lines added and removed. Each figure is an existing read (`host.where`,
+ * changes against the base with lines added and removed. Each figure is an existing read (`machine.where`,
  * `projectScripts.list`, `workspaces.changes`, `workspaces.status`); a read a server lacks leaves its row out. Every press
  * is a page command or a panel open, so the card holds no logic of its own.
  */
@@ -74,7 +74,7 @@ export class LoadDetails extends Command.Service<LoadDetails>()('notret3-details
       return ({ threadId }) =>
         Effect.all(
           [
-            read('host.where', { thread: threadId }, Where),
+            read('machine.where', { thread: threadId }, Where),
             read('projectScripts.list', {}, Scripts),
             read('workspaces.changes', { thread: threadId }, Changes),
             read('workspaces.status', { thread: threadId }, Status),
