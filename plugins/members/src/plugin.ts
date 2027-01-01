@@ -98,11 +98,6 @@ export interface MembersPluginOptions extends MembersOptions {
   readonly operationRights?: Readonly<Record<string, Right>>
   /** Identities the entry point knows (the configured participant, server token participants) for `members.candidates`. */
   readonly knownParticipants?: ReadonlyArray<Candidate>
-  /**
-   * Whether `tools.sandbox` enforces the OS sandbox on this installation, read by the entry point. The strict machine wall
-   * (plans/work/instance-invites.md): with `friendAgents` on and this not true, a friend still cannot start agents.
-   */
-  readonly sandboxEnforced?: boolean
 }
 
 const defaultCacheMillis = 1000
@@ -206,9 +201,12 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
       const installationOwners = new Set(options.owners ?? ['local'])
       const defaultVisibility = options.defaultVisibility ?? 'shared'
       const defaultApprovals = options.defaultApprovals ?? defaultApprovalPolicy
-      // The strict machine wall: a friend's agents run only while the sandbox confines every shell command. The looser mode
-      // ("trusted friends, no sandbox, owner approves every change") is the owner's answer to Q3, not built here.
-      const walled = options.friendAgents === true && options.sandboxEnforced !== true
+      // The strict machine wall: a friend's agents run only while the sandbox confines every shell command. The enforced
+      // sandbox does not yet: its shell reads the whole disk, so this installation's home, its tokens and the provider
+      // sign-ins (plans/work/instance-invites.md, security review item 4). Until it hides them the wall stays up, whatever
+      // `tools.sandbox` says. The looser mode ("trusted friends, no sandbox, owner approves every change") is the owner's
+      // answer to Q3, not built here.
+      const walled = options.friendAgents === true
       const friendAgents = options.friendAgents === true && !walled
       const access = makeAccess({
         state,
