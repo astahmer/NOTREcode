@@ -106,7 +106,7 @@ export const SelfImproveOptions = Schema.Struct({
    */
   signalAdvice: Schema.optionalKey(SignalAdviceMode).annotate({
     description:
-      "Whether a judge may second-guess the session-pattern classifier: 'off' (the default) keeps the heuristic final and spends nothing; 'decide' asks a cheap model once per classification that runs, and it can only demote a pattern to a near miss, never promote one.",
+      "Let a judge check the session-pattern classifier: `off` (the default) keeps the heuristic’s answer and spends nothing; `decide` asks a cheap model once per classification, and it can only demote a pattern to a near miss, never promote one.",
     default: 'off',
   }),
   /** The model review that turns recorded friction into proposals: off until it is enabled. */

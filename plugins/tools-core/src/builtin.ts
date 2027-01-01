@@ -12,7 +12,7 @@ export const ToolsConfig = Schema.Struct({
   }),
   riskAdvice: Schema.optionalKey(Schema.Literals(['off', 'decide', 'gate'])).annotate({
     description:
-      'A second opinion on each waiting permission request, from `decide.ask`: `off` (default) holds the call as the approval mode decided; `decide` asks a judge whether the described call is low risk and appends its answer to the reason a person reads — `advisor: looks routine`, or `advisor: risky, <why>`. It never approves, never changes the mode, and an abstain or timeout adds nothing. Costs one judge call per held call, so it stays off until asked for. `gate` also asks it about each call the approval mode would let run and holds the ones it finds risky; it never lets through a call the mode holds.',
+      'A second opinion on each waiting permission request, from `decide.ask`. `off` (default): the approval mode alone decides. `decide`: a judge adds `advisor: looks routine` or `advisor: risky, <why>` to the reason a person reads; it never approves or changes the mode, and an abstain or timeout adds nothing. `gate`: also asks about each call the mode would let run and holds the risky ones; it never lets through a call the mode holds. Costs one judge call per call it asks about, so it stays off until asked for.',
   }),
   shellTimedOutToBackground: Schema.optionalKey(Schema.Boolean).annotate({
     description:

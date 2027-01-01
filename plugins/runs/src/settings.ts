@@ -19,7 +19,7 @@ export const RunsConfig = Schema.Struct({
   }),
   maxRunningTurns: Schema.optionalKey(Schema.NullOr(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1000 })))).annotate({
     description:
-      "How many agent turns (runs `agent.run` starts, delegated ones included) run at once in this installation, whichever of its servers drives them. A turn over it stays in line, says so in its thread ('Waiting to start: 5 ahead, 20 of 20 slots taken'), and starts when one frees: threads marked `runs.goesFirst` first, then oldest first; a message a person sent starts at once and still counts. Lowering it stops no running turn. Unset or null: no cap.",
+      "How many agent turns (delegated ones included) run at once in this installation, across its servers. A turn over the cap waits in line, says so in its thread ('Waiting to start: 5 ahead, 20 of 20 slots taken') and starts when a slot frees: threads marked `runs.goesFirst` first, then the oldest. A message a person sent starts at once and still counts. Lowering it stops no running turn. Unset or null: no cap.",
   }),
   minRunningTurns: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1000 }))).annotate({
     description:
@@ -87,11 +87,11 @@ export const RunsConfig = Schema.Struct({
     }),
   ).annotate({
     description:
-      'Daily `runs.prune` of settled runs older than `olderThanDays` (default 30), keeping the `keepLatest` newest (default 100). First, the step results of settled `agent.turn` runs older than `archiveStepsAfterDays` (default 7) move to verified zstd segments under `<data>/archive/steps`, restored when a fork, replay or inspect reads them. Each pruned run is first written to a verified zstd segment under `<data>/archive/runs` and counted in `runs_daily`, and a prune deletes only behind a verified backup younger than a day, taking one when none is. On by default; `enabled: false` disables it.',
+      'Daily `runs.prune` of settled runs older than `olderThanDays` (default 30), keeping the `keepLatest` newest (default 100). First, the step results of settled `agent.turn` runs older than `archiveStepsAfterDays` (default 7) move to verified zstd segments under `<data>/archive/steps`, and come back when a fork, replay or inspect reads them. Each pruned run is first archived under `<data>/archive/runs`, and a prune deletes only behind a verified backup less than a day old, taking one when none is. On by default; `enabled: false` disables it.',
   }),
   shareLists: Schema.optionalKey(Schema.Boolean).annotate({
     description:
-      'Store each distinct plugin and tool list of runs once instead of in every run, which on a busy installation saves several hundred megabytes. On: new runs use it and the server converts the existing ones in short steps, from a minute after it starts, or 16 minutes after the update that brought this setting. Off: it writes every list back the same way. Runs answer the same throughout. A version of NOTREcode from before this setting cannot read a converted run, so disable it and wait until `notre runs store-lists` answers `finished: true` before going back to one. Default false.',
+      'Store each plugin and tool list once instead of in every run, which saves several hundred megabytes on a busy installation. On: new runs use it and the existing ones convert in short steps, from a minute after the server starts (16 minutes after the update that brought this setting). Off: every list is written back. Runs answer the same throughout. A NOTREcode from before this setting cannot read a converted run: before going back to one, disable this and wait until `notre runs store-lists` answers `finished: true`. Default false.',
     default: false,
   }),
   storageWarning: Schema.optionalKey(

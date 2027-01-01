@@ -180,7 +180,7 @@ export const ArtifactsOptions = Schema.Struct({
    */
   namedMedia: Schema.optionalKey(NamedMediaOptions).annotate({
     description:
-      "Copy the pictures and videos an agent's message names (`![](/tmp/shot.png)`, a link to a video, a `file://` URL) into the store as it is posted, so a browser on another machine sees them and they outlive the file. Default on, files up to 50 MiB, 20 per message, from the thread's workspace, `tools.readRoots`, the temp folders (`extraRoots`), and with `anyFolder: true` (off by default) any other folder the server process reads; a bare name sits under the folder the message names before it; hidden folders and files and .env files stay closed.",
+      "Copy the pictures and videos an agent's message names (`![](/tmp/shot.png)`, a video link, a `file://` URL) into the store when it is posted, so a browser on another machine sees them and they outlive the file. Default on: files up to 50 MiB, 20 per message, from the thread's workspace, `tools.readRoots` and the temp folders (`extraRoots`); `anyFolder: true` (off by default) adds any folder the server reads. A bare name is read under the folder the message named before it. Hidden folders and files and .env files stay closed.",
   }),
   cards: Schema.optionalKey(Schema.Boolean).annotate({
     description:
@@ -212,7 +212,7 @@ export const ArtifactsOptions = Schema.Struct({
    */
   agentHearsPageErrors: Schema.optionalKey(Schema.Boolean).annotate({
     description:
-      'Tell the agent of a thread at its next step what a page in one of its cards reported today (script errors, promises nobody caught, blocked loads), quoted as the page’s own text, without anybody pressing Tell the agent. A new notice only after a new report, at most one per page per 30 seconds. Off by default: the card still counts the errors, and Tell the agent still posts them.',
+      'Tell a thread’s agent at its next step what a page in one of its cards reported today (script errors, uncaught promises, blocked loads), in the page’s own words, without anyone pressing Tell the agent; at most one notice per page per 30 seconds. Off by default: the card still counts the errors, and Tell the agent still posts them.',
     default: false,
   }),
 })

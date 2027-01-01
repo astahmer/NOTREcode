@@ -66,7 +66,7 @@ const DelegationConfig = Schema.Struct({
   /** What a CLI child goes on with once its CLI has no account with room. Empty by default: it waits, and its coordinator is told. */
   goesOnWith: Schema.optionalKey(Schema.Array(Schema.String.check(Schema.isPattern(/^[^/\s]+\/\S+$/u))).check(Schema.isMaxLength(10))).annotate({
     description:
-      'What a subagent of an agent CLI goes on with when no account of its CLI has room left: `<program>/<model>` in order, such as `claude-code/claude-opus-5-6`. The first with room inside its plan takes the thread over in a new session, and the thread that delegated it is told. An account or model a person picked stays, and a reset less than 15 minutes away is waited for. Empty by default: the subagent waits for the reset, and the message says the command that moves it.',
+      'What a subagent of an agent CLI moves to when no account of its CLI has room: `<program>/<model>` in order, such as `claude-code/claude-opus-5-6`. The first with room in its plan takes the thread over in a new session, and the thread that delegated it is told. An account or model a person picked stays, and a reset less than 15 minutes away is waited for. Empty by default: the subagent waits for the reset, and its message names the command that moves it.',
   }),
 })
 type DelegationConfig = typeof DelegationConfig.Type

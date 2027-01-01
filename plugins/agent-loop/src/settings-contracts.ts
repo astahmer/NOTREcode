@@ -382,7 +382,7 @@ export const AgentLoopSettings = Schema.Struct({
     }),
   ).annotate({
     description:
-      'When a rate limit, an overload or a quota with a known reset stops a model step, the run waits with a countdown and retries: maxAttempts tries (default 8; 0 disables it and the turn fails as before), never waiting longer than maxWaitSeconds (default 600): past either it fails with the provider’s reason; backoff starts at baseDelaySeconds (default 5). One attempt whose provider streamed nothing within firstPartTimeoutSeconds of its start (default 900; 0 disables it) is ended as stalled and retried up to 3 times; one running longer than stepTimeoutSeconds (default 3600; 0 disables it) is ended as stalled and retried once.',
+      'When a rate limit, an overload or a quota with a known reset stops a model step, the run counts down and retries: up to maxAttempts tries (default 8; 0 turns it off and the turn fails), never waiting longer than maxWaitSeconds (default 600), backing off from baseDelaySeconds (default 5); past either it fails with the provider’s reason. An attempt that streams nothing within firstPartTimeoutSeconds of its start (default 900; 0 turns it off) is retried as stalled up to 3 times; one running longer than stepTimeoutSeconds (default 3600; 0 turns it off) is retried once.',
   }),
   /** The thread message queue (`agent.queue.*`): sent one per turn after the running turn completes. On by default. */
   queue: Schema.optionalKey(
@@ -395,7 +395,7 @@ export const AgentLoopSettings = Schema.Struct({
     }),
   ).annotate({
     description:
-      'The thread message queue (`agent.queue.*`): messages sent one per turn after the running turn completes. On by default; `{ enabled: false }` removes it. `retryMillis` lists the waits before a message refused while the server restarts is sent again (default 5 s growing to 5 min, eight tries; `[]` never retries). `claimMillis` is how long a message a server was sending waits, once that server stopped without a word, before another server on the same home takes it (default 30 s). A person’s messages get one turn each; agents’ mails and automatic reminders waiting in a row are read by one turn, up to `combineChars` characters of text together (default 32000; the rest goes into the turn after; 0 gives each its own turn). `proofMillis` is how long messages behind a turn that was cut off (a restart, a closed session) wait for the proof that its old process is gone before they stay until Send now (default 60 s).',
+      'The thread message queue (`agent.queue.*`): a message sent while a turn runs starts the next turn. On by default; `{ enabled: false }` removes it. `retryMillis`: the waits before a message refused during a server restart is sent again (default 5 s growing to 5 min, eight tries; `[]` never retries). `claimMillis`: how long the message of a server that stopped without a word waits before another server on the same home takes it (default 30 s). Each message of a person gets its own turn; agents’ mails and reminders waiting in a row share one, up to `combineChars` characters (default 32000; 0 gives each its own turn). `proofMillis`: how long messages behind a cut-off turn wait for proof that its old process is gone before they hold until Send now (default 60 s).',
   }),
 })
 export type AgentLoopSettings = typeof AgentLoopSettings.Type

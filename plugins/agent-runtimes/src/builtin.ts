@@ -33,7 +33,7 @@ export const AgentRuntimesConfig = Schema.Struct({
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
   claudeBuiltinSubagents: Schema.Boolean.annotate({
     description:
-      "Let Claude Code's built-in Agent/Task subagents run inside a claude-code turn. Off by default: they use a 5-minute prompt cache, so an idle gap rewrites a 300–500k-token prompt, while delegation through notrecode's agent.delegate runs a subagent thread and reports cache use per step. Set true to keep Claude Code's subagents. Default false.",
+      "Let Claude Code's built-in Agent/Task subagents run inside a claude-code turn. Off by default: they use a 5-minute prompt cache, so an idle gap rewrites a 300–500k-token prompt; notrecode's agent.delegate runs a subagent thread instead and reports cache use per step.",
     default: false,
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
   claudePruneTools: Schema.Boolean.annotate({
@@ -66,7 +66,7 @@ export const AgentRuntimesConfig = Schema.Struct({
   }),
   claudeOutputCap: Schema.optionalKey(OutputCap).annotate({
     description:
-      'Claude Code only: the most characters of one Bash result the model reads in full, from 4000 to 30000; 0 (the default) turns the cap off. A longer result is cut: its start and end are shown, one marker line names the saved full text and how to search or read it. The full text is kept in the session’s folder. Per thread too: a thread’s own value wins over the trial below. A turn reads the value when it starts; a warm session keeps the value it started with until it goes idle.',
+      'Claude Code only: the most characters of one Bash result the model reads in full, from 4000 to 30000; 0 (the default) turns the cap off. A longer result shows its start and end, with one line naming the full text, kept in the session’s folder, and how to search it. A thread’s own value wins over the trial below. A warm session keeps the value it started with until it goes idle.',
   }),
   claudeOutputCapTrial: Schema.optionalKey(Schema.NonEmptyArray(OutputCap)).annotate({
     description:
@@ -94,7 +94,7 @@ export const AgentRuntimesConfig = Schema.Struct({
   }),
   claudeSummaryWords: Schema.optionalKey(Schema.Union([Schema.Literal(0), Schema.Int.check(Schema.isBetween({ minimum: 300, maximum: 10_000 }))])).annotate({
     description:
-      'Claude Code only: the word count its compaction summary is held to, in words (300 to 10000). Claude Code writes the summary when a session nears its context limit and continues from it; a short one costs less to write, to cache and to carry. The limit goes in as an instruction, and the rules, limits and refusals the summary must keep are listed first so the short summary does not drop them. A thread sets its own with `notre config set agent-runtimes.claudeSummaryWords N --thread <id>`; 0 leaves the summary to Claude Code, also for a thread that sets 0 while the installation holds it. A turn counts the value it launches with: with warm sessions (`agent-runtimes.claudeSessions`) a turn that starts an idle session reads the new value, while a turn that joins a session still answering or running background work keeps the value that session started with until it goes idle. Default 0 (off) until it is measured on real threads.',
+      'Claude Code only: the most words its compaction summary may use (300 to 10000). A shorter summary costs less to write, cache and carry, and still keeps the rules, limits and refusals it must. A thread sets its own with `notre config set agent-runtimes.claudeSummaryWords N --thread <id>`; 0 leaves the summary to Claude Code, also for a thread that sets 0. A warm session (`agent-runtimes.claudeSessions`) keeps the value it started with until it goes idle. Default 0 (off) until it is measured on real threads.',
   }),
   piCommandLimitMs: Schema.optionalKey(Schema.Union([Schema.Literal(0), Schema.Int.check(Schema.isGreaterThanOrEqualTo(1_000))])).annotate({
     description:
@@ -154,7 +154,7 @@ export const AgentRuntimesConfig = Schema.Struct({
   }),
   keeperProgram: Schema.optionalKey(Schema.NonEmptyString).annotate({
     description:
-      "The full path of the native keeper, a small program that holds each local turn's CLI in about 1 MB instead of about 50 MB. Applies to sessions started afterwards. When it is missing, does not start or belongs to another version, the turn runs under the built-in keeper, and `notre health list` and a notification say why. A program of another version is recognised at its first session, named once in a warning, and not started again until the server restarts. OpenCode and Antigravity turns always run under the built-in one, which also does what only they need. Default: the built-in keeper.",
+      "The full path of the native keeper, which holds each local turn's CLI in about 1 MB instead of about 50 MB, for sessions started afterwards. When it is missing, fails to start or belongs to another version, turns run under the built-in keeper and `notre health list` and a notification say why; another version is named once, then skipped until the server restarts. OpenCode and Antigravity always run under the built-in keeper. Default: the built-in keeper.",
   }),
   mcpGateway: Schema.Boolean.annotate({
     description:
@@ -189,7 +189,7 @@ export const AgentRuntimesConfig = Schema.Struct({
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed('allHomes' as const))),
   codexProjectDocBytes: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1_024))).annotate({
     description:
-      'Codex only: how many bytes of the project AGENTS.md a turn reads, in bytes (at least 1024). Codex keeps the first 32 KiB of a longer file and drops the rest without a word, so a project whose last rules are cut is run with them missing. The default reads a file up to 131072 bytes whole; a longer file is cut at this limit. Isolated turns read none of it, whatever this says. This limit wins over a profile config.toml that sets project_doc_max_bytes. Default 131072.',
+      'Codex only: how many bytes of the project AGENTS.md a turn reads (at least 1024). Codex alone keeps the first 32 KiB and silently drops the rest, so the last rules of a longer file go missing. Wins over `project_doc_max_bytes` in a profile config.toml; isolated turns read none of it. Default 131072.',
   }),
   globalInstructions: Schema.Boolean.annotate({
     description:
@@ -203,7 +203,7 @@ export const AgentRuntimesConfig = Schema.Struct({
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
   quotaResume: Schema.Boolean.annotate({
     description:
-      'After a spent plan or an ended sign-in ends a turn (no account could take it, or it was stopped or refused half way), start one follow-up turn that goes on with the same message and the same session: at once on another account that has room, never on extra usage, else at the earliest reset the account plugin names, or once an account is signed in. A thread that names its account waits for that one. At most 3 in a row that get nothing done; a new message stops a waiting one. A thread sets its own from the composer, so one thread goes on and another stays stopped. Default true.',
+      'After a spent plan or an ended sign-in stops a turn, start one follow-up turn with the same message and session: at once on another account with room (never on extra usage), else at the earliest reset the account plugin names, or once an account is signed in. A thread that names its account waits for that one. At most 3 in a row that get nothing done; a new message stops a waiting one. A thread sets its own from the composer. Default true.',
     default: true,
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
   unreadRetryMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({

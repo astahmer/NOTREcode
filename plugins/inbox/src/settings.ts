@@ -67,7 +67,7 @@ export const InboxConfig = Schema.Struct({
   }),
   badge: Schema.optionalKey(InboxBadge).annotate({
     description:
-      'What the notification badges count (the bell, its Notifications panel, the phone’s menu row and the status line). `for-you` (default): only what waits on you, an unread For you or Needs action row; the agents’ finished and failed runs keep their own count inside the Agents tab. `everything`: every unread row, agents’ runs included.',
+      'What the notification badges count (the bell, the Notifications panel, the phone’s menu row and the status line). `for-you` (default): unread For you and Needs action rows; agents’ finished and failed runs keep their own count in the Agents tab. `everything`: every unread row, agents’ runs included.',
     default: 'for-you',
   }),
   categories: Schema.optionalKey(Schema.Array(NotificationCategory)).annotate({

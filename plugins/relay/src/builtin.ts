@@ -26,7 +26,7 @@ export const relayBuiltin = {
       {
         id: 'relay-url',
         title: 'Choose the relay to dial',
-        hint: 'relay.url is the wss:// address of the relay this installation keeps a connection to and your phone or another installation joins; it only forwards encrypted bytes. notrecode hosts no public relay: deploy the Cloudflare relay in deploy/ (wss://<worker host>) or run the Node relay on a machine both sides reach, then paste its address.',
+        hint: 'relay.url: the wss:// address of the relay this installation stays connected to and your phone or another installation joins; it only forwards encrypted bytes. notrecode hosts no public relay: deploy the Cloudflare relay in deploy/ (wss://<worker host>) or run the Node relay on a machine both sides reach, then paste its address.',
         check: { operation: 'relay.status', path: 'url' },
         action: {
           operation: 'config.set',

@@ -12,7 +12,7 @@ export const WorkspaceConfig = Schema.Struct({
   pool: Schema.optionalKey(
     Schema.Record(Schema.String, Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 8 }))).annotate({
       description:
-        'How many spare workspaces a project keeps made ahead, by project folder (its absolute path, as `notre workspaces landing` prints it): a new thread takes one instead of waiting for a checkout and its setup, and the next is made in the background. Each takes the disk space of one workspace. None is made below 8 GB free or while a landing check runs. For a project that is one jj repository. Unset or 0 keeps none, and turning it off removes the unused ones.',
+        'How many spare workspaces a project keeps ready, by project folder (the absolute path `notre workspaces landing` prints): a new thread takes one instead of waiting for a checkout and its setup. Each costs the disk space of one workspace; none is made below 8 GB free or while a landing check runs. Only for a project that is one jj repository. Unset or 0 keeps none, and removes the unused ones.',
       default: {},
     }),
   ),

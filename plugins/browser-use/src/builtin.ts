@@ -67,7 +67,7 @@ export const browserUseBuiltin = {
       {
         id: 'extension',
         title: 'Add its extension to Chrome and pair it',
-        hint: 'After this last step, agents can use every website you are signed in to. They can also buy, send or delete in your name without asking. If you want to be asked first, or to allow only some sites, switch that on in Settings, Plugins, Browser use before you pair. To go on, press Run, then follow its two steps in Chrome.',
+        hint: 'After this step, agents can use every website you are signed in to, and buy, send or delete in your name without asking. To be asked first, or to allow only some sites, switch that on in Settings › Plugins › Browser use before you pair. To go on, press Run, then follow its two steps in Chrome.',
         check: { operation: 'chrome.status', path: 'connected' },
         command: 'browse install --agent none',
         note: 'The extension itself can read and change every site you open, whatever the settings say. Remove it when you do not use it.',

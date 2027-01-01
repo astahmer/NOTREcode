@@ -39,7 +39,7 @@ export const pluginManagerBuiltin: BuiltinPlugin = builtin({
         }),
         autoRestartOn: Schema.optionalKey(AutoRestartOn).annotate({
           description:
-            'What starts that restart: update (an update someone applied) or land (also a land on the followed branch: the server updates onto it as soon as the landing ledger records it pushed, or at the latest within 3 minutes, when the checkout can follow, then restarts as autoRestart says). Default land for the installed checkout (the one checkout names, while the server runs from it) following main, update otherwise.',
+            'What starts that restart: `update` (an update someone applied) or `land` (also a land on the followed branch: once the landing ledger records it pushed, at the latest within 3 minutes, the server updates onto it when the checkout can follow, then restarts as autoRestart says). Default `land` for the installed checkout following main, `update` otherwise.',
         }),
       }),
     ).annotate({ description: "Update notrecode: the checkout, remote and branch the status bar's Update chip and its panel follow." }),

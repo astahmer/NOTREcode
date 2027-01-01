@@ -26,7 +26,7 @@ export const LeftoversSettings = Schema.Struct({
   /** Remove the removable workspaces of archived threads on a timer, without force, and the scratch homes and artifacts of long-archived ones. Default off. */
   autoReap: Schema.optionalKey(Schema.Boolean).annotate({
     description:
-      'Apply configured cache budgets, keeper cleanup, log rotation and explicitly enabled transcript retention. Every autoScanIntervalMinutes, remove the workspaces of archived threads a removal would take, without force: one holding unlanded work, ignored files, a live session or a process that works in its folder stays. A workspace made by hand, with no thread, is only listed. Also removes the scratch homes and the artifacts of threads archived autoReapAfterDays ago, never a picture, a page, a report, a patch or a data file. Default off.',
+      'Apply the cache budgets, keeper clean-up, log rotation and transcript retention you enabled. Every autoScanIntervalMinutes, remove the workspaces of archived threads, never forced: one holding unlanded work, ignored files, a live session or a working process stays, and a workspace made by hand with no thread is only listed. Also removes the scratch homes and artifacts of threads archived autoReapAfterDays ago, never a picture, a page, a report, a patch or a data file. Default off.',
   }),
   /** With auto-reap on, how many days after its thread's archive a scratch home or an unpinned artifact is removed. Default 7. */
   autoReapAfterDays: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
