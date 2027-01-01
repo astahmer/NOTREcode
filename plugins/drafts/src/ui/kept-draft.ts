@@ -81,8 +81,13 @@ const follow = Effect.fn('kept draft follow')(function* (options: KeptDraftOptio
   let agreed = agreedOn(threadId)
   /** The server's draft was read once: before it, a write could only guess what it writes over. */
   let isOpen = false
-  /** A server's draft that arrived while a word was being composed; it waits for the word. */
+  /** A server's draft that arrived while a word was being composed or the person was typing; it waits for a pause. */
   let held: KeptDraft | undefined
+  /**
+   * The person typed since the last check. A draft joined in between two keystrokes lost what the page had typed but not
+   * yet drawn (a fresh device whose kept draft arrives a few seconds late, while the person already writes).
+   */
+  let isTyping = false
   /** The write whose answer is not in yet, or was lost. */
   let writing: { readonly id: string; readonly text: string; readonly base: number } | undefined
   /** The field's text as the person last left it, and since when it differs from the server's. */
@@ -90,6 +95,8 @@ const follow = Effect.fn('kept draft follow')(function* (options: KeptDraftOptio
   let changedAt: number | undefined
   /** The person emptied the field by hand; otherwise the page did, for a send. */
   let isDeleted = false
+  /** The page emptied the field for a send and the server has not answered with a draft since. */
+  let isSending = false
   let retryMillis = firstRetryMillis
   let retryAt = 0
   let isTooLongSaid = false
@@ -116,7 +123,7 @@ const follow = Effect.fn('kept draft follow')(function* (options: KeptDraftOptio
       writing = undefined
       return
     }
-    if (isComposing()) {
+    if (isComposing() || isTyping) {
       held = draft
       return
     }
@@ -125,6 +132,7 @@ const follow = Effect.fn('kept draft follow')(function* (options: KeptDraftOptio
     const next = mergeKept({ base: isReset ? '' : agreed.text, local, kept: draft.text, sent: draft.emptied === 'sent' })
     settle({ seq: draft.seq, text: draft.text })
     writing = undefined
+    isSending = false
     if (next.text === local) return
     show(field, next.text)
     seen = next.text
@@ -159,7 +167,13 @@ const follow = Effect.fn('kept draft follow')(function* (options: KeptDraftOptio
 
   const check = Effect.fn('kept draft check')(function* (isFlush: boolean) {
     if (isComposing()) return
-    if (held !== undefined) {
+    // Still since the last check: the person paused, and a held draft may join the field now.
+    if (field.value === seen) isTyping = false
+    // A field the page emptied for a send waits for the server's word: joining a held draft into it would bring back
+    // words the person never saw, just as they sent the ones they did. The server's emptied draft replaces the held one.
+    if (field.value !== '') isSending = false
+    else if (seen !== '' && !isDeleted) isSending = true
+    if (held !== undefined && !isTyping && (!isSending || held.emptied === 'sent')) {
       // oxlint-disable-next-line antislop/no-passthrough-variable -- snapshot: `held` is emptied before the draft is received
       const draft = held
       held = undefined
@@ -195,6 +209,7 @@ const follow = Effect.fn('kept draft follow')(function* (options: KeptDraftOptio
       return
     }
     composing = false
+    isTyping = true
     isDeleted = field.value === ''
   }
   const onCompositionStart = () => {

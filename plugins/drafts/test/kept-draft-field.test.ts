@@ -204,6 +204,80 @@ describe('the composer field and the draft kept for its person', () => {
     }),
   )
 
+  // Seen on a fresh browser: its kept draft came a few seconds late and was joined between two keystrokes, and the
+  // letters typed in that moment were lost ("old words" became "new words ords"). Before the fix the field changed at once.
+  it.effect('a kept draft that arrives while the person types waits until they pause', () =>
+    Effect.gen(function* () {
+      const server = yield* makeServer()
+      const field = makeField()
+      const page = yield* follow(server, field)
+      yield* type(field, 'old w')
+      yield* server.change({ ...nothing, text: 'new words', seq: 1, write: 'other-device' })
+      yield* settled
+
+      assert.strictEqual(field.value, 'old w', 'nothing lands in the field between two keystrokes')
+      yield* type(field, 'old words')
+      yield* passes('1 second')
+      assert.strictEqual(field.value, 'old words', 'still typing at the check')
+      yield* passes('1 second')
+
+      assert.strictEqual(field.value, 'new words old words', 'joined once the field is still, every typed letter kept')
+      assert.deepStrictEqual(page.texts, ['new words old words'])
+      assert.strictEqual(page.notices.length, 1)
+      yield* Fiber.interrupt(page.fiber)
+    }),
+  )
+
+  it.effect('a page that keeps writing while a kept draft is held never writes over it', () =>
+    Effect.gen(function* () {
+      const server = yield* makeServer()
+      const field = makeField()
+      const page = yield* follow(server, field)
+      yield* type(field, 'old w')
+      yield* server.change({ ...nothing, text: 'new words', seq: 1, write: 'other-device' })
+      yield* settled
+      // Typing for longer than a write may wait: the page tries to keep its text over the draft it last agreed on.
+      for (const letters of ['o', 'or', 'ord', 'ords', 'ords ', 'ords a', 'ords an']) {
+        yield* type(field, `old w${letters}`)
+        yield* passes('1 second')
+      }
+
+      assert.isNotEmpty(yield* Ref.get(server.writes), 'the page tried to keep its text')
+      assert.strictEqual((yield* Ref.get(server.draft)).text, 'new words', 'the held copy is still on the server')
+      assert.strictEqual(field.value, 'old words an')
+      yield* passes('2 seconds')
+
+      assert.strictEqual(field.value, 'new words old words an')
+      yield* Fiber.interrupt(page.fiber)
+    }),
+  )
+
+  // Planted fault: releasing the held draft once the field is still brings its words into the field a send just emptied.
+  it.effect('a send while a kept draft is held does not bring its words back into the emptied field', () =>
+    Effect.gen(function* () {
+      const server = yield* makeServer()
+      const field = makeField()
+      const page = yield* follow(server, field)
+      yield* type(field, 'old w')
+      yield* server.change({ ...nothing, text: 'new words', seq: 1, write: 'other-device' })
+      yield* settled
+      yield* type(field, 'old words')
+      yield* passes('1 second')
+      // The page empties the field for a send; the server says so a moment later.
+      yield* Effect.sync(() => {
+        field.value = ''
+      })
+      yield* passes('2 seconds')
+      assert.strictEqual(field.value, '', 'nothing comes back before the server answers')
+      yield* server.change({ ...nothing, seq: 2, emptied: 'sent' })
+      yield* passes('2 seconds')
+
+      assert.strictEqual(field.value, '')
+      assert.isFalse(page.texts.some(text => text.includes('new words')))
+      yield* Fiber.interrupt(page.fiber)
+    }),
+  )
+
   // Planted fault: writing '' at the next check, as for a deletion, drops the words of a send that fails a second later.
   it.effect('a field the page emptied for a send waits for the server, and a failed send loses nothing', () =>
     Effect.gen(function* () {
