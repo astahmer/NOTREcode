@@ -55,7 +55,10 @@ const styles = {
   }),
   image: css.class({ display: 'block', width: '100%', height: '100%', objectFit: 'contain' }),
   // `web.projectBadge: folder`: a plain folder glyph in the badge's place, as t3code marks a project without an icon.
-  folderBadge: css.class({ '[data-project-badge="folder"] &': { $raw: { color: 'var(--notre-color-fg-muted)', backgroundColor: 'transparent' } } }),
+  // Its track stretches to the box: a centred track is as wide as its content, and the glyph's percent size then resolves to 0.
+  folderBadge: css.class({
+    '[data-project-badge="folder"] &': { placeContent: 'stretch', $raw: { color: 'var(--notre-color-fg-muted)', backgroundColor: 'transparent' } },
+  }),
   initials: css.class({ '[data-project-badge="folder"] &': { display: 'none' } }),
   // The mask's own size and display are atomic classes too: the page attribute outranks them instead of racing them.
   folder: css.class({ 'html:not([data-project-badge="folder"]) &': { display: 'none' }, '[data-project-badge="folder"] &': { width: '85%', height: '85%' } }),
