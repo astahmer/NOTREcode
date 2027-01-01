@@ -593,7 +593,7 @@ describe('Viewed files in the Review panel', () => {
         .expect(Locator.attr('data-review-collapse-all'))
         .toExist()
         .expect(Locator.attr('data-review-whitespace'))
-        .toExist()
+        .toBeAbsent()
         .expect(Locator.attr('data-review-tab-add'))
         .toExist()
         .expect(Locator.attr('data-review-panel-toggle', 'terminal'))

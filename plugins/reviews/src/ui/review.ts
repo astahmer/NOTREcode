@@ -196,8 +196,6 @@ export const ReviewMessage = UiSchema.TaggedEnum({
   ToggledWrap: {},
   /** Every file folded or opened at once (the source toolbar's collapse button). */
   FoldedAll: { open: Schema.Boolean },
-  /** The source toolbar's whitespace switch. */
-  ToggledWhitespace: {},
   /** A page command the source chrome runs (`tab.close`, `layout.command`, `panel.open`). */
   RanCommand: { command: Schema.String, input: Schema.Record(Schema.String, Schema.Json) },
   /** `n` moves forward, `p` (or `N`) backward, through the changes of the current file. */
@@ -1074,8 +1072,6 @@ const ReviewModel = Schema.Struct({
   startCollapsed: Schema.Boolean,
   /** `reviews.toolbar`: GitHub's file count and progress, or t3code's tab and `Changes ▾ vs main` row. */
   toolbar: Schema.Literals(['progress', 'source']),
-  /** The source toolbar's whitespace switch (kept per panel, like the layout and wrap). */
-  whitespace: Schema.Boolean,
 })
 
 type ReviewModel = typeof ReviewModel.Type
@@ -1964,10 +1960,6 @@ const sourceSummaryView = ReviewDef.fragment((h, model: ReviewModel, diff: Threa
             marker: 'data-review-wrap',
             value: String(model.wrap),
           }),
-          tool('whitespace', model.whitespace ? 'Show whitespace changes' : 'Hide whitespace changes', ReviewMessage.ToggledWhitespace(), {
-            pressed: model.whitespace,
-            marker: 'data-review-whitespace',
-          }),
           tool('tree', model.treeOpen ? 'Hide the changed files tree' : 'Show the changed files tree', ReviewMessage.ToggledTree(), {
             pressed: model.treeOpen,
             marker: 'data-review-tree-toggle',
@@ -2111,7 +2103,6 @@ export const ReviewNoDeps = ReviewDef.make({
       markViewedOnScroll: false,
       startCollapsed: false,
       toolbar: 'progress',
-      whitespace: false,
     }).run(
       reviewUrl.load(values => ReviewMessage.ReadUrl(values)),
       LoadThreadDiff.make(),
@@ -2193,7 +2184,6 @@ export const ReviewNoDeps = ReviewDef.make({
       const { held, reads } = withReads(next.model)
       return next.evolve(held).run(...reads)
     },
-    ToggledWhitespace: $ => $.evolve({ whitespace: !$.model.whitespace }),
     RanCommand: ($, { command, input }) => $.emit(IslandEvents.RunCommand({ command, input })),
     // Without the annotations plugin a line has nowhere to keep a comment: no input opens.
     OpenedEditor: ($, { file, line, side }) => ($.model.comments === null ? $.evolve({}) : $.evolve({ editing: { file, line, side }, draft: '', error: '' })),
