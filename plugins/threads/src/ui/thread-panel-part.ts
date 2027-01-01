@@ -2039,6 +2039,21 @@ const styles = {
       clipPath: 'inset(8px 0 0)',
     },
   }),
+  /**
+   * `web.phoneComposer: inline` (t3code's phone box): in an open thread on a phone the words take one line with Send beside
+   * it, at the card's end on that line's middle, and the paperclip and the model chip stay on the row under them.
+   */
+  cardInline: css.class({
+    '[data-phone-composer="inline"] [data-phone] [data-thread-empty="false"] &': {
+      '& [data-part="composer-editor"]': { minHeight: '22.75px', paddingRight: '56px' },
+      '& [data-part="composer-bar"] [data-ui-item="core:send"]': {
+        position: 'absolute',
+        top: '27px',
+        right: '8px',
+        transform: 'translateY(-50%)',
+      },
+    },
+  }),
   missing: css.class({ justifyContent: 'center' }),
   /** A reader's line in the card's place: the card's height and inset, quiet words, no field. */
   viewOnly: css.class({
@@ -3042,7 +3057,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                               !hasComposer(model)
                                 ? null
                                 : h.div
-                                    .class(classes(PluginComposer.card, styles.card, tinted && styles.cardTinted))
+                                    .class(classes(PluginComposer.card, styles.card, styles.cardInline, tinted && styles.cardTinted))
                                     .attr('id', scopedId('composer-card'))
                                     .attr('data-part', 'composer-card')
                                     .attr('data-quiet', model.threadView.answerWait ? 'true' : undefined)
