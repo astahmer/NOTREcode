@@ -2,6 +2,22 @@
   "plugin": "mcp",
   "features": [
     {
+      "id": "customize-tab",
+      "title": "MCP servers as a Customize tab",
+      "summary": "mcp contributes its MCP servers view as the first Customize tab (mcp.customize.connectors, rank 100) as a SlotItem on customize.tab with a when filter over the tab param, so the panel draws it without knowing mcp and a link opens the tab directly.",
+      "surfaces": ["web"],
+      "operations": [],
+      "settings": [],
+      "vision": ["10.218"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/mcp/test/customize-tab.test.ts",
+          "test": "the Customize tab decodes as a SlotItem on customize.tab with the tab when filter"
+        }
+      ]
+    },
+    {
       "id": "exposed-tools",
       "title": "One declaration, a tool on every channel",
       "summary": "Plugins mark an operation as an exposed tool (or live state as a resource); tools.list resolves the marks against the registry with input/output JSON Schema, and the built-in MCP server, the notre CLI, agents and the web palette all read that one list. tools.search ranks the catalog by what a tool does, tools.describe gives one contract and tools.call runs one as the caller; tools.surface says what a client sees now, flat or a core plus search/describe/call past the size thresholds.",

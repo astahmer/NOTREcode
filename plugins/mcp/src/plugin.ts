@@ -1,5 +1,5 @@
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { mcpServersCommand, mcpServersPopover, mcpServersSettingsSection } from './ui-metadata.ts'
+import { mcpCustomizeTab, mcpServersCommand, mcpServersPopover, mcpServersSettingsSection } from './ui-metadata.ts'
 import { contribute, type Contribution, contributeEach, Verdict } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, Participants, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, type KernelHandleShape, type KernelShape } from '@notrecode/kernel/kernel-service'
@@ -853,7 +853,7 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
         }),
         ...bindings.map(binding => binding.contribution),
       ]
-      const serversCommand = contributeUi({ plugin: 'mcp', entries: [mcpServersCommand, mcpServersPopover, mcpServersSettingsSection] })
+      const serversCommand = contributeUi({ plugin: 'mcp', entries: [mcpServersCommand, mcpServersPopover, mcpServersSettingsSection, mcpCustomizeTab] })
       // DSH's `/mcp-servers` in the composer's menus hangs the servers' quick panel above the draft.
       return options.callerWrites === 'guards' ? [...contributions, serversCommand] : [...contributions, callerWritesAsk(standing), serversCommand]
     }),

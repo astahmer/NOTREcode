@@ -29,6 +29,21 @@ export const mcpServersPopover = {
   source: { _tag: 'Island', module: '@notrecode/mcp/ui/servers' },
 } satisfies UiContribution
 
+/**
+ * The MCP servers tab of Customize (`customize.tab`): the same servers view as Settings and the composer quick panel, with
+ * its slot item id as the tab value a link carries.
+ */
+export const mcpCustomizeTab = {
+  _tag: 'SlotItem',
+  plugin: 'mcp',
+  slot: 'customize.tab',
+  id: 'mcp.customize.connectors',
+  title: 'MCP servers',
+  rank: 100,
+  when: [{ param: 'tab', equals: 'mcp.customize.connectors' }],
+  source: { _tag: 'Island', module: '@notrecode/mcp/ui/servers' },
+} satisfies UiContribution
+
 /** `/mcp-servers` in the composer's `/` and `+` menus: the quick panel above the draft, which stays as it was. */
 export const mcpServersCommand = {
   _tag: 'ComposerCommand',

@@ -16,6 +16,10 @@ Built on Effect's `effect/ai` MCP modules (`McpServer`, `McpClient`, `McpSchema`
 revisions `2025-11-25` (stateful: stdio, sessions, `resources/subscribe`) and `2026-07-28` (stateless HTTP, MCP spec
 [changelog](https://modelcontextprotocol.io/specification/2026-07-28/changelog)).
 
+## Customize tab
+
+The MCP servers view is the Customize panel's first tab (`mcp.customize.connectors`, rank 100, `customize.tab` slot, island `@notrecode/mcp/ui/servers`): the same list Settings › MCP servers and the composer's quick panel draw, hung here as data so a plugin adds or reorders tabs without the panel knowing mcp.
+
 ## Operations
 
 | Operation             | Kind         | What                                                                                                                                                                         |
