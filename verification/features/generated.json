@@ -473,10 +473,12 @@
     "agent-loop/steering": {
       "cli": {
         "files": [
-          "plugins/agent-loop/artifacts/generated/agent.steer.txt"
+          "plugins/agent-loop/artifacts/generated/agent.steer.txt",
+          "plugins/agent-loop/artifacts/generated/agent.steer.deliver.txt"
         ],
         "from": [
-          "op:agent.steer"
+          "op:agent.steer",
+          "op:agent.steer.deliver"
         ]
       }
     },
@@ -505,15 +507,6 @@
           "op:agents.mail",
           "op:agents.read",
           "op:agents.get"
-        ]
-      },
-      "web": {
-        "files": [
-          "apps/web/artifacts/generated/panel-agent-mail-messages-desktop.webp",
-          "apps/web/artifacts/generated/panel-agent-mail-messages-phone.webp"
-        ],
-        "from": [
-          "panel:agent-mail.messages"
         ]
       }
     },
@@ -901,10 +894,12 @@
     "cli-chat/chat-turn": {
       "cli": {
         "files": [
+          "plugins/cli-chat/artifacts/generated/threads.create.txt",
           "plugins/acp/artifacts/generated/messages.send.txt",
           "plugins/acp/artifacts/generated/runs.approve.txt"
         ],
         "from": [
+          "op:threads.create",
           "op:messages.send",
           "op:runs.approve"
         ]
@@ -913,31 +908,51 @@
     "cli-headless/headless-turn": {
       "cli": {
         "files": [
-          "plugins/acp/artifacts/generated/messages.send.txt"
+          "plugins/cli-chat/artifacts/generated/threads.create.txt",
+          "plugins/acp/artifacts/generated/messages.send.txt",
+          "plugins/cli-headless/artifacts/generated/agent.interrupt.txt"
         ],
         "from": [
-          "op:messages.send"
+          "op:threads.create",
+          "op:messages.send",
+          "op:agent.interrupt"
         ]
       }
     },
     "cli-repl/model-routes": {
       "cli": {
         "files": [
+          "plugins/cli-repl/artifacts/generated/agents.list.txt",
           "plugins/cli-repl/artifacts/generated/models.list.txt",
+          "plugins/cli-repl/artifacts/generated/threads.get.txt",
           "plugins/cli-repl/artifacts/generated/messages.list.txt"
         ],
         "from": [
+          "op:agents.list",
           "op:models.list",
+          "op:threads.get",
           "op:messages.list"
+        ]
+      }
+    },
+    "cli-repl/prompt-first": {
+      "cli": {
+        "files": [
+          "plugins/cli-chat/artifacts/generated/threads.create.txt"
+        ],
+        "from": [
+          "op:threads.create"
         ]
       }
     },
     "cli-repl/resume-picker": {
       "cli": {
         "files": [
+          "plugins/cli-repl/artifacts/generated/threads.list.txt",
           "plugins/cli-repl/artifacts/generated/messages.list.txt"
         ],
         "from": [
+          "op:threads.list",
           "op:messages.list"
         ]
       }
@@ -1180,10 +1195,12 @@
     "delegation/running-rows": {
       "cli": {
         "files": [
-          "plugins/delegation/artifacts/generated/delegation.running.txt"
+          "plugins/delegation/artifacts/generated/delegation.running.txt",
+          "plugins/delegation/artifacts/generated/delegation.threadSubagents.txt"
         ],
         "from": [
-          "op:delegation.running"
+          "op:delegation.running",
+          "op:delegation.threadSubagents"
         ]
       }
     },
@@ -1402,6 +1419,32 @@
         ]
       }
     },
+    "integration-queue/one-at-a-time": {
+      "cli": {
+        "files": [
+          "plugins/integration-queue/artifacts/generated/integrations.enqueue.txt",
+          "plugins/integration-queue/artifacts/generated/integrations.list.txt"
+        ],
+        "from": [
+          "op:integrations.enqueue",
+          "op:integrations.list"
+        ]
+      }
+    },
+    "integration-queue/queue-control": {
+      "cli": {
+        "files": [
+          "plugins/integration-queue/artifacts/generated/integrations.cancel.txt",
+          "plugins/integration-queue/artifacts/generated/integrations.list.txt",
+          "plugins/integration-queue/artifacts/generated/landing.main.txt"
+        ],
+        "from": [
+          "op:integrations.cancel",
+          "op:integrations.list",
+          "op:landing.main"
+        ]
+      }
+    },
     "invites/audit": {
       "cli": {
         "files": [
@@ -1435,11 +1478,11 @@
     "invites/kept-links": {
       "cli": {
         "files": [
-          "plugins/invites/artifacts/generated/invites.link.txt",
+          "plugins/invites/artifacts/generated/invites.newLink.txt",
           "plugins/invites/artifacts/generated/invites.reset.txt"
         ],
         "from": [
-          "op:invites.link",
+          "op:invites.newLink",
           "op:invites.reset"
         ]
       }
@@ -1760,6 +1803,22 @@
         ],
         "from": [
           "settings:notification-routing.settings"
+        ]
+      }
+    },
+    "paired-servers/add-machine": {
+      "cli": {
+        "files": [
+          "plugins/paired-servers/artifacts/generated/servers.check.txt",
+          "plugins/paired-servers/artifacts/generated/servers.add.txt",
+          "plugins/paired-servers/artifacts/generated/servers.remove.txt",
+          "plugins/paired-servers/artifacts/generated/servers.suggest.txt"
+        ],
+        "from": [
+          "op:servers.check",
+          "op:servers.add",
+          "op:servers.remove",
+          "op:servers.suggest"
         ]
       }
     },
@@ -2633,6 +2692,35 @@
         ]
       }
     },
+    "threads/folders": {
+      "cli": {
+        "files": [
+          "plugins/threads/artifacts/generated/threads.folders.list.txt",
+          "plugins/threads/artifacts/generated/threads.folders.create.txt",
+          "plugins/threads/artifacts/generated/threads.folders.rename.txt",
+          "plugins/threads/artifacts/generated/threads.folders.move.txt",
+          "plugins/threads/artifacts/generated/threads.folders.delete.txt",
+          "plugins/threads/artifacts/generated/threads.folders.place.txt"
+        ],
+        "from": [
+          "op:threads.folders.list",
+          "op:threads.folders.create",
+          "op:threads.folders.rename",
+          "op:threads.folders.move",
+          "op:threads.folders.delete",
+          "op:threads.folders.place"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-threads-desktop.webp",
+          "apps/web/artifacts/generated/panel-threads-phone.webp"
+        ],
+        "from": [
+          "panel:threads"
+        ]
+      }
+    },
     "threads/long-threads": {
       "web": {
         "files": [
@@ -2648,11 +2736,13 @@
       "cli": {
         "files": [
           "plugins/acp/artifacts/generated/messages.send.txt",
-          "plugins/cli-repl/artifacts/generated/messages.list.txt"
+          "plugins/cli-repl/artifacts/generated/messages.list.txt",
+          "plugins/threads/artifacts/generated/messages.find.txt"
         ],
         "from": [
           "op:messages.send",
-          "op:messages.list"
+          "op:messages.list",
+          "op:messages.find"
         ]
       },
       "web": {
@@ -2798,11 +2888,13 @@
         "files": [
           "plugins/triggers/artifacts/generated/wake.me.txt",
           "plugins/triggers/artifacts/generated/triggers.list.txt",
+          "plugins/triggers/artifacts/generated/triggers.runNow.txt",
           "plugins/triggers/artifacts/generated/triggers.disable.txt"
         ],
         "from": [
           "op:wake.me",
           "op:triggers.list",
+          "op:triggers.runNow",
           "op:triggers.disable"
         ]
       }
@@ -2816,6 +2908,40 @@
         "from": [
           "op:tui.tools",
           "op:tui.call"
+        ]
+      }
+    },
+    "usage/usage": {
+      "cli": {
+        "files": [
+          "plugins/usage/artifacts/generated/usage.report.txt",
+          "plugins/usage/artifacts/generated/usage.requests.txt",
+          "plugins/usage/artifacts/generated/usage.runStats.txt",
+          "plugins/usage/artifacts/generated/usage.dashboard.txt",
+          "plugins/usage/artifacts/generated/usage.import.txt",
+          "plugins/usage/artifacts/generated/usage.archive.txt",
+          "plugins/usage/artifacts/generated/usage.quotaForecast.txt",
+          "plugins/usage/artifacts/generated/usage.quotaRises.txt",
+          "plugins/usage/artifacts/generated/usage.restore.txt",
+          "plugins/usage/artifacts/generated/usage.putBack.txt",
+          "plugins/usage/artifacts/generated/usage.check.txt",
+          "plugins/usage/artifacts/generated/usage.correct.txt",
+          "plugins/usage/artifacts/generated/usage.threadRoutes.txt"
+        ],
+        "from": [
+          "op:usage.report",
+          "op:usage.requests",
+          "op:usage.runStats",
+          "op:usage.dashboard",
+          "op:usage.import",
+          "op:usage.archive",
+          "op:usage.quotaForecast",
+          "op:usage.quotaRises",
+          "op:usage.restore",
+          "op:usage.putBack",
+          "op:usage.check",
+          "op:usage.correct",
+          "op:usage.threadRoutes"
         ]
       }
     },
@@ -2943,6 +3069,34 @@
         ]
       }
     },
+    "web-auth/phone-lock": {
+      "cli": {
+        "files": [
+          "plugins/web-auth/artifacts/generated/web.pinRemove.txt"
+        ],
+        "from": [
+          "op:web.pinRemove"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-access-requests-desktop.webp",
+          "apps/web/artifacts/generated/panel-access-requests-phone.webp",
+          "apps/web/artifacts/generated/panel-pair-phone-desktop.webp",
+          "apps/web/artifacts/generated/panel-pair-phone-phone.webp",
+          "apps/web/artifacts/generated/settings-session-desktop.webp",
+          "apps/web/artifacts/generated/settings-session-phone.webp",
+          "apps/web/artifacts/generated/settings-sessions-desktop.webp",
+          "apps/web/artifacts/generated/settings-sessions-phone.webp"
+        ],
+        "from": [
+          "panel:access-requests",
+          "panel:pair-phone",
+          "settings:session",
+          "settings:sessions"
+        ]
+      }
+    },
     "web-auth/session-extend": {
       "cli": {
         "files": [
@@ -3035,18 +3189,6 @@
         ]
       }
     },
-    "webmcp/from-a-shell": {
-      "cli": {
-        "files": [
-          "plugins/webmcp/artifacts/generated/page.tools.txt",
-          "plugins/webmcp/artifacts/generated/page.call.txt"
-        ],
-        "from": [
-          "op:page.tools",
-          "op:page.call"
-        ]
-      }
-    },
     "webmcp/page-actions": {
       "web": {
         "files": [
@@ -3058,31 +3200,7 @@
         ]
       }
     },
-    "webmcp/page-tools": {
-      "cli": {
-        "files": [
-          "plugins/webmcp/artifacts/generated/page.tools.txt",
-          "plugins/webmcp/artifacts/generated/page.call.txt"
-        ],
-        "from": [
-          "op:page.tools",
-          "op:page.call"
-        ]
-      }
-    },
     "webmcp/pairing": {
-      "cli": {
-        "files": [
-          "plugins/webmcp/artifacts/generated/webmcp.pairings.txt",
-          "plugins/webmcp/artifacts/generated/page.tools.txt",
-          "plugins/webmcp/artifacts/generated/page.call.txt"
-        ],
-        "from": [
-          "op:webmcp.pairings",
-          "op:page.tools",
-          "op:page.call"
-        ]
-      },
       "web": {
         "files": [
           "apps/web/artifacts/generated/settings-webmcp-settings-desktop.webp",
