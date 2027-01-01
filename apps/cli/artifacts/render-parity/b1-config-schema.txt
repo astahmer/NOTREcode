@@ -1,8 +1,8 @@
 $ notre config schema --plugin runs
-runs — Durable runs: journal, approvals, pins, recovery at boot.
+runs — Runs that survive restarts: journal, approvals and pinned plans.
   runs.enabled                 boolean, installation/project, live, default true
-    Load the runs plugin. Durable runs: journal, approvals, pins, recovery at
-    boot.
+    Load the runs plugin. Runs that survive restarts: journal, approvals and
+    pinned plans.
   runs.pollIntervalMillis      integer, installation/project, live, no default
     How often `runs.watch` re-reads the journal for events another process
     wrote. Default 1000.
@@ -19,13 +19,12 @@ runs — Durable runs: journal, approvals, pins, recovery at boot.
     How many restarts may redrive one run before recovery fails it with the
     command that starts it again by hand. Default 3.
   runs.maxRunningTurns         json, installation/project, live, no default
-    How many agent turns (runs `agent.run` starts, delegated ones included) run
-    at once in this installation, whichever of its servers drives them. A turn
-    over it stays in line, says so in its thread ('Waiting to start: 5 ahead, 20
-    of 20 slots taken'), and starts when one frees: threads marked
-    `runs.goesFirst` first, then oldest first; a message a person sent starts at
-    once and still counts. Lowering it stops no running turn. Unset or null: no
-    cap.
+    How many agent turns (delegated ones included) run at once in this
+    installation, across its servers. A turn over the cap waits in line, says so
+    in its thread ('Waiting to start: 5 ahead, 20 of 20 slots taken') and starts
+    when a slot frees: threads marked `runs.goesFirst` first, then the oldest. A
+    message a person sent starts at once and still counts. Lowering it stops no
+    running turn. Unset or null: no cap.
   runs.minRunningTurns         integer, installation/project, live, no default
     Working turns and turns in line count toward this minimum. Parked turns do
     not. Below the minimum, `delegation.fill` starts ready backlog items a
@@ -74,25 +73,25 @@ runs — Durable runs: journal, approvals, pins, recovery at boot.
     Daily `runs.prune` of settled runs older than `olderThanDays` (default 30),
     keeping the `keepLatest` newest (default 100). First, the step results of
     settled `agent.turn` runs older than `archiveStepsAfterDays` (default 7)
-    move to verified zstd segments under `<data>/archive/steps`, restored when a
-    fork, replay or inspect reads them. Each pruned run is first written to a
-    verified zstd segment under `<data>/archive/runs` and counted in
-    `runs_daily`, and a prune deletes only behind a verified backup younger than
-    a day, taking one when none is. On by default; `enabled: false` disables it.
+    move to verified zstd segments under `<data>/archive/steps`, and come back
+    when a fork, replay or inspect reads them. Each pruned run is first archived
+    under `<data>/archive/runs`, and a prune deletes only behind a verified
+    backup less than a day old, taking one when none is. On by default;
+    `enabled: false` disables it.
     enabled: boolean (optional)
     olderThanDays: integer (optional)
     keepLatest: integer (optional)
     archiveStepsAfterDays: integer (optional)
   runs.shareLists              boolean, installation/project, live, default
                                false
-    Store each distinct plugin and tool list of runs once instead of in every
-    run, which on a busy installation saves several hundred megabytes. On: new
-    runs use it and the server converts the existing ones in short steps, from a
-    minute after it starts, or 16 minutes after the update that brought this
-    setting. Off: it writes every list back the same way. Runs answer the same
-    throughout. A version of NOTREcode from before this setting cannot read a
-    converted run, so disable it and wait until `notre runs store-lists` answers
-    `finished: true` before going back to one. Default false.
+    Store each plugin and tool list once instead of in every run, which saves
+    several hundred megabytes on a busy installation. On: new runs use it and
+    the existing ones convert in short steps, from a minute after the server
+    starts (16 minutes after the update that brought this setting). Off: every
+    list is written back. Runs answer the same throughout. A NOTREcode from
+    before this setting cannot read a converted run: before going back to one,
+    disable this and wait until `notre runs store-lists` answers `finished:
+    true`. Default false.
   runs.storageWarning          object, installation/project, live, no default
     Warn in the inbox (health, once per `warnEveryDays`, default 7) when the
     journal holds more than `maxRuns` runs (default 10 000) or

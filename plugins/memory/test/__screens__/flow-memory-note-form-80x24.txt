@@ -4,7 +4,7 @@
 │ ┌─ memory.note ────────────────────────────────────────────────────────────┐ │
 │ │ Save a durable note a future thread could not cheaply rediscover (a      │ │
 │ │ correction, a project decision, who a person is, an external reference). │ │
-│ │ Text is redacted before storage. Runs only when a person asked to        │ │
+│ │ Text is redacted before storage. Runs only when the person asked to      │ │
 │ │ remember it. Pass replaces with the ids of notes this one corrects.      │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

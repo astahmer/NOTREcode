@@ -58,18 +58,16 @@ agent-plan.stepTiming                     (plugin default)       default
 agent-runtimes.claudeBuiltinSubagents     false                  default
   Let Claude Code's built-in Agent/Task subagents run inside a claude-code turn.
   Off by default: they use a 5-minute prompt cache, so an idle gap rewrites a
-  300–500k-token prompt, while delegation through notrecode's agent.delegate
-  runs a subagent thread and reports cache use per step. Set true to keep Claude
-  Code's subagents. Default false.
+  300–500k-token prompt; notrecode's agent.delegate runs a subagent thread
+  instead and reports cache use per step.
 agent-runtimes.claudeNonessentialTraffic  false                  default
   Let Claude Code send nonessential network traffic (auto-update checks,
-  telemetry, error reporting). Off by default: the CLI starts with
-  CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 and DISABLE_AUTOUPDATER=1. Set true
-  to restore the CLI’s own traffic. Default false.
+  telemetry, error reporting). Default false: the CLI starts with
+  CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 and DISABLE_AUTOUPDATER=1.
 agent-runtimes.claudePruneTools           true                   default
-  Remove Claude Code's tools that cannot work in a headless notrecode turn
-  (ScheduleWakeup, CronCreate, CronDelete, CronList, ReportFindings), about
-  1,900 prompt tokens saved per request. Set false to keep them. Default true.
+  Remove the Claude Code tools that cannot work in a headless notrecode turn
+  (ScheduleWakeup, CronCreate, CronDelete, CronList, ReportFindings), saving
+  about 1,900 prompt tokens per request. Default true.
 agent-runtimes.claudeWakeIdleMs           (plugin default)       default
   With claudeSessions: how long the run started by a background task’s report
   waits for a Claude Code that prints nothing and starts no turn for it. The run
@@ -102,11 +100,11 @@ ai-accounts.versionProbeTimeoutMs         (plugin default)       default
   under load, so a tighter limit reports a healthy CLI as `timeout`. Default: 10
   seconds.
 artifacts.agentHearsPageErrors            false                  default
-  Tell the agent of a thread at its next step what a page in one of its cards
-  reported today (script errors, promises nobody caught, blocked loads), quoted
-  as the page’s own text, without anybody pressing Tell the agent. A new notice
-  only after a new report, at most one per page per 30 seconds. Off by default:
-  the card still counts the errors, and Tell the agent still posts them.
+  Tell a thread’s agent at its next step what a page in one of its cards
+  reported today (script errors, uncaught promises, blocked loads), in the
+  page’s own words, without anyone pressing Tell the agent; at most one notice
+  per page per 30 seconds. Off by default: the card still counts the errors, and
+  Tell the agent still posts them.
 artifacts.allowRemotePaths                (plugin default)       default
   Let remote callers (MCP clients, transport tokens, relay devices: anyone but
   the installation's own participant and local agents) attach files by `path`,
@@ -155,9 +153,8 @@ compute.healthMisses                      (plugin default)       default
   Consecutive missed health probes before a machine is reported unhealthy and
   takes no new work. Default 2.
 config.enabled                            true                   default
-  Load the config plugin. Settings registry: config.get, config.set,
-  config.unset, config.compare, config.search and config.schema, export and
-  import, and named profiles (profiles.*).
+  Load the config plugin. Settings: read, change, compare, search, export and
+  import them, and keep named profiles.
 config.shareMaxBytes                      4096                   default
   Largest export, in share-string characters, that config.export also returns as
   a pasteable notre1. string.
@@ -192,14 +189,13 @@ goals.blockedAfterRounds                  (plugin default)       default
   Consecutive rounds an agent must report the same block before the goal blocks.
   Default 3.
 leftovers.autoReap                        (plugin default)       default
-  Apply configured cache budgets, keeper cleanup, log rotation and explicitly
-  enabled transcript retention. Every autoScanIntervalMinutes, remove the
-  workspaces of archived threads a removal would take, without force: one
-  holding unlanded work, ignored files, a live session or a process that works
-  in its folder stays. A workspace made by hand, with no thread, is only listed.
-  Also removes the scratch homes and the artifacts of threads archived
-  autoReapAfterDays ago, never a picture, a page, a report, a patch or a data
-  file. Default off.
+  Apply the cache budgets, keeper clean-up, log rotation and transcript
+  retention you enabled. Every autoScanIntervalMinutes, remove the workspaces of
+  archived threads, never forced: one holding unlanded work, ignored files, a
+  live session or a working process stays, and a workspace made by hand with no
+  thread is only listed. Also removes the scratch homes and artifacts of threads
+  archived autoReapAfterDays ago, never a picture, a page, a report, a patch or
+  a data file. Default off.
 leftovers.autoReapAfterDays               (plugin default)       default
   With autoReap on, remove a scratch home or an artifact once its thread was
   archived or deleted this many days ago. A picture, a recording, a page, a
@@ -219,5 +215,5 @@ runs.hungCallMinutes                      (plugin default)       default
 server.restartReadyMs                     120000                 default
   How long `notre serve` waits for the next server of a takeover before it
   reports that the old one keeps serving, in milliseconds.
-62 settings found
+61 settings found
 

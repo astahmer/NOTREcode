@@ -320,7 +320,7 @@ describe('notre config', () => {
 
         const schema = yield* notre(['config', 'schema', '--plugin', 'runs'])
         assert.isTrue(schema.success, schema.output)
-        assert.match(schema.stdout, /^runs — Runs that survive restarts: a journal, approvals, pinned plans and recovery at startup\.$/mu, 'the plugin heads its own group')
+        assert.match(schema.stdout, /^runs — Runs that survive restarts: journal, approvals and pinned plans\.$/mu, 'the plugin heads its own group')
         assert.match(schema.stdout, /^ {2}runs\.enabled +boolean, installation\/project, live/mu, 'one key per line, then what it takes')
         const keys = lines(schema.stdout)
         const enabled = keys.findIndex(line => /^ {2}runs\.enabled /u.test(line))

@@ -1,7 +1,7 @@
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
 │/┌─ plugins.info ───────────────────────────────────────────────────────────┐ │
-│ │ health.list: background failures that would otherwise only be logged,    │ │
-│ │ each with a recovery hint; repeated ones notify the inbox.               │ │
+│ │ Background failures that would otherwise only be logged, each with a     │ │
+│ │ next step; repeated ones notify the inbox.                               │ │
 │ │                                                                          │ │
 │ │ enabled · builtin · 1.0.0                                                │ │
 │ │ source: builtin                                                          │ │
