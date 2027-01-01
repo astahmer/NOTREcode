@@ -2,7 +2,7 @@
 work: plan
 id: 9h7pr8jd
 workstream: rcjhw814
-short: UX writing
+short: Wording
 audience: internal
 ---
 
