@@ -169,7 +169,7 @@ describe('the NOTREt3 pack', () => {
           'threads.newPageHeading': true,
           'threads.newPageQuestion': 'What should we build',
           'threads.newPageMark': false,
-          'threads.newPageWidth': 652,
+          'threads.newPageWidth': 700,
           'reviews.filesStartCollapsed': true,
           'reviews.toolbar': 'source',
           'web.topBars': 'open',
