@@ -69,7 +69,7 @@ Pass `--help` to a command group to see its commands. An unknown command gets a 
 ## Discover plugins
 
 Discover is the in-app store: search, filters by area, a page per plugin with its features and screenshots, and a
-switch to turn it on. `notre plugins add` installs from a folder, git, a tarball or npm; a Claude Code plugin or
+switch to enable it. `notre plugins add` installs from a folder, git, a tarball or npm; a Claude Code plugin or
 marketplace goes through `notre packs install <dir or git URL> [--plugin <name>]`; `notre plugins publish` checks a
 plugin is ready to share on GitHub.
 

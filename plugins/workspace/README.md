@@ -79,7 +79,7 @@ Spans: `vcs resolve-source` per resolution and `vcs snapshot export` per export.
 `src/ui/pull-requests.ts` (panel kind `pull-requests`) lists one repository's pull requests: the scoped project's, else the
 thread's, else the server's own. On a phone it is **PRs** in the bottom bar (`pullRequestsPhonePlace`, slot
 `shell.phone-bar`); Settings › Page regions hides or moves that item like any other. A row opens the pull request on
-its forge. **To review** keeps the open ones nobody approved, sent back or drafted, out of the same read. It says under the list that the ones nobody has reviewed yet are in it too. A row’s Review button writes "Review pull request #n: link" after whatever the new thread's message box holds and
+its forge. **To review** keeps the open ones nobody approved, sent back or drafted, out of the same read. It says under the list that the ones nobody has reviewed yet are in it too. A row’s Review button writes "Review pull request #n: link" after whatever the new thread's composer holds and
 sends nothing; the title stays out of the draft, because it comes from outside. The draft opens in the folder the
 new-thread page has picked, which is not always the pull request's repository.
 

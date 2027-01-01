@@ -15,7 +15,7 @@ export const helloGreet = defineOperation({
 export const helloMeet = defineOperation({
   id: 'hello.meet',
   kind: 'mutation',
-  description: 'Remembers that you met someone. Runs only when the user asked.',
+  description: 'Remembers that you met someone. Runs only when the person asked.',
   input: Schema.Struct({ name: Schema.NonEmptyString }),
   output: Schema.Struct({ met: Schema.Array(Schema.String) }),
 })
@@ -23,7 +23,7 @@ export const helloMeet = defineOperation({
 export const helloForget = defineOperation({
   id: 'hello.forget',
   kind: 'mutation',
-  description: 'Forgets someone you met. Destructive: requires confirm: true. Runs only when the user asked.',
+  description: 'Forgets someone you met. Destructive: requires confirm: true. Runs only when the person asked.',
   input: Schema.Struct({ name: Schema.NonEmptyString, confirm: Schema.Literal(true) }),
   output: Schema.Struct({ met: Schema.Array(Schema.String) }),
   error: NotMet,

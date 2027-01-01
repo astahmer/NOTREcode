@@ -5,7 +5,7 @@ The hello-world plugin of the [plugin-author guide](../plugin-author.md): every 
 | Operation      | Kind                  | What it does                                                                          |
 | -------------- | --------------------- | ------------------------------------------------------------------------------------- |
 | `hello.greet`  | query                 | `{ name, shout? }` → `{ text }`: the configured greeting and the name.                |
-| `hello.meet`   | mutation              | Remembers a name for this generation. Runs only when the user asked.                  |
+| `hello.meet`   | mutation              | Remembers a name for this generation. Runs only when the person asked.                |
 | `hello.forget` | mutation, destructive | `{ name, confirm: true }`: forgets it; `NotMet` (with a hint) when it never met them. |
 
 Configuration (`notre plugins configure hello '{"greeting":"Hi"}'`): `greeting`, default `Hello`. It requests no

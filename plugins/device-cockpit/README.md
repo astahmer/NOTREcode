@@ -2,7 +2,7 @@
 
 iOS Simulators and Android devices beside a thread, live and touchable, for you and for agents you allow. It lists the
 simulators, emulators and connected Android phones of a thread, opens a device in a live panel with touch control and a
-tools panel, can float the device over the conversation, and gives agents a set of device tools when you turn that on.
+tools panel, can float the device over the thread, and gives agents a set of device tools when you enable them.
 
 Off by default (`plugins.builtin.device-cockpit.enabled`, `notre plugins enable device-cockpit`): it downloads and runs
 outside tools and spends machine time (`npm`, `expo-device-hub`, `agent-device`, `xcrun`, `adb` and the Android phone
@@ -17,7 +17,7 @@ setup, and agents get no device tool until **Agents can use devices** is turned 
   accessibility frames, location, permissions, push notifications (iOS) and the event log (iOS). Tap, long-press, drag
   and scroll on the picture and type with your keyboard. **Stop** powers off a virtual device and **Stop all devices**
   powers off all running virtual devices.
-- **A floating device.** Choose **Float device over chat** in the device menu to keep the device over the conversation;
+- **A floating device.** Choose **Float device over chat** in the device menu to keep the device over the thread;
   **Device** in the thread header docks it back. Drag the bar above the picture to move it, drag its edges to resize it,
   and hover to show its buttons. Its place and open device are kept for the browser tab until you close the device.
 - **Agents that use devices.** Turn on **Allow agent control** in the **Agent access** setup step (off by default), or

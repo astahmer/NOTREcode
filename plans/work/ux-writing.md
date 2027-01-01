@@ -51,7 +51,8 @@ Resume here: bookmark `ux-writing/rewrite`; the next open line below, top to bot
 - [x] e. Every other plugin panel: 16 strings here, plus the panel empty states and confirms counted under b; rewritten, not verified yet ^tz8vkvkf
 - [x] f. CLI help, output and errors; TUI: 17 strings (the longest `serve` help texts, CLI hints, TUI and assist flags); rewritten, not verified yet. Generated copies (`apps/cli/src/contributed-syntax.gen.ts`, `docs/start/quick-start.transcript.txt`, `apps/cli/artifacts/`) wait for regen ^d8abbvcd
 - [x] g. Operation and field descriptions: 28 strings (21 write-consent clauses say "person" as the glossary does, the audit hint with them, doubled "Changes nothing. Read-only." and two lines of `questions.ask`); rewritten, not verified yet. The long descriptions were read and kept: each sentence carries a rule, and the `agents.send` one is quoted by a TUI screen snapshot. `apps/web/src/web/shell-actions.ts` keeps "user" (open PR file) ^zdde8rne
-- [ ] h. READMEs and docs/ ^xktr33dq
+- [x] h. READMEs and docs/: glossary pass, 19 strings ("message box" → composer, "conversation" → thread or messages, "change set" → changes, "turn on" → enable, the write clause in the plugin guide and hello-plugin); rewritten, not verified yet. Release notes keep their words: they are history ^xktr33dq
+- [ ] h2. A prose trim of docs/guide and the plugin READMEs beyond glossary words (the guides are long; the string areas came first); starts again from this line ^p3wq7k2n
 
 ## Left alone
 
@@ -59,14 +60,14 @@ Resume here: bookmark `ux-writing/rewrite`; the next open line below, top to bot
   Claude on purpose.
 - `plugins/drop*` and the any-plugin-off work ([drop-finish.md](drop-finish.md), [any-plugin-off.md](any-plugin-off.md)).
 - The config scope-to-layer rename (^k7zq3c9w) and the open decisions under ^37ds81b2: today's wording stays.
-- [ ] After the open PRs merge (notret3/pack, notrecodex/pack, notreclaude/pack, instance-invites-s1 on `fork`), the
+- [ ] After the open PRs merge (notret3/pack, notrecodex/pack, notreclaude/pack on `fork`; instance-invites-s1 landed as #208), the
       strings of these files, skipped because those branches change them: see the list below ^m0s4wm6d
 
-Files skipped for the open PRs: `plugins/tools-core/src/ui-metadata.ts` and `plugins/usage/src/ui-metadata.ts` (region title "message box" → "composer"), `plugins/web-preferences/src/regions-page.ts` ("In/Under the message box"), `plugins/mcp/src/plugin.ts` ("the message box of the web app"), and most of `apps/web/src/web/shell/`, `plugins/threads/src/ui/` rail and thread-list files
+Files skipped for the open PRs: `plugins/tools-core/src/ui-metadata.ts` and `plugins/usage/src/ui-metadata.ts` (region title "message box" → "composer"), `plugins/web-preferences/src/regions-page.ts` ("In/Under the message box"), `plugins/mcp/src/plugin.ts` ("the message box of the web app"), `apps/web/src/web/shell-actions.ts` (four "Run only when the user asked."), `plugins/sessions/README.md` ("its conversation arrives" → "its messages arrive"), and most of `apps/web/src/web/shell/`, `plugins/threads/src/ui/` rail and thread-list files
 
 ## Needs more than words
 
-(filled per area)
+None found: every string read in areas a–h could be fixed by its words alone.
 
 ## Verify afterwards
 

@@ -58,7 +58,7 @@ The rules every contract follows (each is a conformance check, see [step 7](#7-t
 
 1. **The description is the documentation.** Agents choose tools by it; `notre --help`, MCP and the
    [operations reference](../reference/operations.md) print it.
-2. **A write says when it runs.** A mutation's description ends with "Runs only when the user asked." so an agent
+2. **A write says when it runs.** A mutation's description ends with "Runs only when the person asked." so an agent
    never calls it unasked.
 3. **A destructive operation takes an explicit opt-in** with no default: `confirm: Schema.Literal(true)`. `notre` sets it
    with `--yes` (or asks on a terminal), MCP clients show a warning. An operation that is destructive only with one Boolean
@@ -538,7 +538,7 @@ notre packs install ./hello-pack --yes
 
 ## Checklist
 
-1. Every operation has a description; writes end with "Runs only when the user asked."; destructive ones take
+1. Every operation has a description; writes end with "Runs only when the person asked."; destructive ones take
    `confirm: true`; every error has a `hint`.
 2. Every operation is a `Tool` or an `Internal` with its reason; tools that print something have a `render`.
 3. State lives in `setup`; no `node:*` imports; one span per unit of I/O.

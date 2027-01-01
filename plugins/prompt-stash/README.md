@@ -22,7 +22,7 @@ The DSH plugin exposed these as Host API methods (`state`, `save`, `remove`) for
 
 ## Prompt history
 
-"Prompt history…" in the composer's ⋯ menu, beside "Saved prompts…", and `/prompt-history` open a searchable list above the message box. Choosing a prompt puts it after what the box already holds; nothing is sent.
+"Prompt history…" in the composer's ⋯ menu, beside "Saved prompts…", and `/prompt-history` open a searchable list above the composer. Choosing a prompt puts it after what the box already holds; nothing is sent.
 
 `prompts.history` keeps nothing: it walks `threads.list` and `messages.list` as the caller, so every guard of those reads applies to it.
 
