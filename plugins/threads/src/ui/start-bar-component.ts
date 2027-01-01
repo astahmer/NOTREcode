@@ -328,7 +328,17 @@ const newPageChipBase = {
 const styles = {
   // Its chips are the start row's own items: the row wraps or scrolls them with the folder chip.
   // `web.startRow: spread` (t3code's new-thread row): where the thread works and its machine move to the row's end.
-  bar: css.class({ display: 'contents', '[data-start-row="spread"] &': { display: 'flex', alignItems: 'center', gap: 0.5, marginLeft: 'auto' } }),
+  bar: css.class({
+    display: 'contents',
+    '[data-start-row="spread"] &': { display: 'flex', alignItems: 'center', gap: 0.5, marginLeft: 'auto' },
+    // `web.startWorks: branch` (t3code's row): the branch sits next to the folder, the machine alone at the end.
+    '[data-start-works="branch"] [data-start-row="spread"] &': { flex: 1, marginLeft: 0 },
+  }),
+  hostSpot: css.class({ '[data-start-works="branch"] &': { marginLeft: 'auto' } }),
+  /** The where chip's glyph: a folder, or a branch under `web.startWorks: branch`. */
+  whereIcon: css.class({ display: 'inline-flex', flex: 'none', width: '16px', height: '16px', '& > span': { width: '100%', height: '100%' } }),
+  wordsOnly: css.class({ '[data-start-works="branch"] &': { display: 'none' } }),
+  branchOnly: css.class({ display: 'none', '[data-start-works="branch"] &': { display: 'inline' } }),
   pendingDot: css.class({ flex: 'none', width: '8px', height: '8px', marginInline: 0.5, borderRadius: 'full' }),
   connectingDot: css.class({
     // At work, as a running turn's dot is; amber is a thread that waits for the person.
@@ -719,6 +729,8 @@ export const StartBarNoDeps = StartBarDef.make({
     const vcs = options?.vcs ?? null
     const whereLabel =
       props.mode === 'workspace' && vcs !== null ? `${workspaceLabel(vcs)} · ${props.base === '' ? (options?.base ?? '') : props.base}` : 'In the folder'
+    // The checkout's branch, which `web.startWorks: branch` shows instead of "In the folder".
+    const branchName = options?.base ?? ''
     const pending = props.pending
     // Flash's background Connect: the chip carries the pairing while the person keeps typing, and its refusal after.
     const pendingLabel = (machine: NonNullable<typeof pending>) => {
@@ -835,8 +847,15 @@ export const StartBarNoDeps = StartBarDef.make({
                   .attr('hidden', whereHidden ? '' : undefined)
                   .class(props.newPage === true ? (whereHidden ? styles.newPageChipHidden : styles.newPageChip) : styles.chip)
                   .children(
-                    h.span.class(props.mode === 'workspace' ? iconMasks.folderPlus : iconMasks.folder).attr('aria-hidden', 'true'),
-                    h.span.class(truncate).children(whereLabel),
+                    props.mode === 'workspace' || branchName === ''
+                      ? h.span.class(props.mode === 'workspace' ? iconMasks.folderPlus : iconMasks.folder).attr('aria-hidden', 'true')
+                      : h.span
+                          .class(styles.whereIcon)
+                          .attr('aria-hidden', 'true')
+                          .children(h.span.class(classes(iconMasks.folder, styles.wordsOnly)), h.span.class(classes(iconMasks.branch, styles.branchOnly))),
+                    props.mode === 'workspace' || branchName === ''
+                      ? h.span.class(truncate).children(whereLabel)
+                      : h.span.class(truncate).children(h.span.class(styles.wordsOnly).children(whereLabel), h.span.class(styles.branchOnly).children(branchName)),
                     h.span.class(iconMasks.chevronDown).attr('aria-hidden', 'true'),
                   ),
                 combobox.backdrop(h.div.class(classes(anchoredPanel.backdrop, sheet?.backdropClass ?? false))),
@@ -1037,7 +1056,7 @@ export const StartBarNoDeps = StartBarDef.make({
           ),
       })
     }
-    const host = h.span.children(hostChip, model.hostOpen && hostMenu(), model.hostOpen && hostCard())
+    const host = h.span.class(styles.hostSpot).children(hostChip, model.hostOpen && hostMenu(), model.hostOpen && hostCard())
     // An offline chosen machine would swallow the text: say it is offline and name a machine free right now.
     const pickedHost = props.host === '' ? undefined : model.hosts.find(entry => entry.id === props.host)
     const offline = pickedHost?.state === 'Offline' ? pickedHost : undefined

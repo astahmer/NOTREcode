@@ -244,6 +244,13 @@ const WebConfig = Schema.Struct({
       default: 'packed',
     }),
   ),
+  startWorks: Schema.optionalKey(
+    Schema.Literals(['words', 'branch']).annotate({
+      description:
+        'Where a new thread works, on the row under the message box: `words` says "In the folder" among the chips at the end; `branch` names the checkout\'s branch with a branch icon next to the folder at the start. Every open page follows a change.',
+      default: 'words',
+    }),
+  ),
   modelNames: Schema.optionalKey(
     Schema.Literals(['full', 'short']).annotate({
       description:
@@ -536,6 +543,7 @@ export const webBuiltin = {
     'projectBadge',
     'pathLinks',
     'startRow',
+    'startWorks',
     'modelNames',
     'topBars',
     'threadStart',

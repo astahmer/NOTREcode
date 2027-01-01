@@ -37,6 +37,8 @@ export const pageLooks = [
   { key: 'web.pathLinks', attribute: 'data-path-links', values: ['code', 'plain'] },
   /** The new-thread page's row under the message box (`web.startRow`): every chip at the start, or the folder at the start and the rest at the end. */
   { key: 'web.startRow', attribute: 'data-start-row', values: ['packed', 'spread'] },
+  /** Where a new thread works, on the row under the message box (`web.startWorks`): the words "In the folder", or the checkout's branch at the start. */
+  { key: 'web.startWorks', attribute: 'data-start-works', values: ['words', 'branch'] },
   /** The model chip's name (`web.modelNames`): the whole id, or its last part alone. */
   { key: 'web.modelNames', attribute: 'data-model-names', values: ['full', 'short'] },
   /** The sidebar's and the thread's top bars (`web.topBars`): 36–44 px with a line under the sidebar's, or 52 px with none. */
