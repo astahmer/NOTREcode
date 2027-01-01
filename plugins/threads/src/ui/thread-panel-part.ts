@@ -1381,6 +1381,13 @@ const styles = {
     fontWeight: 'inherit',
     '[data-start-heading="regular"] &': { fontWeight: 'medium' },
   }),
+  // `web.startHeading: regular` on a phone (t3code's hero): the bare question on one line, the project on its own line under it.
+  newPageInline: css.class({ '[data-start-heading="regular"] [data-phone] &': { display: 'none' } }),
+  newPageBare: css.class({ display: 'none', '[data-start-heading="regular"] [data-phone] &': { display: 'inline' } }),
+  newPageUnder: css.class({
+    display: 'none',
+    '[data-start-heading="regular"] [data-phone] &': { display: 'block', margin: 0, marginTop: '-12px', color: 'fg', fontWeight: 'medium', $raw: { fontSize: '16px' } },
+  }),
   /** Under the header: the conversation, and beside it the context column (t3code's and Claude's right-side cards). */
   stage: css.class({ display: 'flex', flex: 1, minHeight: 0, '[data-context-placement="card"] &': { position: 'relative' } }),
   /** The conversation and its composer: the box the turn rail and the column handle sit against. */
@@ -1417,7 +1424,8 @@ const styles = {
       },
     },
     // `web.startHeading: regular` on a phone (t3code's hero): the heading and message box stand centred in the page.
-    '[data-start-heading="regular"] [data-phone] [data-thread-empty="true"] &': { justifyContent: 'center' },
+    // 120 px held under them lifts the block to t3code's place, its question about 320 px from the top of a 844 px screen.
+    '[data-start-heading="regular"] [data-phone] [data-thread-empty="true"] &': { justifyContent: 'center', paddingBottom: '120px' },
   }),
   /** What the marks take of the conversation while they show (`web.threadMarks`). */
   gutter: css.class({
@@ -2078,7 +2086,12 @@ const styles = {
   /** t3code's toolbar under the composer: the folder, where it works, the machine; aligned with the card's controls. */
   // A narrow pane (a phone) wraps the chips instead of cutting them at the edge.
   // A phone's row has its chips' 44 px from the first frame: they load a moment later, and pushed the composer up.
-  startBar: css.class(startBarBase, { phoneLayout: { minHeight: 'tap' } }),
+  startBar: css.class(startBarBase, {
+    phoneLayout: { minHeight: 'tap' },
+    // `threads.phoneHeader: crumb` (t3code's phone): the folder, where it works and the machine as bare icons; each chip's
+    // aria-label still names its choice.
+    '[data-phone] [data-phone-header="crumb"] &': { '& button > :not(:first-child)': { display: 'none' } },
+  }),
   /** A phone's New page with the heading on: the two choosers centred on one line, 8 px apart. */
   startBarNewPage: css.class(startBarNewPageBase, {
     minHeight: '44px',
@@ -2765,7 +2778,16 @@ const newPageHeadingView = <M>(h: Html.H<M>, model: ThreadPanelModel) => {
       ...(name === '' || !mark ? [] : [ProjectMark.draw(h, { name, icon: model.newPagePictures[model.threadView.project], size: 'large' })]),
       h.h2
         .class(styles.newPageHeadline)
-        .children(...(name === '' ? [`${question}?`] : [`${question} in `, h.span.class(styles.newPageProject).children(name), '?'])),
+        .children(
+          ...(name === ''
+            ? [`${question}?`]
+            : [
+                question,
+                h.span.class(styles.newPageInline).children(' in ', h.span.class(styles.newPageProject).children(name), '?'),
+                h.span.class(styles.newPageBare).children('?'),
+              ]),
+        ),
+      name !== '' && h.p.class(styles.newPageUnder).children(name),
     )
 }
 
@@ -2852,9 +2874,10 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
   const newPageProject = model.threadView.threadId === '' ? projectLabelOf(model.threadView.project) : ''
   const tinted = model.threadView.threadId === '' && model.newPageTint && newPageProject !== ''
   // A phone's New page with the heading on: two centred choosers under the composer, the project first and the machine after.
+  // `threads.phoneHeader: crumb` (t3code's phone) keeps the wide page's row instead, its chips folded to their icons.
   const height = model.reloadHeight
   const restoring = height != null && model.threadView.watch.reason === '' && (!model.threadView.snapshotted || model.threadView.messages.length > 0)
-  const newPageChoosers = model.threadView.threadId === '' && model.newPageHeading && inputs.phone
+  const newPageChoosers = model.threadView.threadId === '' && model.newPageHeading && inputs.phone && model.phoneHeader !== 'crumb'
   return (
     h.div
       .class(classes(styles.panel, tinted && styles.newPageTint))
