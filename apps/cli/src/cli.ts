@@ -1286,7 +1286,7 @@ const unsetLines = [
     builtin: 'inbox',
     field: 'email',
     message: 'email is not set up on this installation, so {command} is not a command yet',
-    hint: 'The owner saves the mail relay under Settings › Notifications › Email, or with notre config set inbox.email (notre config schema inbox.email lists its fields). Then notre inbox email test mails you.',
+    hint: 'The owner saves the mail relay in Settings › Notifications › Email, or with notre config set inbox.email (notre config schema inbox.email lists its fields). Then notre inbox email test sends you a test mail.',
   },
 ] as const
 

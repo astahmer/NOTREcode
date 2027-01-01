@@ -631,7 +631,7 @@ export const getHelpCommand = defineCliCommand({
     scope: Schema.optionalKey(
       Schema.Literals(scopes).annotate({
         description:
-          'What the helper may reach: read (reads only), files (reads and file changes), shell (the whole account: commands too). Default files, or the invite’s request with --join (never wider than it). shell is only used when asked for: it runs commands as you.',
+          'What the helper may reach: read (reads only), files (reads and file changes), shell (the whole account, commands too). Default files, or what the invite asks with --join (never wider). shell is never a default: it runs commands as you.',
       }),
     ),
     minutes: Schema.optionalKey(Schema.Int.annotate({ description: 'How long the helper’s device stays admitted, in minutes (1–525600). Default 60.' })),
@@ -640,7 +640,7 @@ export const getHelpCommand = defineCliCommand({
     method: Schema.optionalKey(
       Schema.Literals(['link', 'code']).annotate({
         description:
-          'How the helper joins: link (one-time pairing link, today) or code (the reusable match-code door, with the relay’s pairing method). Ignored with --join: the invite decides.',
+          'How the helper joins: link (a one-time pairing link) or code (the reusable match-code door, through the relay). Ignored with --join: the invite decides.',
       }),
     ),
     join: Schema.optionalKey(

@@ -97,7 +97,7 @@ export const tui = defineCliCommand({
     url: Schema.optionalKey(
       Schema.String.annotate({
         description:
-          "Drive a server started with `notre serve` instead of this installation: this machine's own, or one `notre servers add` paired, which supplies its own token; any other address is refused before it is called.",
+          "Drive a server started with `notre serve` instead of this installation: this machine's own, or one paired with `notre servers add`, which supplies its token. Any other address is refused before it is called.",
       }),
     ),
     tokenEnv: Schema.optionalKey(Schema.String.annotate({ description: 'The environment variable holding the server token (default NOTRECODE_TOKEN).' })),

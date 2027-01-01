@@ -105,7 +105,7 @@ export const watchHotWeb = (options: {
       yield* news.failed({
         problem: `the web watch exited (${ended}); it restarts in ${waitSeconds} s and builds the saves it missed`,
         shown: `the web watch exited (${ended}); it restarts in ${waitSeconds} s`,
-        hint: 'Nothing to do unless it keeps exiting: then read the server log for the watch child, and restart notre serve --hot.',
+        hint: 'Nothing to do unless it keeps exiting; then read the server log for the watch child and restart notre serve --hot.',
       })
       yield* Effect.sleep(Duration.seconds(waitSeconds))
     }

@@ -82,7 +82,7 @@ const nothingToPlay = (name: string) =>
   new ReplayMalformed({
     line: 0,
     reason: `${name} holds no record at all, so there is no frame to draw`,
-    hint: `Record the session again and let it draw a frame before stopping it, then export it: ${name} captures nothing to play.`,
+    hint: `${name} holds nothing to play. Record the session again, let it draw a frame before you stop it, then export it.`,
   })
 
 export const openTuiReplay = (options: TuiReplayViewerOptions): Effect.Effect<TuiReplayViewer, TuiReplayFailure, Terminal.Terminal> =>

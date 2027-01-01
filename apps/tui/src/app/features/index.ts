@@ -50,7 +50,7 @@ export class FeatureRegistry {
         return Effect.fail(
           new FeatureLoadFailed({
             message: `no plugin declares the ${feature} feature`,
-            hint: 'Run `notre plugins list` to see the plugins this installation loads, or turn the one that declares it back on.',
+            hint: 'Run `notre plugins list` to see the loaded plugins, or enable the one that declares it.',
           }),
         )
       return Effect.tryPromise({

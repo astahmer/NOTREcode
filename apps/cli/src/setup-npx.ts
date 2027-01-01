@@ -114,7 +114,7 @@ export const installSetupBinary = Effect.fn('setup binary install')(function* (o
   if (actual !== expected)
     return yield* new SetupBootstrapFailure({
       message: `the downloaded ${options.asset} does not match its SHA256SUMS entry`,
-      hint: 'Nothing was run. Retry; if it keeps failing the asset is wrong, so install with the docs one-liner and check the sum by hand.',
+      hint: 'Nothing ran. Retry; if it keeps failing, the asset is wrong: install with the docs one-liner and check the sum by hand.',
     })
   yield* fs.makeDirectory(directory, { recursive: true }).pipe(
     Effect.mapError(

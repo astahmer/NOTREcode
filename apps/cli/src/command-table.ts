@@ -282,14 +282,14 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   {
     path: 'server reload',
     summary:
-      "Reload one project's runtime from the configuration on disk (default: this project): it waits until that project is idle unless --now, which stops its runs (asks first, --yes answers).",
+      "Reload one project's runtime from the settings on disk (default: this project). It waits until the project is idle; --now stops its runs (asks first, --yes answers).",
     target: local('asks the shared server to close and boot one project runtime again'),
     json: 'not applicable (prints the project and the pid that reloaded it)',
     repl: false,
   },
   {
     path: 'server unload',
-    summary: 'Close one project runtime the shared server hosts; it boots again on the next attach, and the NOTREcode server keeps running.',
+    summary: 'Close one project runtime on the shared server; it boots again on the next attach, and the server keeps running.',
     target: local('asks the shared server to close one project runtime'),
     json: 'not applicable (prints the project and the pid that unloaded it)',
     repl: false,
@@ -298,7 +298,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     path: 'serve',
     featured: true,
     summary:
-      'Serve the transport (WebSocket + HTTP) and print its URL and the web sign-in link. With no server.tokens, a loopback or tailnet bind mints the owner token itself; a public bind refuses with the one-line fix. When this home already serves this build, it prints that address and a one-use sign-in link and exits 0; any other build is taken over without stopping a turn (the new server boots, takes the port, the old one finishes its turns), and it prints the version change and a link. --restart takes over this build too (a wedged server), and --open opens the link in your browser. A shell with a lowered priority, such as an agent shell, is refused, because the server would keep it (a machine that lowers every `node` by itself only gets a warning); --allow-low-priority starts it anyway. Ctrl-C (or SIGTERM, or `notre serve stop`) stops it at once, and warm CLI turns stay with their keepers; `notre serve stop --drain` lets runs finish their step first. The process supervisor it started keeps background processes running for the next server, and `notre processes shutdown` stops them and it.',
+      'Serve the transport (WebSocket + HTTP) and print its URL and the web sign-in link. With no server.tokens, a loopback or tailnet bind mints the owner token itself; a public bind refuses with the one-line fix. When this home already serves this build, it prints that address and a one-use sign-in link and exits 0; another build is taken over without stopping a turn (the new server takes the port, the old one finishes its turns), and it prints the version change and a link. --restart takes over this build too (a stuck server); --open opens the link in your browser. A shell with a lowered priority, such as an agent shell, is refused because the server would inherit it (only a warning on a machine that lowers every `node` itself); --allow-low-priority starts it anyway. Ctrl-C (or SIGTERM, or `notre serve stop`) stops it at once, and warm CLI turns stay with their keepers; `notre serve stop --drain` lets runs finish their step first. Its process supervisor keeps background processes running for the next server; `notre processes shutdown` stops both.',
     target: local('runtime server profile (long-running), or a takeover it waits for'),
     json: '{url, wsUrl} once bound; {url, alreadyRunning: true, link|null} when this home already serves this build; {previousPid, nextPid, url, log, previousVersion, nextVersion} after a takeover',
     replaces: ['serve.restart'],
@@ -307,7 +307,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   {
     path: 'serve status',
     summary:
-      "Show this home's `notre serve` without starting anything: its address, pid, priority when it is lowered, build and whether a terminal, an agent, a service unit or the guard started it. On a Mac also the guard: installed or not, its last check, its last start and why. A pid the record names but the lock does not is reported, never trusted.",
+      "Show this home's `notre serve` without starting anything: address, pid, lowered priority, build, and who started it (a terminal, an agent, a service unit or the guard). On a Mac also the guard: installed or not, its last check, its last start and why. A pid the record names but the lock does not is reported, never trusted.",
     target: local('reads <home>/servers/served.json and serve.lock'),
     replaces: ['serve.status'],
     json: '{home, guard, _tag: "Stopped"} | {home, guard, _tag: "Serving", pid, niceness, idleClass, url, build, version, unit, startedBy, answers} | {home, guard, _tag: "Unverified", pid, lockPid}; guard is null outside macOS, else {installed, lastCheckAt, stale, broken, lastStart, unanswered, paused, unknown}',
@@ -316,7 +316,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   {
     path: 'serve stop',
     summary:
-      "Stop this home's `notre serve`, as Ctrl-C does: at once, warm CLI turns stay with their keepers. --drain stops starting work and exits once every run finished its current step. Under a service unit it stops through systemctl, so the unit does not start it again until the next boot. The guard on a Mac leaves it stopped, also after a new login, until somebody starts a server. Signals only a pid both the record and the lock name.",
+      "Stop this home's `notre serve` at once, as Ctrl-C does; warm CLI turns stay with their keepers. --drain starts no new work and exits once every run finishes its current step. Under a service unit it stops through systemctl, so the unit stays stopped until the next boot. On a Mac the guard leaves it stopped, also after a new login, until someone starts a server. Signals only a pid both the record and the lock name.",
     target: local('signals the serving process of this home, or stops its service unit'),
     json: '{home, stopped: true, pid, drained, unit} | {home, stopped: false, running: false}',
     repl: false,
@@ -324,7 +324,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   {
     path: 'serve install',
     summary:
-      'On Linux: install `notre serve` as a systemd user unit that runs this binary on the current host and port. --now enables and starts it, --drain with it takes over from a server that already runs, with its address and options, --remove disables and deletes it and stops the process supervisor, --dir writes the unit beside you instead of into the service folder. Prints whether linger is on and the one command to enable it. On a Mac: install a guard that starts a server again after a crash or a restart of the Mac, the way the last one was started; it never ends a server or starts one you stopped. --remove takes it away.',
+      'On Linux: install `notre serve` as a systemd user unit running this binary on the current host and port. --now enables and starts it; with --drain it takes over a running server, keeping its address and options. --remove disables and deletes it and stops the process supervisor. --dir writes the unit here instead of the service folder. Prints whether linger is on and the command to enable it. On a Mac: install a guard that restarts the server, as last started, after a crash or a restart of the Mac; it never ends a server or starts one you stopped. --remove takes it away.',
     target: local('writes and (with --now) enables a user-level service unit on this machine; on a Mac, writes and loads the guard'),
     json: 'not applicable (prints the unit path, the ExecStart line, linger and what it enabled or removed)',
     repl: false,
@@ -442,7 +442,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   {
     path: 'update',
     summary:
-      'How this notre was installed (source checkout, npm, Bun binary, nix) and the command that updates it; from a checkout or --from <dist>, preview the migrations the new build applies, refuse a downgrade and promote it through the LKG gate. --check changes nothing; --run prints the update command of this install (npm, pnpm, nix, binary rebuild) and --run --yes runs it.',
+      'How this notre was installed (source checkout, npm, Bun binary, nix) and the command that updates it. From a checkout or --from <dist>: preview the new build\'s migrations, refuse a downgrade and promote it through the LKG gate. --check changes nothing; --run prints the update command (npm, pnpm, nix, binary rebuild) and --run --yes runs it.',
     target: local('Install-kind detection, a build of the checkout and the LKG gate (CLI-local: it acts on the running binary, not on installation state)'),
     json: '--check: {installation: {kind, evidence, update, builds}, current, candidate: {version, dist, pending, unknown}|null, downgrade, applied}; --run: {installation, current, command, ran, exitCode, output}; otherwise the `lkg promote` result',
     repl: false,
