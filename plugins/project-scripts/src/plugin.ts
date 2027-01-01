@@ -3,11 +3,12 @@ import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { isLoaded, Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { processesStart, processesStop } from '@notrecode/processes/contracts'
+import { threadOrProject } from '@notrecode/runtime-contracts/registered-project'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { projectScriptsList, projectScriptsRun, projectScriptsStop, ScriptNotFound, T3JsonInvalid } from './contracts.ts'
 import type { ProjectScript, ProjectScriptsOptions } from './settings.ts'
-import { runScriptCommand, scriptsMenu } from './ui-metadata.ts'
+import { runProjectScriptCommand, runScriptCommand, scriptsMenu } from './ui-metadata.ts'
 
 /**
  * `project-scripts`: the run actions a project declares, run under the process supervisor. The scripts come from the
@@ -34,6 +35,21 @@ const t3Project = Effect.gen(function* () {
   if (Option.isNone(where)) return null
 
   return where.value.project !== null && where.value.trust?.status === 'trusted' ? where.value.project : null
+})
+
+const decodeTrust = Schema.decodeUnknownOption(Schema.Struct({ status: Schema.String }))
+
+/**
+ * A registered project other than the installation's: its t3.json is read only when `trust.status` says that folder is
+ * trusted. Without the trust read (a bare kernel) nothing is trusted, so nothing is read.
+ */
+const trustedFolder = Effect.fn('trusted folder')(function* (folder: string) {
+  const kernel = yield* Kernel
+  if ((yield* t3Project) === folder) return folder
+  if (!(yield* isLoaded(kernel, 'trust.status'))) return null
+  const report = Option.flatMap(yield* Effect.option(kernel.invokeEncoded('trust.status', { project: folder })), decodeTrust)
+
+  return Option.isSome(report) && report.value.status === 'trusted' ? folder : null
 })
 
 const nonEmptyText = (maxLength: number) => Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(maxLength))
@@ -142,17 +158,17 @@ export const makeProjectScriptsPlugin = (options: ProjectScriptsOptions = {}) =>
       const sources = options.sources ?? ['notrecode']
 
       /** The scripts the enabled sources declare, in source order; the first source naming an id owns it. */
-      const effectiveScripts = Effect.fn('project scripts')(function* () {
+      const effectiveScripts = Effect.fn('project scripts')(function* (project?: string) {
         const scripts = new Map<string, ProjectScript>()
         for (const source of sources) {
           const declared: ReadonlyArray<ProjectScript> =
             source === 'notrecode'
               ? (options.scripts ?? [])
               : yield* Effect.gen(function* () {
-                  const project = yield* t3Project
+                  const folder = project === undefined ? yield* t3Project : yield* trustedFolder(project)
 
-                  if (project === null) return []
-                  const loaded = yield* loadT3JsonScripts({ fs, path, project })
+                  if (folder === null) return []
+                  const loaded = yield* loadT3JsonScripts({ fs, path, project: folder })
 
                   return loaded
                 })
@@ -184,9 +200,10 @@ export const makeProjectScriptsPlugin = (options: ProjectScriptsOptions = {}) =>
         contribute(projectScriptsList).impl({
           name: 'project-scripts-list',
           strength: 'default',
-          run: () =>
+          run: input =>
             Effect.gen(function* () {
-              const scripts = yield* effectiveScripts()
+              const named = input.project === undefined ? undefined : yield* threadOrProject({ project: input.project })
+              const scripts = yield* effectiveScripts(named?.kind === 'project' ? named.folder : undefined)
 
               return { scripts: scripts.map(script => ({ ...script, process: processOf(script) })) }
             }),
@@ -196,8 +213,17 @@ export const makeProjectScriptsPlugin = (options: ProjectScriptsOptions = {}) =>
           strength: 'default',
           run: input =>
             Effect.gen(function* () {
-              const script = yield* find(yield* effectiveScripts(), input.id)
               const kernel = yield* Kernel
+              if (input.project !== undefined) {
+                const named = yield* threadOrProject({ thread: input.thread, project: input.project })
+                const folder = named.kind === 'project' ? named.folder : input.project
+                const script = yield* find(yield* effectiveScripts(folder), input.id)
+                const process = yield* kernel.invoke(processesStart, { name: processOf(script), command: script.command, cwd: folder })
+                yield* Effect.annotateCurrentSpan({ script: script.id })
+
+                return { process, previewUrl: script.previewUrl ?? null }
+              }
+              const script = yield* find(yield* effectiveScripts(), input.id)
               const invocation = yield* CurrentInvocation
               const thread = input.thread ?? invocation.scope.thread
               // The thread's own workspace is the cwd `processes.start` defaults to: the call runs in that thread's scope.
@@ -221,7 +247,7 @@ export const makeProjectScriptsPlugin = (options: ProjectScriptsOptions = {}) =>
               return { process: yield* kernel.invoke(processesStop, { name: processOf(script) }) }
             }).pipe(Effect.withSpan('script stop')),
         }),
-        contributeUi({ plugin: 'project-scripts', entries: [scriptsMenu, runScriptCommand] }),
+        contributeUi({ plugin: 'project-scripts', entries: [scriptsMenu, runScriptCommand, runProjectScriptCommand] }),
       ]
     }),
   })

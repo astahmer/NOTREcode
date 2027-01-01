@@ -6,7 +6,7 @@ import { Effect, Schema } from 'effect'
 import { projectScriptsList, projectScriptsRun } from '../src/contracts.ts'
 import { makeProjectScriptsPlugin } from '@notrecode/project-scripts'
 import { ProjectScriptsOptions } from '../src/settings.ts'
-import { runScriptCommand, scriptsMenu } from '../src/ui-metadata.ts'
+import { runProjectScriptCommand, runScriptCommand, scriptsMenu } from '../src/ui-metadata.ts'
 
 /**
  * A project's run actions (additions A4, t3code's project scripts): the scripts its settings declare, each run as one
@@ -51,5 +51,6 @@ describe('project scripts', () => {
     assert.isTrue(Schema.decodeUnknownResult(ProjectScriptsOptions)({ scripts: [scripts[0], scripts[0]] })._tag === 'Failure')
     assert.deepStrictEqual(Schema.decodeUnknownSync(UiContribution)(scriptsMenu), scriptsMenu)
     assert.deepStrictEqual(Schema.decodeUnknownSync(UiContribution)(runScriptCommand), runScriptCommand)
+    assert.deepStrictEqual(Schema.decodeUnknownSync(UiContribution)(runProjectScriptCommand), runProjectScriptCommand)
   })
 })

@@ -1,5 +1,6 @@
 import { defineOperation } from '@notrecode/kernel/operation'
 import { Process, ProcessesError } from '@notrecode/processes/contracts'
+import { ThreadOrProjectInvalid } from '@notrecode/runtime-contracts/registered-project'
 import { Schema } from 'effect'
 import { ProjectScript } from './settings.ts'
 
@@ -29,23 +30,28 @@ export const projectScriptsList = defineOperation({
   id: 'projectScripts.list',
   kind: 'query',
   description:
-    "The run actions this project declares (Dev, Test, Storybook): each script's id, name, command and preview address, with the process name its run uses. Read-only: it starts nothing.",
-  input: Schema.Struct({}),
+    "The run actions a project declares (Dev, Test, Storybook): each script's id, name, command and preview address, with the process name its run uses. The installation's project by default; `project` names another registered project, whose t3.json is read only when that folder is trusted. Read-only: it starts nothing.",
+  input: Schema.Struct({
+    project: Schema.optionalKey(
+      Schema.String.annotate({ description: 'A registered project folder (`notre projects list`); default the installation’s project.' }),
+    ),
+  }),
   output: Schema.Struct({ scripts: Schema.Array(Schema.Struct({ ...ProjectScript.fields, process: Schema.String })) }),
-  error: T3JsonInvalid,
+  error: Schema.Union([T3JsonInvalid, ThreadOrProjectInvalid]),
 })
 
 export const projectScriptsRun = defineOperation({
   id: 'projectScripts.run',
   kind: 'mutation',
   description:
-    "Runs one of the project's scripts under the process supervisor (`processes.start`), in the thread's workspace when a thread is named. Idempotent: while it runs, the running process is returned instead of a second one. Its output is in `processes.logs`. Runs only when a person asked.",
+    "Runs one of the project's scripts under the process supervisor (`processes.start`), in the thread's workspace when a thread is named, or in a registered project's folder when `project` is (the New page, before a thread exists; at most one of the two). Idempotent: while it runs, the running process is returned instead of a second one. Its output is in `processes.logs`. Runs only when a person asked.",
   input: Schema.Struct({
     id: Schema.String.annotate({ description: 'The script, as `notre scripts list` names it (`dev`).' }),
     thread: Schema.optionalKey(Schema.String.annotate({ description: 'The thread whose workspace it runs in; default the calling thread.' })),
+    project: Schema.optionalKey(Schema.String.annotate({ description: 'A registered project folder to run it in instead of a thread (`notre projects list`).' })),
   }),
   output: Schema.Struct({ process: Process, previewUrl: Schema.NullOr(Schema.String) }),
-  error: Schema.Union([ScriptNotFound, T3JsonInvalid, ProcessesError]),
+  error: Schema.Union([ScriptNotFound, T3JsonInvalid, ProcessesError, ThreadOrProjectInvalid]),
 })
 
 export const projectScriptsStop = defineOperation({

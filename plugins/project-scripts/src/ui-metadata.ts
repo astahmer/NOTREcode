@@ -42,3 +42,18 @@ export const runScriptCommand = {
     runWith: { id: '{id}' },
   },
 } satisfies UiContribution
+
+/**
+ * `page.projectscripts.project { id, project }`: the same run in a registered project's folder, for the New page's
+ * details card before the thread exists. A person decides it (`human`), as with a thread's run.
+ */
+export const runProjectScriptCommand = {
+  _tag: 'PageCommand',
+  plugin: 'project-scripts',
+  id: 'page.projectscripts.project',
+  title: "Run a project script in the project's folder",
+  description: "Run one of a project's scripts (`projectScripts.run`) in that registered project's folder, before any thread runs there.",
+  input: PageCommands.input(Schema.Struct({ id: Schema.NonEmptyString, project: Schema.NonEmptyString })),
+  authority: 'human',
+  run: { _tag: 'Operation', operation: 'projectScripts.run', input: { id: '{input.id}', project: '{input.project}' } },
+} satisfies UiContribution
