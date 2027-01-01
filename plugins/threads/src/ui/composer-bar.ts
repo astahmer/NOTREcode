@@ -37,9 +37,9 @@ const roundBase = {
   '&:disabled': { cursor: 'default', transform: 'none' },
   phone: { width: 'tap', height: 'tap' },
   touch: { width: 'tap', height: 'tap' },
-  // Under either phone setting Send and Stop draw a 36 px square centred in their 44 px target; the ::after keeps the
+  // Under these phone settings Send and Stop draw a 36 px square centred in their 44 px target; the ::after keeps the
   // whole 44 px as the hit area and the states keep the tone's own colours.
-  ':is([data-phone-header="project"], [data-new-page-choosers]) &': {
+  ':is([data-phone-header="project"], [data-phone-header="crumb"], [data-new-page-choosers]) &': {
     '&:is([id^="send"], [id^="interrupt"])': {
       position: 'relative',
       minWidth: '36px',
@@ -51,6 +51,8 @@ const roundBase = {
       '&::after': { content: '""', position: 'absolute', inset: '-4px' },
     },
   },
+  // `threads.phoneHeader: crumb` (t3code's phone): the 36 px seat stays round, as t3code's send is.
+  '[data-phone-header="crumb"] &': { '&:is([id^="send"], [id^="interrupt"])[id]': { borderRadius: 'full' } },
 } as const
 
 const styles = {
