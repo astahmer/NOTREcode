@@ -140,6 +140,12 @@ export const folderGit = {
   rank: 910,
   title: 'Folder git',
   hiddenByDefault: true,
+  // t3code keeps these actions in the thread's header or its details card: a pack moves the same part there through
+  // `web.regions["thread.composer.dock"].destinations`, shown in both slots.
+  destinations: [
+    { slot: 'thread.header', title: 'thread header' },
+    { slot: 'thread.context', title: 'details card' },
+  ],
   requires: ['folder.status', 'folder.commit', 'folder.push', 'folder.pullRequest'],
   source: { _tag: 'Island', module: '@notrecode/workspace/ui/folder-git' },
 } satisfies UiContribution

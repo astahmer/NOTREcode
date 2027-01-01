@@ -6,6 +6,7 @@ import { boardLauncher, boardPanel } from '@notrecode/backlog/ui-metadata'
 import { LayoutMessage } from '@notrecode/docklayout'
 import { PluginUi } from '@notrecode/docklayout/sources'
 import { pairLauncher } from '@notrecode/webmcp/ui-metadata'
+import { folderGit } from '@notrecode/workspace/ui-metadata'
 import { projectApps, projectBubbles, projectChip } from '@notrecode/bubblify/ui-metadata'
 import type { Body } from '@notrecode/docklayout/ui/body'
 import { IslandEvents } from '@notrecode/web-plugin'
@@ -751,6 +752,27 @@ it.effect('the built-in folder and retry use their paired placement and move bac
       assert.strictEqual(placed && Regions.movedFrom(registry, layout, placed)?.slot, slot)
       assert.deepStrictEqual(Regions.move(registry, layout, { slot, item, destination: slot }), {})
     }
+  }),
+)
+
+it.effect('a pack moves the folder git part to the thread header or the details card, shown in both slots', () =>
+  Effect.sync(() => {
+    const registry = shellRegistry()
+    const { slot, id: item } = folderGit
+    registry.registerSlotItem({ ...folderGit, body: () => Promise.resolve(demoBody('Folder git')) })
+    const entry = Regions.parts(registry, slot).find(part => part.id === item)
+    assert.isDefined(entry)
+    if (!entry) return
+    assert.deepStrictEqual(
+      Regions.destinations(registry, entry).map(option => option.slot),
+      ['thread.header', 'thread.context'],
+    )
+    for (const target of ['thread.header', 'thread.context']) {
+      const layout = { [slot]: { shown: [item], destinations: { [item]: target } }, [target]: { shown: [item] } }
+      assert.strictEqual(Regions.destination(registry, layout, entry), target)
+      assert.deepStrictEqual(Regions.move(registry, layout, { slot, item, destination: slot })[slot], { shown: [item] })
+    }
+    assert.strictEqual(Regions.destination(registry, { [slot]: { destinations: { [item]: 'thread.rail' } } }, entry), slot, 'an undeclared slot keeps it home')
   }),
 )
 
