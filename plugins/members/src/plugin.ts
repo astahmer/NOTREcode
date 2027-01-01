@@ -93,6 +93,11 @@ export interface MembersPluginOptions extends MembersOptions {
   readonly operationRights?: Readonly<Record<string, Right>>
   /** Identities the entry point knows (the configured participant, server token participants) for `members.candidates`. */
   readonly knownParticipants?: ReadonlyArray<Candidate>
+  /**
+   * Whether `tools.sandbox` enforces the OS sandbox on this installation, read by the entry point. The strict machine wall
+   * (plans/work/instance-invites.md): with `friendAgents` on and this not true, a friend still cannot start agents.
+   */
+  readonly sandboxEnforced?: boolean
 }
 
 const defaultCacheMillis = 1000
@@ -196,14 +201,17 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
       const installationOwners = new Set(options.owners ?? ['local'])
       const defaultVisibility = options.defaultVisibility ?? 'shared'
       const defaultApprovals = options.defaultApprovals ?? defaultApprovalPolicy
-      const friendAgents = options.friendAgents === true
+      // The strict machine wall: a friend's agents run only while the sandbox confines every shell command. The looser mode
+      // ("trusted friends, no sandbox, owner approves every change") is the owner's answer to Q3, not built here.
+      const walled = options.friendAgents === true && options.sandboxEnforced !== true
+      const friendAgents = options.friendAgents === true && !walled
       const access = makeAccess({
         state,
         // Every decision reads a snapshot through the deadlines: a share past its deadline is gone before it decides.
         store: { ...store, snapshot: shares.prune(store.snapshot) },
         installationOwners,
         defaultVisibility,
-        friendAgents,
+        friendAgents: walled ? 'walled' : friendAgents,
         defaultApprovals,
         cacheMillis: options.cacheMillis ?? defaultCacheMillis,
         operationRights: options.operationRights ?? defaultOperationRights,
