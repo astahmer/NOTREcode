@@ -68,6 +68,7 @@ t3code page that documents the feature, in t3code's `docs/user/` at commit
 | `notret3-prompt-links` | Prompt links: open a thread with a drafted prompt, never sent | `prompt-links.md` |
 | `notret3-stash` | Prompt stash: Mod+S stashes or restores a draft | `composer.md#prompt-stash` |
 | `notret3-header` | The thread header's Toggle thread details panel, Toggle terminal drawer and Toggle right panel, the phone header's Toggle sidebar, and the floating thread details card (checkout, Open in editor, scripts, branch, Changes vs main) | `apps/web/src/components/chat/PanelLayoutControls.tsx` |
+| `host-open` | Open in editor (`editor.openFavorite`, Mod+O) and the details card's folder row | `apps/web/src/components/chat/OpenInPickerShortcut.tsx` |
 | `notret3-sidebar` | The thread sidebar: search row, two-line rows, Snoozed and Settled rows and the icon foot | `thread-sidebar.md` |
 | `agent-loop` | Needed by `agent-runtimes` and `side-chat` (turn queue) | `requires` |
 | `runs` | Needed by `agent-runtimes`, `checkpoints` and `delegation` | `requires` |
