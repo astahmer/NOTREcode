@@ -42,10 +42,11 @@ const styles = {
     backgroundColor: 'bg-raised',
     boxShadow: 'popover',
     '&[data-expanded="true"]': { maxWidth: 'calc(100vw - 2rem)', height: 'calc(100dvh - 2rem)' },
-    // `web.settingsFrame: wide`: the window's size but a 32 px margin, whatever Expand says.
-    '[data-settings-frame="wide"] &': { maxWidth: 'calc(100vw - 4rem)', height: 'calc(100dvh - 4rem)', maxHeight: 'calc(100dvh - 4rem)' },
-    // `web.settingsChrome: crumb`: the section list and the section reach the popup's edges; the crumb line is the head.
-    '[data-settings-chrome="crumb"] &': { padding: 0, overflow: 'hidden' },
+    // `web.settingsFrame: wide`: the window's size but a 40 px margin, whatever Expand says.
+    '[data-settings-frame="wide"] &': { maxWidth: 'calc(100vw - 5rem)', height: 'calc(100dvh - 5rem)', maxHeight: 'calc(100dvh - 5rem)' },
+    // `web.settingsChrome: crumb`: the section list and the section reach the popup's edges; the crumb line is the head,
+    // and the popup takes the page's own ground, as a full page laid over the app does.
+    '[data-settings-chrome="crumb"] &': { padding: 0, overflow: 'hidden', backgroundColor: 'bg' },
     // A phone's dialog is the sheet itself: the box a person and an assistive tool read as the dialog has to be the one
     // that covers the screen, which it did not while the sheet alone was the fixed layer and the popup stayed a 50 px
     // card in the middle. Expand has nothing left to grow into on a phone, so the expanded rule does not shrink it.
@@ -58,7 +59,7 @@ const styles = {
       borderWidth: 0,
       borderRadius: 0,
       '&[data-expanded="true"]': { maxWidth: '100vw', height: '100dvh' },
-      // The wide frame's 32 px margin is a desktop rule: on a phone it left the sheet a clipped box in the corner.
+      // The wide frame's 40 px margin is a desktop rule: on a phone it left the sheet a clipped box in the corner.
       '[data-settings-frame="wide"] &': { maxWidth: '100vw', height: '100dvh', maxHeight: '100dvh' },
     },
   }),

@@ -163,14 +163,14 @@ const WebConfig = Schema.Struct({
   settingsFrame: Schema.optionalKey(
     Schema.Literals(['dialog', 'wide']).annotate({
       description:
-        'How Settings looks when it opens over the page: `dialog` is a centred dialog with the All, NOTREcode and Plugins switch over its sections, `wide` fills the window but a margin and shows its section list alone. Every open page follows a change.',
+        'How Settings looks when it opens over the page: `dialog` is a centred dialog with the All, NOTREcode and Plugins switch over its sections, `wide` fills the window but a 40 px margin and shows its section list alone. Every open page follows a change.',
       default: 'dialog',
     }),
   ),
   settingsChrome: Schema.optionalKey(
     Schema.Literals(['full', 'crumb']).annotate({
       description:
-        'What Settings draws around a section: `full` is a title bar, the section\'s big heading with where it comes from, a search and Modified beside it, and Saving to; `crumb` is one line naming Settings and the section with Restore defaults and close, the search in the section list, and on a phone an icon list beside the section. Every open page follows a change.',
+        'What Settings draws around a section: `full` is a title bar, the section\'s big heading with where it comes from, a search and Modified beside it, and Saving to; `crumb` is one line naming Settings and the section with Restore defaults and close, the search a quiet row in the section list, the popup on the ground of the page, and on a phone an icon list beside the section. Every open page follows a change.',
       default: 'full',
     }),
   ),

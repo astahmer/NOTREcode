@@ -131,6 +131,14 @@ const styles = {
     // The ring a Tab stop is drawn with (`packages/design`'s `:focus-visible`, as `controlBase` keeps it): the accent
     // border alone is a 1 px hint a keyboard user cannot see.
     _focusVisible: { borderColor: 'accent', outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '0' },
+    // `web.settingsChrome: crumb`: the search is a quiet row of the section list, not a boxed field (t3code's).
+    '[data-settings-chrome="crumb"] &': {
+      minHeight: '32px',
+      borderColor: 'transparent',
+      backgroundColor: 'transparent',
+      fontSize: 'base',
+      _focusVisible: { borderColor: 'transparent', outlineWidth: 0 },
+    },
     phone: { minHeight: 'tap', fontSize: 'base' },
   }),
   scroll: css.class({ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', phone: { paddingBottom: 2 } }),
