@@ -1,13 +1,13 @@
 import { Schema } from 'effect'
 
 /** Stashed drafts one person may keep before the oldest is dropped as a new one is stashed (t3code bounds its stash). */
-export const defaultMaxEntries = 20
+const defaultMaxEntries = 20
 /** Characters of draft text one stashed draft holds (the same bound as the composer draft kept for a person). */
-export const defaultMaxTextCharacters = 200_000
+const defaultMaxTextCharacters = 200_000
 /** Characters of attachment data URLs one stashed draft holds, the bound t3code puts on a stash entry. */
-export const defaultMaxAttachmentCharacters = 2_700_000
+const defaultMaxAttachmentCharacters = 2_700_000
 /** Attachments one stashed draft holds (the composer's own attachment bound). */
-export const defaultMaxAttachments = 16
+const defaultMaxAttachments = 16
 
 /**
  * The plugin configuration (`plugins.builtin.notret3-stash.config`). Every field has a default, so enabling the

@@ -12,7 +12,7 @@ const SCP_LIKE = /^(?:(?<user>[^@/\s]+)@)?(?<host>[^:/\s]+):(?<path>[^/\s].*)$/u
 const REMOTE_SCHEMES = new Set(['http:', 'https:', 'git:', 'ssh:', 'git+ssh:', 'ssh+git:'])
 
 /** `host/owner/name`, lowercase, without a trailing `.git` or slash; `null` when the value is not a repository. */
-export const repoIdentity = (value: string): string | null => {
+const repoIdentity = (value: string): string | null => {
   const trimmed = value.trim()
   if (trimmed === '') return null
   let host = ''
@@ -47,7 +47,7 @@ export const repoIdentityOfParam = (repo: string): string | null => {
 }
 
 /** The `url` values of every `[remote "…"]` section in one git config text, in file order. */
-export const remoteUrlsOfConfig = (text: string): ReadonlyArray<string> => {
+const remoteUrlsOfConfig = (text: string): ReadonlyArray<string> => {
   const urls: Array<string> = []
   let remote = false
   for (const raw of text.split('\n')) {

@@ -197,7 +197,10 @@ describe('layout presets and keymaps in the shell', () => {
           participant: { id: 'local', kind: 'human' },
           invoke: (operation: { readonly id: string }) =>
             operation.id === 'docklayout.get' ? Effect.succeed({ document: saved, updatedAt: null } as never) : Effect.die(`${operation.id} called`),
-          invokeById: (operation: string) => (operation === 'config.get' ? Effect.succeed({ settings } as never) : Effect.die(`${operation} called`)),
+          invokeById: (operation: string) =>
+            operation === 'config.values'
+              ? Effect.succeed({ values: Object.fromEntries(settings.map(setting => [setting.key, setting.value])) } as never)
+              : Effect.die(`${operation} called`),
         } as never)
       const load = (saved: LayoutDocument | null, settings: ReadonlyArray<{ key: string; value: unknown }>) =>
         Effect.gen(function* () {

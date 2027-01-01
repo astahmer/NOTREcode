@@ -67,6 +67,4 @@ export const DraftNoDeps = Html.component({
   view: h => h.span.attr('hidden', '').attr('data-part', 'prompt-link-draft'),
 })
 
-export const PromptLinkDraftApplier = DraftNoDeps
-
-export default { component: PromptLinkDraftApplier, events: IslandEvents } satisfies IslandModule
+export default { component: DraftNoDeps, events: IslandEvents } satisfies IslandModule

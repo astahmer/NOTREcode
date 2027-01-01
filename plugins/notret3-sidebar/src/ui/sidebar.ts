@@ -10,6 +10,7 @@ import { DragPreview, DragPreviews, DropEdge, dragPreviewRow } from '@notrecode/
 import { describeError } from '@notrecode/web-plugin/errors'
 import { focusedThread } from '@notrecode/web-plugin/focused-thread'
 import { iconMasks } from '@notrecode/web-plugin/icons'
+import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { Clock, Effect, Schema, Stream } from 'effect'
 import { FactsList, ListedThread, RowFacts, type SidebarRow, SidebarRows, ThreadList } from '../rows.ts'
 
@@ -27,11 +28,15 @@ const dragType = 'application/x-notrecode-sidebar-thread'
 /** How many root threads one read asks for: what a sidebar shows before a person searches. */
 const pageSize = 100
 
+/** This panel's shareable state: its search (`p.notret3-sidebar.<panel>.q`), so a link opens the same rows. */
+export const sidebarUrl = PanelUrl.make({ plugin: 'notret3-sidebar', fields: { q: Schema.String }, defaults: { q: '' } })
+
 export const SidebarMessage = UiSchema.TaggedEnum({
   Loaded: { threads: Schema.Array(ListedThread), facts: Schema.Array(RowFacts), now: Schema.Number },
   Failed: { message: Schema.String },
   Changed: {},
   Focused: { thread: Schema.String },
+  ReadUrl: { q: Schema.String },
   Searched: { query: Schema.String },
   FilterPressed: {},
   NewPressed: {},
@@ -153,7 +158,7 @@ const styles = {
     backgroundColor: 'transparent',
     color: 'fg',
     cursor: 'pointer',
-    minHeight: '44px',
+    minHeight: 'tap',
     _hover: { backgroundColor: 'bg-hover' },
   }),
   selected: css.class({ backgroundColor: 'bg-active', _hover: { backgroundColor: 'bg-active' } }),
@@ -176,7 +181,7 @@ const styles = {
   // t3code's icon foot under the folds. A wide page has the dock's foot row there; a phone opens this panel over the whole
   // page with no dock, so the panel draws the row itself, 44 px targets.
   phoneFoot: css.class({ display: 'none', phoneLayout: { display: 'flex', alignItems: 'center', gap: 0.5, paddingInline: 0.5 } }),
-  phoneFootButton: css.class({ phoneLayout: { minWidth: '44px', minHeight: '44px' } }),
+  phoneFootButton: css.class({ phoneLayout: { minWidth: 'tap', minHeight: 'tap' } }),
   // t3code's phone drawer keeps the sidebar toggle at its top left, above Search; a wide page has the dock's own toggle.
   phoneHead: css.class({ display: 'none', phoneLayout: { display: 'flex', alignItems: 'center', paddingInline: 0.5, paddingTop: 0.5 } }),
   fold: css.class({
@@ -202,8 +207,8 @@ const styles = {
     display: 'inline-flex',
     alignItems: 'center',
     justifyContent: 'center',
-    width: '44px',
-    minHeight: '44px',
+    width: 'tap',
+    minHeight: 'tap',
     borderWidth: 0,
     borderRadius: 'sm',
     backgroundColor: 'transparent',
@@ -362,13 +367,14 @@ export const SidebarNoDeps = SidebarDef.make({
       fold: '',
       drag: DragPreviews.idle,
       arranging: false,
-    }).run(LoadSidebar.make({})),
+    }).run(sidebarUrl.load(values => SidebarMessage.ReadUrl(values)), LoadSidebar.make({})),
   update: {
     Loaded: ($, { threads, facts, now }) => $.evolve({ threads, facts, now, loaded: true, error: '' }),
     Failed: ($, { message }) => $.evolve({ error: message, loaded: true }),
     Changed: $ => $.run(LoadSidebar.make({})),
     Focused: ($, { thread }) => (thread === $.model.focused ? $ : $.evolve({ focused: thread })),
-    Searched: ($, { query }) => $.evolve({ query }),
+    ReadUrl: ($, { q }) => $.evolve({ query: q }),
+    Searched: ($, { query }) => $.evolve({ query }).run(sidebarUrl.save({ q: query })),
     FilterPressed: $ => $.evolve({ filtered: !$.model.filtered }),
     NewPressed: $ => $.emit(IslandEvents.RunCommand({ command: 'thread.new', input: {} })),
     Opened: ($, { thread }) => $.emit(IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: thread } })),
@@ -401,6 +407,7 @@ export const SidebarNoDeps = SidebarDef.make({
   subscriptions: () => [
     Subscription.make('notret3-sidebar-changes', changeSignals({ watch: ['threads.watch'], reloads: true }).pipe(Stream.map(() => SidebarMessage.Changed()))),
     Subscription.make('notret3-sidebar-focus', focusedThread.changes.pipe(Stream.map(thread => SidebarMessage.Focused({ thread })))),
+    Subscription.make('notret3-sidebar-url', sidebarUrl.changes.pipe(Stream.map(values => SidebarMessage.ReadUrl(values)))),
   ],
   view: (h, model) => {
     const rows = SidebarRows.matching(SidebarRows.of({ threads: model.threads, facts: model.facts, now: model.now }), model.query)

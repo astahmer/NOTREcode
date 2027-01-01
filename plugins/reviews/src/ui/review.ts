@@ -530,8 +530,8 @@ const viewedBase = {
   phone: { minHeight: 'tap' },
   _hover: { backgroundColor: 'bg-hover' },
   '@container review-pane (max-width: 720px)': {
-    minWidth: '44px',
-    minHeight: '44px',
+    minWidth: 'tap',
+    minHeight: 'tap',
     '& > [data-viewed-word]': { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap' },
   },
 } as const
@@ -829,7 +829,7 @@ const styles = {
   headDir: css.class({ flex: '0 100 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', color: 'fg-muted' }),
   headName: css.class({ flex: '0 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', color: 'fg', fontWeight: 'semibold' }),
   /** The source toolbar's row: fold, status, path, then the counts at the end, on one line at every width. */
-  headCompact: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, minHeight: '32px', paddingInline: 1, phone: { minHeight: '44px' } }),
+  headCompact: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, minHeight: '32px', paddingInline: 1, phone: { minHeight: 'tap' } }),
   headCounts: css.class({
     display: 'inline-flex',
     flex: 'none',

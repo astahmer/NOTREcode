@@ -1,1 +1,1 @@
-export { makeStashPlugin, stashPlugin } from './plugin.ts'
+export { makeStashPlugin } from './plugin.ts'

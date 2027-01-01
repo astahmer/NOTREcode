@@ -6,6 +6,7 @@ import { composerSeat } from '@notrecode/web-plugin/composer-route'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { ThreadModelRoute } from '@notrecode/web-plugin/agent-reads'
 import { PageCommandRuns } from '@notrecode/runtime-contracts/ui'
+import { pageSettings } from '@notrecode/web-plugin/page-settings'
 import { readSettings } from '@notrecode/web-plugin/setting-reads'
 import { describeError } from '../errors.ts'
 import type { DialogHost } from '@notrecode/ui-control/dialog'
@@ -128,7 +129,9 @@ class RestoreSettings extends Command.Service<RestoreSettings>()('RestoreSetting
       const client = yield* KernelClient
 
       return ({ keys }) =>
-        Effect.forEach(keys, key => client.invokeById('config.unset', { key }), { discard: true }).pipe(
+        Effect.forEach(keys, key => pageSettings.of().unsetInstallation({ key }).pipe(Effect.provideService(KernelClient, client)), {
+          discard: true,
+        }).pipe(
           Effect.match({
             onSuccess: () => toasts.show({ message: keys.length === 1 ? 'Restored 1 setting to its default.' : `Restored ${keys.length} settings to their defaults.` }),
             onFailure: error => toasts.show({ message: `Restore defaults failed: ${describeError(error)} Reset each setting from its row.` }),

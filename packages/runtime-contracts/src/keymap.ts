@@ -9,8 +9,7 @@ import { Option, Record, Schema } from 'effect'
  * (`composerFocus && !terminalFocus`), the surface it applies to, and optional input for a command that takes some
  * (`{threadId}` is filled with the focused thread's id on the web).
  */
-export const KeymapSurface = Schema.Literals(['web', 'tui', 'any'])
-export type KeymapSurface = typeof KeymapSurface.Type
+const KeymapSurface = Schema.Literals(['web', 'tui', 'any'])
 
 export const KeymapTargetSurface = Schema.Literals(['web', 'tui'])
 export type KeymapTargetSurface = typeof KeymapTargetSurface.Type
@@ -307,7 +306,7 @@ const canonicalJson = (value: Schema.Json): string =>
  * The action a binding runs, whatever key it has: its command and its input (`page.usage.show {"choice":"limits"}`). A
  * person's binding replaces the preset bindings of the same action, so one action keeps one row in the Keybindings list.
  */
-export const keymapActionId = (binding: Pick<KeymapBinding, 'command' | 'input'>): string =>
+const keymapActionId = (binding: Pick<KeymapBinding, 'command' | 'input'>): string =>
   binding.input === undefined || Object.keys(binding.input).length === 0 ? binding.command : `${binding.command} ${canonicalJson(binding.input)}`
 
 /** A name read from a command id and its input, for a binding with no `title`: `page.usage.show` + limits → Usage show: limits. */
@@ -325,7 +324,7 @@ const titleFromCommand = (binding: Pick<KeymapBinding, 'command' | 'input'>): st
 }
 
 /** Where a row's key comes from: the active preset (`Default`) or the person's own binding (`Custom`). */
-export type KeymapRowSource = 'Default' | 'Custom'
+type KeymapRowSource = 'Default' | 'Custom'
 
 /** One action of the Keybindings settings list: what it is called, its keys now and by default, and keys it shares. */
 export interface KeymapRow {

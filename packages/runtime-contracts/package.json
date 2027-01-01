@@ -142,7 +142,9 @@
     "./layout-operations": "./src/layout-operations.ts",
     "./slot-order": "./src/slot-order.ts",
     "./keymap": "./src/keymap.ts",
-    "./key-press": "./src/key-press.ts"
+    "./key-press": "./src/key-press.ts",
+    "./run-waits": "./src/run-waits.ts",
+    "./workspace-operations": "./src/workspace-operations.ts"
   },
   "dependencies": {
     "@notrecode/kernel": "workspace:*",

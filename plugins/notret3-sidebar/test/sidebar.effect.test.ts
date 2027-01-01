@@ -6,7 +6,7 @@ import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
 import { type ListedThread, type RowFacts, SidebarRows } from '../src/rows.ts'
 import { sidebarPanel } from '../src/ui-metadata.ts'
-import SidebarIsland, { LoadSidebar, PlaceThread, Sidebar, SidebarMessage, SidebarNoDeps } from '../src/ui/sidebar.ts'
+import SidebarIsland, { LoadSidebar, PlaceThread, Sidebar, SidebarMessage, SidebarNoDeps, sidebarUrl } from '../src/ui/sidebar.ts'
 
 /** t3code's sidebar: two-line rows, a search and filter row, Snoozed and Settled folds at the foot. */
 
@@ -52,7 +52,10 @@ const row = (id: string) => Locator.attr('data-sidebar-row', id)
 const opened = Effect.gen(function* () {
   const s = yield* HtmlScene.make(SidebarNoDeps, {})
 
-  return s.expectExact(LoadSidebar.make({})).resolve(LoadSidebar, SidebarMessage.Loaded({ threads, facts: allFacts, now }))
+  return s
+    .resolve(sidebarUrl.reading, sidebarUrl.defaults)
+    .expectExact(LoadSidebar.make({}))
+    .resolve(LoadSidebar, SidebarMessage.Loaded({ threads, facts: allFacts, now }))
 })
 
 describe('the NOTREt3 sidebar', () => {
@@ -100,11 +103,15 @@ describe('the NOTREt3 sidebar', () => {
     Effect.gen(function* () {
       const s = yield* opened
       s.type(Locator.attr('data-sidebar-search', ''), 'rounding')
+        .expectExact(sidebarUrl.save({ q: 'rounding' }))
+        .resolve(sidebarUrl.writing, undefined)
         .expect(row('t-working'))
         .toExist()
         .expect(row('t-done'))
         .toBeAbsent()
         .type(Locator.attr('data-sidebar-search', ''), '')
+        .expectExact(sidebarUrl.save({ q: '' }))
+        .resolve(sidebarUrl.writing, undefined)
         .click(Locator.attr('data-sidebar-filter', ''))
         .expect(row('t-done'))
         .toBeAbsent()
