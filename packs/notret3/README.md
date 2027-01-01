@@ -143,7 +143,8 @@ NOTREcode scripts, and these settings that match t3code:
   with attach, the model, send and nothing under it; no timeline rail; the
   details card instead of the docked thread details; no phone navbar; a
   sidebar top bar with its toggle and the app's name and no header over
-  the thread sidebar, as t3code draws them
+  the thread sidebar; Settings first in the sidebar's foot, as t3code draws
+  them
 
 Removing the pack puts each of these settings back as it was.
 
