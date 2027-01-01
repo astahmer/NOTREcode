@@ -457,7 +457,7 @@ const ListBody = (h: Html.H<DevicePanelMessage>, view: DevicePanelViewState, sta
               booting !== null && h.p.attr('role', 'status').attr('data-device-booting', '').class(styles.booting).children(booting),
               ...unavailable.map(note => h.p.attr('role', 'status').attr('data-device-unavailable', note.platform).class(styles.hint).children(note.text)),
             ),
-        empty && EmptyState(h, { text: 'No simulators or emulators were found on this environment.' }),
+        empty && EmptyState(h, { text: 'No simulator or emulator found on this machine.' }),
         ...groups.map(group =>
           h.section
             .attr('aria-labelledby', `device-group-${group.platform}`)

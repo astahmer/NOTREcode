@@ -447,7 +447,7 @@ const detailView = BestOfDef.fragment((h, model: BestOfModel) => {
         .attr('data-best-of-merge', '')
         .class(panelClasses.note)
         .children(
-          'Keeping lands nothing by itself: it keeps that attempt’s workspace and removes the others. Land the change from that workspace, or from a terminal with notre landing enqueue <thread>.',
+          'Keeping lands nothing: it keeps that attempt’s workspace and deletes the others. Land from that workspace, or run notre landing enqueue <thread>.',
         ),
       discardedView(h, model),
       opened.cancelledAt !== null
@@ -590,7 +590,7 @@ export const BestOfNoDeps = BestOfDef.make({
                 PanelParts.empty(h, {
                   icon: iconMasks.columns,
                   title: 'No fan-out yet',
-                  text: 'Run one task in several workspaces from a terminal with notre best-of start, or ask the agent to, and the batch lands here.',
+                  text: 'Ask the agent to run one task in several workspaces, or run notre best-of start; the batch shows here.',
                 }),
               )
             : []

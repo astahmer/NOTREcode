@@ -388,7 +388,7 @@ export const BackupNoDeps = BackupDef.make({
               .attr('id', 'backup-empty')
               .class(settingsNote)
               .children(
-                'No backup written from here yet: Back up now writes one archive of the database snapshot, config, plugins, trust and onboarding state, under NOTRECODE_HOME/backups.',
+                'No backup yet. Back up now writes one archive of the database, settings, plugins, trust and onboarding state to NOTRECODE_HOME/backups.',
               )
           : [],
         model.result === null ? [] : resultView(h, model.result),

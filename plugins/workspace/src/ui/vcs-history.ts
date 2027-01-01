@@ -2930,7 +2930,7 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
           ? model.loading
             ? PanelParts.loading(h, { label: 'Reading the history…', marker: 'data-vcs-loading' })
             : targetOf(model) === null && model.opened
-              ? h.p.attr('data-vcs-empty', 'no-thread').class(styles.status).children('No thread focused: open a thread or pick a repository')
+              ? h.p.attr('data-vcs-empty', 'no-thread').class(styles.status).children('No thread open: open a thread or pick a project')
               : null
           : h.ul
               .attr('role', 'listbox')

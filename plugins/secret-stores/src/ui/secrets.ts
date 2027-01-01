@@ -677,7 +677,7 @@ const removeQuestion = SecretsDef.fragment((h, entry: SecretEntry) =>
     .children(
       h.p
         .class(styles.questionText)
-        .children(`Remove the stored secret for secret:${entry.alias} from ${entry.store ?? 'its store'}? A config that writes it will read it as missing.`),
+        .children(`Remove the stored secret for secret:${entry.alias} from ${entry.store ?? 'its store'}? Settings that use it then read it as missing.`),
       h.button
         .attr('type', 'button')
         .attr('data-secret-remove-confirmed', entry.alias)

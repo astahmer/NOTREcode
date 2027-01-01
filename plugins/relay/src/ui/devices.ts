@@ -96,7 +96,7 @@ const loadWith = (client: Context.Service.Shape<typeof KernelClient>) =>
       onSuccess: message => message,
       onFailure: error =>
         DevicesMessage.Failed({
-          message: `${describeError(error)} Paired devices are listed for this installation's owner or an admin; \`notre devices list\` reads them from a terminal.`,
+          message: `${describeError(error)} Only the owner or an admin sees paired devices here; \`notre devices list\` shows them in a terminal.`,
         }),
     }),
   )
@@ -124,7 +124,7 @@ export class DeviceQuestions {
   static makeMine(name: string) {
     return {
       title: `Make ${name} your device?`,
-      body: 'It will act as you: reveal your secrets, set the approval mode every agent runs under, save profiles, and reach every operation this server serves. Only you can take that back, and its next call reconnects to pick the change up.',
+      body: 'It acts as you: it can reveal your secrets, set the approval mode every agent runs under, save profiles and reach every operation this server serves. Only you can take that back; it picks the change up on its next call.',
       confirmLabel: 'Make this my device',
     } as const
   }

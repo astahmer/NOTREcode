@@ -552,7 +552,7 @@ const auditView = PortalsDef.fragment((h, model: PortalsModel) =>
       ? h.p
           .attrs({ 'data-portal-audit-empty': '' })
           .class(panelClasses.note)
-          .children('No portal event on this thread yet: opening, extending, closing or reaching one writes a row here.')
+          .children('No portal event on this thread yet.')
       : h.ul
           .attrs({ 'data-portal-audit-list': '' })
           .class(panelClasses.list)

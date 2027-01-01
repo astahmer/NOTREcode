@@ -45,7 +45,7 @@ Resume here: bookmark `ux-writing/rewrite`; the next open line below, top to bot
 ## Areas, in the order a person reads them
 
 - [x] a. Web shell, thread, composer, thread list, inbox, permission requests, questions: 18 strings; rewritten, not verified yet ^exc6hv7j
-- [ ] b. Empty, loading and error states, toasts, notifications, confirm dialogs ^d5sg93sa
+- [x] b. Empty, loading and error states, toasts, notifications, confirm dialogs: 33 strings; rewritten, not verified yet ^d5sg93sa
 - [ ] c. Settings: titles and descriptions ^sf3gqaqy
 - [ ] d. Onboarding, accounts, plugins page ^w971msss
 - [ ] e. Every other plugin panel ^tz8vkvkf

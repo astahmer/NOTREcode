@@ -796,7 +796,7 @@ const inspectionView = TracesDef.fragment((h, inspection: RunInspection) =>
             .children(...inspection.timeline.map((entry, index) => h.li.key(`${index}`).children(inspectionLine(entry)))),
       h.h3.class(styles.heading).children('Spans'),
       ...(inspection.traces.length === 0
-        ? [h.p.class(panelClasses.note).children('No stored trace touched this run: tracing was off while it ran.')]
+        ? [h.p.class(panelClasses.note).children('No trace for this run: tracing was off while it ran.')]
         : inspection.traces.map((trace, index) => waterfall(h, { id: `inspection-spans-${index}`, tree: trace.tree, total: trace.durationMs, folded: [] }))),
       h.h3.class(styles.heading).children('Decisions'),
       inspection.decisions.length === 0

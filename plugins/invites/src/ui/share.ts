@@ -671,7 +671,7 @@ const askTextOf = (change: Exclude<ShareChange, { readonly _tag: 'Role' }>) => {
   if (change._tag === 'Approvals')
     return {
       title: 'Let everyone’s agent run unasked?',
-      body: 'Agents in other people’s turns will change files and run commands in this thread without waiting for you.',
+      body: 'Agents in other people’s turns change files and run commands here without waiting for you.',
       confirmLabel: 'Nobody needs permission',
     }
   if (change._tag === 'Reset')

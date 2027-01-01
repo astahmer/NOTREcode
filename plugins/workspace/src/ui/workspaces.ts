@@ -860,7 +860,7 @@ const emptyView = WorkspacesDef.fragment((h, model: WorkspacesModel) => {
     PanelParts.empty(h, {
       icon: iconMasks.folder,
       title: 'No thread workspace yet',
-      text: 'The command palette’s “Workspaces: Create” makes one for a thread; from a terminal, notre workspaces create does the same.',
+      text: 'Create one for a thread with “Workspaces: Create” in the palette, or run notre workspaces create.',
     }),
   )
 })

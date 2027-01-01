@@ -1112,7 +1112,7 @@ const versionsView = PluginManagerDef.fragment((h, model: PluginManagerModel, de
         ? h.p
             .attr('id', 'plugin-versions-empty')
             .class(settingsNote)
-            .children('No versions recorded: this installation keeps them for plugin files, and this plugin is not one.')
+            .children('No versions: only plugins installed from files keep them.')
         : h.ul.class(styles.list).children(versions.map(entry => versionRow(h, model, file, entry))),
     )
 })

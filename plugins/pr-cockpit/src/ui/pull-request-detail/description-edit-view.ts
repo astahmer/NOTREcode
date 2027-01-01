@@ -158,7 +158,7 @@ const ChangedWarning = (
       h.p
         .class(styles.warningText)
         .children(
-          `This description changed on ${options.forgeName}. Your text is kept; the description now on ${options.forgeName} is shown below. Saving again will replace it.`,
+          `This description changed on ${options.forgeName}. Your text is kept; the description now on ${options.forgeName} is shown below. Saving again replaces it.`,
         ),
       h.div
         .class(styles.currentBox)

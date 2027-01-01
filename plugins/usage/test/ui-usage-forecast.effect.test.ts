@@ -65,7 +65,7 @@ describe('the quota forecast', () => {
         .expect(Locator.attr('data-forecast-account', 'codex-main'))
         .toHaveText(/37% used.*On its own55% by its reset/)
         .expect(Locator.attr('id', 'usage-quota-forecast'))
-        .toHaveText(/No quota reported by its CLI, so not forecast: OpenCode Go/)
+        .toHaveText(/No quota reported by its CLI, so no forecast: OpenCode Go/)
     }),
   )
 

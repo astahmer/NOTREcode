@@ -55,7 +55,7 @@ describe('Backup on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BackupNoDeps, {})
       s.resolve(ReadSizes, unmeasured)
-      s.expect(Locator.text('No backup written from here yet')).toExist()
+      s.expect(Locator.text('No backup yet')).toExist()
     }),
   )
 
@@ -68,7 +68,7 @@ describe('Backup on Effect UI', () => {
         .resolve(BackUp, BackupMessage.Failed({ message: 'BackupFailed: could not write the archive — check the free space of the target directory' }))
         .expect(HtmlLocator.role('alert'))
         .toHaveText('BackupFailed: could not write the archive — check the free space of the target directory')
-        .expect(Locator.text('No backup written from here yet'))
+        .expect(Locator.text('No backup yet'))
         .toBeAbsent()
     }),
   )

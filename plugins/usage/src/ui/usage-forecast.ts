@@ -444,8 +444,8 @@ export const quotaForecastView = (h: Html.H<UsageMsg>, forecast: QuotaForecast) 
       h.div
         .class(styles.closing)
         .children(
-          unread !== '' && h.p.class(styles.note).children(`No quota reading, so not forecast: ${unread}. Check the sign-in in AI accounts.`),
-          unreported !== '' && h.p.class(styles.note).children(`No quota reported by its CLI, so not forecast: ${unreported}.`),
+          unread !== '' && h.p.class(styles.note).children(`No quota reading, so no forecast: ${unread}. Check the sign-in in Settings › Accounts.`),
+          unreported !== '' && h.p.class(styles.note).children(`No quota reported by its CLI, so no forecast: ${unreported}.`),
           h.p
             .class(styles.note)
             .children(

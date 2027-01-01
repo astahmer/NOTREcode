@@ -430,7 +430,7 @@ export const SessionsNoDeps = SessionsDef.make({
               .attr('role', 'status')
               .class(settingsNote)
               .children(
-                'This device is signed out. This page shows the sign-in page within five seconds; sign in again there, or mint a fresh link from the server’s terminal with notre web sign-in.',
+                'This device is signed out. The sign-in page opens within five seconds, or get a new link with notre web sign-in on the server.',
               )
           : [],
         model.current === null

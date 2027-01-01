@@ -1491,7 +1491,7 @@ describe('which repository the VCS graph reads', () => {
       s.resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [], serverProject: null }))
       s.resolve(ReadOpening, opening({ focused: '' }))
       s.expectNone()
-      s.expect(Locator.attr('data-vcs-empty', 'no-thread')).toHaveText(/No thread focused/)
+      s.expect(Locator.attr('data-vcs-empty', 'no-thread')).toHaveText(/No thread open/)
       s.expect(Locator.attr('data-vcs-rows')).toBeAbsent()
     }),
   )

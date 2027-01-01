@@ -2445,7 +2445,7 @@ export const PanelNoDeps = PanelDef.make({
                     onPress: PanelMessage.AskedFor({ action: 'remove', ids: ready.map(item => item.id) }),
                   })
                     .attr('data-leftovers-action', 'clean-up')
-                    .attr('data-tip', 'Shows exactly what will happen first; nothing runs until you confirm')
+                    .attr('data-tip', 'Shows what happens first; nothing runs until you confirm')
                     .class(classes(buttonClasses.primarySm, phoneTargets))
                     .children('Clean up…'),
                 Button(h, { props: { type: 'button' }, onPress: PanelMessage.ClearedThread() })

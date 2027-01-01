@@ -222,7 +222,7 @@ describe('Storage on Effect UI', () => {
       scene.resolve(
         AskReclaim.make({
           title: 'Reclaim 19.0 GB?',
-          body: '1 thread copy holding no work and 1 shared cache(s): removed permanently, each through the operation that owns it.',
+          body: '1 thread copy holding no work and 1 shared cache(s): deleted for good.',
           confirmLabel: 'Reclaim',
           intent: 'reclaim',
         }),
@@ -303,7 +303,7 @@ describe('Storage on Effect UI', () => {
       scene.resolve(
         AskReclaim.make({
           title: 'Reclaim 250.0 GB?',
-          body: '250 thread copies holding no work: removed permanently, each through the operation that owns it.',
+          body: '250 thread copies holding no work: deleted for good.',
           confirmLabel: 'Reclaim',
           intent: 'reclaim',
         }),
@@ -346,7 +346,7 @@ describe('Storage on Effect UI', () => {
       right.resolve(PreviewAll.make({ stores: [], copies: ['workspace:t3'] }), DiskMessage.PreviewedAll({ receipt: null, copies: [preview] })).resolve(
         AskReclaim.make({
           title: 'Reclaim 16.0 GB?',
-          body: '1 thread copy holding no work: removed permanently, each through the operation that owns it.',
+          body: '1 thread copy holding no work: deleted for good.',
           confirmLabel: 'Reclaim',
           intent: 'reclaim',
         }),

@@ -96,7 +96,7 @@ const timeParts = (entry: SecretEntry, now: number) => [
     ? []
     : [{ label: `Updated ${ago(entry.updatedAt, now)}`, title: `Updated ${exact(entry.updatedAt)}` }]),
   entry.lastUsedAt === null
-    ? { label: 'Never used', title: 'Nothing resolved it since notrecode started recording' }
+    ? { label: 'Never used', title: 'Not resolved since recording started' }
     : { label: `Used ${ago(entry.lastUsedAt, now)}`, title: `Last resolved ${exact(entry.lastUsedAt)}` },
 ]
 

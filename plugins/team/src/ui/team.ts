@@ -703,7 +703,7 @@ const commentsView = TeamDef.fragment((h, model: TeamModel, row: TeamRow) =>
     .children(
       model.commentsOf === row.thread &&
         model.comments.length === 0 &&
-        h.p.class(settingsNote).children('No comment yet: a comment stays here, and the agent never reads it.'),
+        h.p.class(settingsNote).children('No comment yet. The agent never reads comments.'),
       ...(model.commentsOf === row.thread ? model.comments : []).map(comment =>
         h.div
           .key(comment.id)

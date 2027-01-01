@@ -1108,7 +1108,7 @@ export const RepositoryPullRequestNoDeps = RepositoryPullRequestDef.make({
               .attr('data-pull-request-no-params', '')
               .class(panelClasses.note)
               .children(
-                'Open a pull request from a repository’s pull request list: this panel shows one pull request, named by its repository root and number.',
+                'Open a pull request from a project’s pull request list.',
               )
           : [],
         problem === null

@@ -396,7 +396,7 @@ export const RepositoryPullRequestsNoDeps = RepositoryPullRequestsDef.make({
           ? h.p
               .attr('data-pr-no-project', '')
               .class(classes(panelClasses.note, styles.notice))
-              .children('Open a project to see its pull requests: this tab shows the pull requests of one project, named by its folder.')
+              .children('Open a project to see its pull requests.')
           : [],
         model.problem === null
           ? []

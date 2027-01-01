@@ -485,7 +485,7 @@ export const fsContributions = Effect.fn('fs contributions')(function* (options:
             downloads.delete(input.ticket)
             return yield* new FsDownloadExpired({
               message: 'this download link expired, or the server restarted since it was made',
-              hint: 'Click the file again in NOTREcode for a fresh link.',
+              hint: 'Open the file again in NOTREcode for a fresh link.',
             })
           }
           const info = yield* fs.stat(held.real).pipe(Effect.option)

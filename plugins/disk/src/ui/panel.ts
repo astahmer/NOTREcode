@@ -578,7 +578,7 @@ const receiptView = DiskDef.fragment((h, model: DiskModel) => {
           h.span.class(styles.facts).children(`${bytes(receipt.expectedFreeBytes)} frees · ${bytes(receipt.staysSharedBytes)} stays shared`),
         ),
       receipt.items.length === 0
-        ? h.p.class(panelClasses.note).children('Nothing in this selection can be reclaimed right now.')
+        ? h.p.class(panelClasses.note).children('Nothing in this selection can be reclaimed.')
         : h.ul.class(panelClasses.list).children(
             ...receipt.items.map(item =>
               h.li
@@ -630,7 +630,7 @@ const receiptView = DiskDef.fragment((h, model: DiskModel) => {
 const askReclaim = (receipt: DiskReceipt) =>
   AskReclaim.make({
     title: `Reclaim ${bytes(receipt.expectedFreeBytes)}?`,
-    body: `${String(receipt.items.length)} item(s) are removed permanently, each through the operation that owns it. Every byte shown as shared stays with what still holds it.`,
+    body: `${String(receipt.items.length)} item(s) are deleted for good. Bytes shown as shared stay with what still holds them.`,
     confirmLabel: 'Reclaim',
     intent: 'reclaim',
   })
@@ -643,7 +643,7 @@ const askReclaimAll = (receipt: DiskReceipt | null, copies: ReadonlyArray<Leftov
   const parts = [will === 0 ? '' : `${copyWords(will)} holding no work`, stores === 0 ? '' : `${String(stores)} shared cache(s)`].filter(part => part !== '')
   return AskReclaim.make({
     title: `Reclaim ${bytes((receipt?.expectedFreeBytes ?? 0) + copies.reduce((sum, batch) => sum + (batch.bytes ?? 0), 0))}?`,
-    body: `${parts.join(' and ')}: removed permanently, each through the operation that owns it.`,
+    body: `${parts.join(' and ')}: deleted for good.`,
     confirmLabel: 'Reclaim',
     intent: 'reclaim',
   })

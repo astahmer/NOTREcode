@@ -438,7 +438,7 @@ export const PullRequestNoDeps = PullRequestDef.make({
             ? h.p
                 .attr('data-pull-request-empty', '')
                 .class(panelClasses.note)
-                .children('No pull request yet: opening one needs a committed, pushed bookmark on a branch of this workspace, a title and a body.')
+                .children('No pull request yet. To open one, push a committed bookmark of this workspace, then give it a title and a body.')
             : []
           : h.ul
               .attr('data-pull-request-list', '')

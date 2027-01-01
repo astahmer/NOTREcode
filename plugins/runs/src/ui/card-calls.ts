@@ -41,7 +41,7 @@ export class CardCalls {
     askPerson<RunControlMessage | 'yes'>(dialogs, {
       plugin: 'runs',
       title: 'Trust this project?',
-      body: `${project}\n\nNOTREcode will load this folder's config, plugins and hooks. They can run commands on this machine. The waiting turn is then checked again.`,
+      body: `${project}\n\nNOTREcode loads this folder's settings, plugins and hooks, which can run commands on this machine. Then the waiting turn is checked again.`,
       confirmLabel: 'Trust',
       tone: 'primary',
       yes: 'yes',

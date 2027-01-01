@@ -96,7 +96,7 @@ describe('DevicePanel scene', () => {
 
       const empty = yield* scene()
       empty.subscription('device-panel-state', pushed(readyState({ devices: [] })))
-      empty.expect(Locator.attr('data-device-empty-view')).toHaveText(/No simulators or emulators were found on this environment\./)
+      empty.expect(Locator.attr('data-device-empty-view')).toHaveText(/No simulator or emulator found on this machine\./)
       empty
         .expect(Locator.attr('data-device-android-hint'))
         .toHaveText(/No Android virtual devices found\. Create one in Android Studio's Device Manager, then refresh\./)
