@@ -32,6 +32,7 @@
   "test/plugin-edit.test.ts": ["approvals.getMode","health.list","integrations.watch","mcp.servers.config","messages.list","messages.send","models.list","models.recommend","runs.list","runs.recover","runs.watch","sharedPanels.get","sharedPanels.kinds","sharedPanels.seenOf","sharedPanels.set","threads.create","threads.get","threads.list","threads.turns","threads.unlistedKinds","tools.exposed","tools.list","ui.contributions","workspace.root"],
   "test/plugin-incoming.test.ts": ["health.list","integrations.watch","mcp.servers.config","messages.list","messages.send","models.list","models.recommend","runs.list","runs.recover","runs.watch","sharedPanels.get","sharedPanels.kinds","sharedPanels.seenOf","sharedPanels.set","threads.create","threads.get","threads.list","threads.turns","threads.unlistedKinds","tools.exposed","tools.list","ui.contributions","workspace.root"],
   "test/plugin-index.test.ts": [],
+  "test/plugin-suggest.effect.test.ts": ["health.list","integrations.watch","messages.list","messages.send","runs.recover","runs.watch","sharedPanels.set","threads.create","tools.exposed"],
   "test/preset-shadow.test.ts": [],
   "test/presets.test.ts": ["accounts.detect","accounts.importFrom","health.list","mcp.servers.config","runs.recover","runs.watch","threads.list","threads.unlistedKinds","tools.exposed","tools.list","ui.contributions"],
   "test/profile-switch.test.ts": ["health.list","runs.recover","runs.watch","threads.list","threads.unlistedKinds","ui.contributions"],

@@ -2,6 +2,7 @@ import { SecretReferences } from '@notrecode/runtime-contracts/secret-reference'
 import { pluginKvBinder, pluginKvTransfer } from '@notrecode/storage/plugin-kv'
 import { ConfigStore, PluginControl } from '@notrecode/runtime-contracts/services'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
+import { messagesSend } from '@notrecode/threads/contracts'
 import { contribute, type Contribution, Verdict } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import type { RenderSpec } from '@notrecode/runtime-contracts/exposure-presentation'
@@ -73,6 +74,9 @@ import {
   pluginsCreate,
   pluginsPublish,
   pluginsCatalog,
+  pluginsSuggest,
+  suggestionPartKind,
+  PluginSuggestionRefused,
   pluginsCatalogAddSource,
   pluginsCatalogCheckSource,
   pluginsCatalogRemoveSource,
@@ -745,6 +749,8 @@ export const makePluginManagerPlugin = (options: {
   }
   /** The ids the first run offers and Discover marks recommended; absent, the catalog pages decide. */
   readonly recommended?: ReadonlyArray<string> | undefined
+  /** Whether agents may suggest a plugin in a thread. Default on: a card spends nothing and installs nothing. */
+  readonly suggestions?: { readonly enabled?: boolean | undefined } | undefined
 }) =>
   definePlugin({
     id: managerId,
@@ -762,8 +768,15 @@ export const makePluginManagerPlugin = (options: {
       const digest = yield* Layer.build(Digest.layerWebCrypto)
       const manager = yield* makeManager({ cwd: control.project ?? path.resolve('.') })
       const active = yield* control.active
+      const suggestionsEnabled = options.suggestions?.enabled !== false
       const run = <A, E extends { readonly message: string }, R>(effect: Effect.Effect<A, E, R>) =>
         effect.pipe(Effect.mapError(normalize), Effect.provideContext(digest), Effect.provideContext(services))
+      const runSuggestion = <A, E extends { readonly message: string }, R>(effect: Effect.Effect<A, E, R>) =>
+        effect.pipe(
+          Effect.mapError(error => (Schema.is(PluginSuggestionRefused)(error) ? error : normalize(error))),
+          Effect.provideContext(digest),
+          Effect.provideContext(services),
+        )
       // The checkout notrecode runs from, found once: a release binary or an npm install has none, and says so.
       const followedBranch = options.updates.branch ?? 'main'
       const runningCheckout = yield* CheckoutUpdate.running
@@ -1166,6 +1179,47 @@ export const makePluginManagerPlugin = (options: {
         contribute(pluginsIsolation).impl({ name: 'manager', run: () => run(manager.isolation) }),
         contribute(pluginsAllowNetwork).impl({ name: 'manager', run: input => run(manager.allowNetwork(input)) }),
         contribute(pluginsConformance).impl({ name: 'manager', run: input => run(manager.conformance(input)) }),
+        contribute(pluginsSuggest).impl({
+          name: 'manager',
+          run: input =>
+            runSuggestion(
+              Effect.gen(function* () {
+                const kernel = yield* Kernel
+                const whole = yield* catalogOf(false)
+                const entry = whole.entries.find(each => each.id === input.plugin)
+                if (entry === undefined)
+                  return yield* new PluginSuggestionRefused({
+                    plugin: input.plugin,
+                    reason: 'not-in-catalog',
+                    message: `${input.plugin} is not in this installation's plugin catalog`,
+                    hint: 'Run `notre plugins discover` (or plugins.catalog) to see the plugins this installation can add.',
+                  })
+                if (entry.status !== 'available' && entry.status !== 'disabled')
+                  return yield* new PluginSuggestionRefused({
+                    plugin: input.plugin,
+                    reason: 'enabled',
+                    message: `${input.plugin} is already enabled`,
+                    hint: `Open Settings › Plugins to see it, or run \`notre plugins info ${input.plugin}\`.`,
+                  })
+                const message = yield* kernel
+                  .invoke(messagesSend, {
+                    thread: input.thread,
+                    parts: [{ _tag: 'Extension', kind: suggestionPartKind, data: { plugin: input.plugin, reason: input.reason } }],
+                  })
+                  .pipe(
+                    Effect.mapError(
+                      error =>
+                        new PluginOperationFailed({
+                          message: `plugins.suggest could not post the suggestion: ${'message' in error && typeof error.message === 'string' ? error.message : error._tag}`,
+                          hint: 'Check that the thread exists and is not archived, then try again.',
+                        }),
+                    ),
+                  )
+
+                return { messageId: message.id, thread: input.thread, plugin: input.plugin }
+              }),
+            ),
+        }),
         contribute(pluginsCatalog).impl({
           name: 'manager',
           run: input =>
@@ -1331,6 +1385,11 @@ export const makePluginManagerPlugin = (options: {
         ],
       })
       const catalog = whenLoaded(exposeTools({ name: 'plugin-manager-catalog', defaults: true, entries: catalogRows }))
-      return active.builtin.includes('mcp') ? [...contributions, exposures, catalog, ui] : [...contributions, ui]
+      const suggestTool = suggestionsEnabled
+        ? exposeTools({ name: 'plugin-manager-suggest', entries: [{ _tag: 'Tool', operation: pluginsSuggest.id }] })
+        : undefined
+      return active.builtin.includes('mcp')
+        ? [...contributions, exposures, ...(suggestTool === undefined ? [] : [suggestTool]), catalog, ui]
+        : [...contributions, ui]
     }),
   })

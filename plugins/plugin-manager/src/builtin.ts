@@ -61,6 +61,18 @@ export const pluginManagerBuiltin: BuiltinPlugin = builtin({
       description:
         'The plugins the first run offers to enable and Discover marks recommended, by id. Default: the ones their catalog pages and the public catalog mark recommended.',
     }),
+    /** Suggestions an agent posts as a card in a thread. On by default: a card spends nothing and installs nothing. */
+    suggestions: Schema.optionalKey(
+      Schema.Struct({
+        enabled: Schema.optionalKey(Schema.Boolean).annotate({
+          description:
+            'Offer plugins.suggest to agents and every channel: it posts one suggestion card and installs nothing. Default true; off removes the tool.',
+          default: true,
+        }),
+      }),
+    ).annotate({
+      description: 'Plugins an agent suggests in a thread as a card a person adds. On by default: a card spends nothing and installs nothing.',
+    }),
   }),
   manifest: {
     tags: ['ui'],
@@ -70,6 +82,11 @@ export const pluginManagerBuiltin: BuiltinPlugin = builtin({
     capabilities: { operations: ['plugins.*', 'packs.*', 'onboarding.*', 'presets.*', 'sharing.*'], permissions: ['fs', 'net', 'process'] },
   },
   load: async config => [
-    (await import('./plugin.ts')).makePluginManagerPlugin({ updates: config.updates ?? {}, catalog: config.catalog ?? {}, recommended: config.recommended }),
+    (await import('./plugin.ts')).makePluginManagerPlugin({
+      updates: config.updates ?? {},
+      catalog: config.catalog ?? {},
+      recommended: config.recommended,
+      suggestions: config.suggestions ?? {},
+    }),
   ],
 })

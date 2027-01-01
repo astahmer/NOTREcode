@@ -698,6 +698,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 219. ◐ MCP servers show as a tab of the Customize panel, the same view Settings and the composer use. missing: look against the reference, visual review.
 
+220. ◐ An agent can suggest a plugin in a thread without installing it; the card names the plugin, its pitch and the reason, and nothing is installed until a person presses Add. missing: look against the reference, visual review.
+
 ## 11. Distribution: federation, fleet, relay and pools
 
 1. ✓ Installations and participants have self-certifying identities. A thread's identity never depends on where it is hosted.

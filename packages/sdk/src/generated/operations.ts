@@ -423,6 +423,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "plugins.recommended",
   "plugins.remove",
   "plugins.storage",
+  "plugins.suggest",
   "plugins.sync",
   "plugins.update",
   "plugins.whatsNew",
@@ -1668,6 +1669,7 @@ export interface ExposedOperations {
   readonly "plugins.recommended": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly decided: boolean; readonly choices: ReadonlyArray<{ readonly id: string; readonly name: string; readonly pitch: string; readonly kind: "builtin" | "index"; readonly install: string | null; readonly path: string | null }> } }
   readonly "plugins.remove": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly confirm?: true; readonly deleteData?: boolean }; readonly output: { readonly id: string; readonly files: ReadonlyArray<FilesItem2>; readonly generation: Generation; readonly followUps?: ReadonlyArray<FollowUpsItem>; readonly turnedOff?: ReadonlyArray<string>; readonly turnedOn?: ReadonlyArray<string>; readonly preview: boolean; readonly storage: { readonly count: number | null; readonly deleted: boolean } } }
   readonly "plugins.storage": { readonly kind: "query"; readonly input: { readonly plugin: string; readonly owner: { readonly scope: "installation" } | { readonly scope: "project" | "thread" | "person"; readonly id: string }; readonly prefix: string; readonly after?: string; readonly limit?: number }; readonly output: { readonly entries: ReadonlyArray<{ readonly key: string; readonly value: unknown }>; readonly next?: string } }
+  readonly "plugins.suggest": { readonly kind: "mutation"; readonly input: { readonly thread: string; readonly plugin: string; readonly reason: string }; readonly output: { readonly messageId: string; readonly thread: string; readonly plugin: string } }
   readonly "plugins.sync": { readonly kind: "mutation"; readonly input: unknown; readonly output: ReadonlyArray<{ readonly id: string; readonly integrity: string; readonly fetched: boolean; readonly kept?: ReadonlyArray<FilesItem2>; readonly flagged?: ReadonlyArray<FilesItem2> }> }
   readonly "plugins.update": { readonly kind: "mutation"; readonly input: { readonly id?: string; readonly grant?: ReadonlyArray<string>; readonly acceptMovedTag?: boolean }; readonly output: ReadonlyArray<{ readonly id: string; readonly from: string; readonly to: string; readonly changed: boolean; readonly kept?: ReadonlyArray<FilesItem2>; readonly flagged?: ReadonlyArray<FilesItem2> }> }
   readonly "plugins.whatsNew": { readonly kind: "query"; readonly input: { readonly seen?: boolean; readonly since?: string }; readonly output: PluginsWhatsNewOutput }

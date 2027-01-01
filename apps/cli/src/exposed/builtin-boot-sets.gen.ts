@@ -558,6 +558,7 @@ export const builtinContributors: Contributors = {
   "plugins.publish": ["mcp","members","self-improve","tools"],
   "plugins.remove": ["mcp","members","self-improve","tools"],
   "plugins.revert": ["mcp","members","self-improve","tools"],
+  "plugins.suggest": ["mcp","members","self-improve","tools"],
   "plugins.sync": ["mcp","members","self-improve","tools"],
   "plugins.update": ["mcp","members","self-improve","tools"],
   "plugins.whatsNewAck": ["mcp","self-improve"],
