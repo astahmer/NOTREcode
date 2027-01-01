@@ -692,6 +692,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 216. ○ Every text NOTREcode or a plugin shows sits in one catalogue: I change any label, message or hint in one line without touching code, pick my own language, and a plugin, a third-party one included, adds a translation as one file or a language pack. Agents keep reading English. missing: everything; a plan weighs libraries against our own small primitive and starts with one small plugin.
 
+217. ◐ One command, page.terminal.show, shows the open thread's terminal in the bottom panel and focuses it; while the bottom panel shows a focused terminal it hides the panel, and with no terminal open it opens one in the bottom panel. The palette offers it. missing: ``Ctrl+` `` in the pack keymap (no default is bound here: the page's key grammar cannot spell it and this base has no keymap preset; a preset or the person binds it), the terminal pane's `+` opening a second terminal tab, and visual review.
+
 ## 11. Distribution: federation, fleet, relay and pools
 
 1. ✓ Installations and participants have self-certifying identities. A thread's identity never depends on where it is hosted.

@@ -42,6 +42,7 @@ import {
   runCodeBlockAgain,
   runInNewTerminalCommand,
   runInTerminalCommand,
+  showTerminalCommand,
   terminalPanel,
 } from './ui-metadata.ts'
 
@@ -365,6 +366,7 @@ export const terminalPlugin = (options: TerminalOptions = {}) =>
             terminalPanel,
             runInTerminalCommand,
             runInNewTerminalCommand,
+            showTerminalCommand,
             runCodeBlock,
             runCodeBlockAgain,
             openInAppCommand,

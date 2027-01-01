@@ -4,7 +4,8 @@
     {
       "id": "terminal-panel",
       "title": "A terminal for the thread that survives reloads and restarts",
-      "summary": "Opening Terminal from the palette opens a login shell in the thread's workspace in the bottom panel. The processes supervisor owns the shell, so reloading the page or restarting the server reopens the same shell with its screen replayed; it lists and stops like any process. Only the installation owner can open, read or type into one. Selecting output and pressing Add to chat (⌘⇧E) quotes it into the thread's next message.",
+      "summary": "Opening Terminal from the palette opens a login shell in the thread's workspace in the bottom panel. The processes supervisor owns the shell, so reloading the page or restarting the server reopens the same shell with its screen replayed; it lists and stops like any process. Only the installation owner can open, read or type into one. Selecting output and pressing Add to chat (⌘⇧E) quotes it into the thread's next message. The human page command page.terminal.show shows the open thread's terminal in the bottom panel, hides the panel when a focused terminal is shown, and opens one there when none is open; no default key is bound (a keymap preset or the person binds it).",
+      "vision": ["10.217"],
       "surfaces": ["web", "agent", "mcp"],
       "operations": ["terminal.open", "terminal.list", "terminal.input", "terminal.resize", "terminal.follow", "terminal.close"],
       "proof": [
@@ -17,6 +18,11 @@
           "kind": "unit",
           "file": "plugins/terminal/test/terminal.test.ts",
           "test": "names a selection by its 1-based lines, drops the row a drag ends on at column 0, and bounds a long one"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/terminal/test/terminal-show.test.ts",
+          "test": "the page command decodes as UI any client reads"
         },
         {
           "kind": "system",
