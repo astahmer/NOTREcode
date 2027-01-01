@@ -31,8 +31,8 @@ const status = (over: Partial<FolderStatus> = {}): FolderStatus => ({
 
 const labels = { commit: 'Commit', push: 'Push', pullRequest: 'Create PR' }
 const now = 1_800_000_000_000
-const loaded = (over: Partial<FolderStatus> = {}, words = labels, checkedAt = now - 5 * 60_000) =>
-  Message.Loaded({ thread: 't1', read: { state: 'known', checkedAt, status: status(over) }, labels: words, now })
+const loaded = (over: Partial<FolderStatus> = {}, words = labels, checkedAt = now - 5 * 60_000, look: 'bar' | 'split' = 'bar') =>
+  Message.Loaded({ thread: 't1', read: { state: 'known', checkedAt, status: status(over) }, labels: words, look, now })
 
 const part = (name: string) => Locator.attr('data-part', name)
 
@@ -48,7 +48,7 @@ describe('the folder git part', () => {
   it.effect('draws nothing for a thread with its own workspace', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(FolderGitNoDeps, {})
-      s.resolve(Load, Message.Loaded({ thread: 't1', read: null, labels, now }))
+      s.resolve(Load, Message.Loaded({ thread: 't1', read: null, labels, look: 'bar', now }))
       s.expect(Locator.attr('data-folder-git', 'none')).toHaveAttribute('hidden', '')
     }),
   )
@@ -66,7 +66,7 @@ describe('the folder git part', () => {
   it.effect('says not known yet before git answered, and asks again', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(FolderGitNoDeps, {})
-      s.resolve(Load, Message.Loaded({ thread: 't1', read: { state: 'unknown', checkedAt: null, status: null }, labels, now }))
+      s.resolve(Load, Message.Loaded({ thread: 't1', read: { state: 'unknown', checkedAt: null, status: null }, labels, look: 'bar', now }))
       s.expect(part('folder-facts')).toHaveText('not known yet')
       s.expect(part('folder-commit')).toBeAbsent()
       s.resolve(Load, loaded())
@@ -144,6 +144,33 @@ describe('the folder git part', () => {
       s.resolve(Load, loaded({ state: 'busy', busy: 'rebase', hint: 'Finish it with `git rebase --continue` or stop it with `git rebase --abort`.' }))
       s.expect(Locator.attr('data-refusal-message', '')).toHaveText('A rebase is half done in this folder.')
       s.expect(part('folder-commit')).toBeAbsent()
+    }),
+  )
+
+  it('the split look’s button is the next step: Commit, then Push, then Create PR', () => {
+    assert.strictEqual(FolderGit.quick(status()), 'commit')
+    assert.strictEqual(FolderGit.quick(status({ ahead: 2, state: 'clean', files: [] })), 'push')
+    assert.strictEqual(FolderGit.quick(status({ state: 'clean', files: [] })), 'pull-request')
+    assert.strictEqual(FolderGit.quick(status({ state: 'busy', busy: 'rebase' })), null)
+  })
+
+  it.effect('the split look draws one button for the next step and a menu of all three', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(FolderGitNoDeps, {})
+      s.resolve(Load, loaded({ ahead: 1, state: 'clean', files: [] }, labels, now - 5 * 60_000, 'split'))
+      s.expect(part('folder-bar')).toBeAbsent()
+      s.expect(part('folder-split-primary')).toHaveText('Push')
+      s.expect(part('folder-split-primary')).toHaveAttribute('data-step', 'push')
+      s.expect(part('folder-menu')).toBeAbsent()
+      s.click(part('folder-menu-button'))
+      s.expect(part('folder-menu-button')).toHaveAttribute('aria-expanded', 'true')
+      s.expect(part('folder-menu')).toHaveText('CommitPushCreate PR')
+      s.expect(Locator.inside(part('folder-menu'), Locator.attr('data-step', 'commit'))).toHaveAttribute('disabled', '')
+      // A menu row opens the same confirmation as the bar's button, and closes the menu.
+      s.click(Locator.inside(part('folder-menu'), Locator.attr('data-step', 'push')))
+      s.expect(part('folder-menu')).toBeAbsent()
+      s.expect(part('folder-confirm')).toHaveAttribute('data-step', 'push')
+      s.expect(part('folder-split-primary')).toHaveAttribute('disabled', '')
     }),
   )
 })

@@ -28,10 +28,14 @@ export const WorkspaceConfig = Schema.Struct({
           pullRequest: Schema.optionalKey(Schema.String).annotate({ description: 'The pull request button’s word. Default `Create PR`.' }),
         }),
       ).annotate({ description: 'Each button’s word; one left out keeps its own.' }),
+      look: Schema.optionalKey(Schema.Literals(['bar', 'split'])).annotate({
+        description:
+          'How the actions are drawn: `bar` (the branch, its changes and one button per action in a row) or `split` (one button for the next step, Commit, Push or Create PR, and a menu with all three, for the thread details card). Default `bar`.',
+      }),
     }),
   ).annotate({
     description:
-      'The git actions above the composer of a thread that works in its project folder (shown when `web.regions` places `workspace.folder-git`): the words of its buttons. Only the words change, never what a button does or the confirmation it asks for.',
+      'The git actions of a thread that works in its project folder (shown where `web.regions` places `workspace.folder-git`): the words of its buttons and how they are drawn. Only the words and the look change, never what a button does or the confirmation it asks for.',
     default: {},
   }),
   /**

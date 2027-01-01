@@ -9,6 +9,7 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { compactAge } from '@notrecode/web-plugin/compact-age'
 import { classes, truncate } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
+import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Refusal } from '@notrecode/web-plugin/refusal'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { folderCommit, folderPullRequest, folderPush, FolderStatus, folderStatus } from '../folder-vcs-contracts.ts'
@@ -34,6 +35,10 @@ type Labels = typeof Labels.Type
 
 const defaultLabels: Labels = { commit: 'Commit', push: 'Push', pullRequest: 'Create PR' }
 
+/** `bar`: the branch, its facts and one button per action; `split`: the next step's button and a menu of all three. */
+const Look = Schema.Literals(['bar', 'split'])
+type Look = typeof Look.Type
+
 /** What `config.get` answers for `workspace.folderActions`: each label a pack left out keeps its own. */
 const decodeLabels = Schema.decodeUnknownOption(
   Schema.Struct({
@@ -47,6 +52,7 @@ const decodeLabels = Schema.decodeUnknownOption(
               pullRequest: Schema.optionalKey(Schema.String),
             }),
           ),
+          look: Schema.optionalKey(Look),
         }),
       }),
     ),
@@ -61,8 +67,10 @@ type Step = typeof Step.Type
 export const Message = UiSchema.TaggedEnum({
   Refreshed: {},
   /** `read` null: the thread has its own workspace, or none, so the part draws nothing. */
-  Loaded: { thread: Schema.String, read: Schema.NullOr(Known), labels: Labels, now: Schema.Int },
+  Loaded: { thread: Schema.String, read: Schema.NullOr(Known), labels: Labels, look: Look, now: Schema.Int },
   Opened: { step: Step },
+  /** The split look's menu opened or closed. */
+  MenuToggled: {},
   TypedMessage: { message: Schema.String },
   TypedTitle: { title: Schema.String },
   Confirmed: {},
@@ -91,8 +99,11 @@ export class Load extends Command.Service<Load>()('workspace-folder-git/Load', {
       const thread = (yield* IslandParams).threadId ?? ''
 
       const labels = client.invokeById('config.get', { thread, key: 'workspace.folderActions' }, { readOnly: true }).pipe(
-        Effect.map(answer => ({ ...defaultLabels, ...Option.getOrUndefined(decodeLabels(answer))?.settings[0]?.value.labels })),
-        Effect.orElseSucceed(() => defaultLabels),
+        Effect.map(answer => {
+          const value = Option.getOrUndefined(decodeLabels(answer))?.settings[0]?.value
+          return { labels: { ...defaultLabels, ...value?.labels }, look: value?.look ?? ('bar' as const) }
+        }),
+        Effect.orElseSucceed(() => ({ labels: defaultLabels, look: 'bar' as const })),
       )
       const read = Effect.all(
         [
@@ -104,11 +115,11 @@ export class Load extends Command.Service<Load>()('workspace-folder-git/Load', {
           labels,
         ],
         { concurrency: 2 },
-      ).pipe(Effect.map(([known, words]) => Message.Loaded({ thread, read: known, labels: words, now: WallClock.currentTimeMillis() })))
+      ).pipe(Effect.map(([known, words]) => Message.Loaded({ thread, read: known, ...words, now: WallClock.currentTimeMillis() })))
 
       return ({ wait }: { readonly wait: boolean }) =>
         thread === ''
-          ? Effect.succeed(Message.Loaded({ thread, read: null, labels: defaultLabels, now: 0 }))
+          ? Effect.succeed(Message.Loaded({ thread, read: null, labels: defaultLabels, look: 'bar', now: 0 }))
           : wait
             ? Effect.andThen(Effect.sleep('1500 millis'), read)
             : read
@@ -198,6 +209,14 @@ export class FolderGit {
         ? 'This folder has conflicts.'
         : 'The branch cannot be pushed as it is.'
 
+  /** The split look's button: the next step the status allows (Commit, then Push, then Create PR), or none. */
+  static quick = (status: FolderStatus): Exclude<Step, 'idle'> | null => {
+    const allowed = FolderGit.actions(status)
+    if (allowed.commit) return 'commit'
+    if (allowed.push) return 'push'
+    return allowed.pullRequest ? 'pull-request' : null
+  }
+
   /** Where a push sends the branch: its upstream, or `origin` under the same name on its first push. */
   static pushTarget = (status: FolderStatus) => status.upstream ?? `origin/${status.branch ?? ''}`
 }
@@ -242,6 +261,108 @@ const styles = {
   note: css.class({ margin: 0, color: 'fg-muted' }),
   done: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
   link: css.class({ color: 'fg', textUnderlineOffset: '2px' }),
+  // The split look: t3code's details-card split button, 32 px tall in 13 px medium words, a hairline that shows on hover.
+  split: css.class({
+    position: 'relative',
+    display: 'flex',
+    alignItems: 'center',
+    width: '100%',
+    boxSizing: 'border-box',
+    minWidth: 0,
+    borderRadius: 'md',
+    fontSize: '13px',
+    fontWeight: 'medium',
+    lineHeight: '19.5px',
+    hoverable: { '&:hover [data-part="folder-split-separator"]': { backgroundColor: 'border' } },
+  }),
+  splitPrimary: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'start',
+    gap: '10px',
+    flex: '1',
+    minWidth: 0,
+    height: '32px',
+    boxSizing: 'border-box',
+    paddingInline: '11px',
+    border: 0,
+    borderRadius: 'md',
+    borderTopRightRadius: 0,
+    borderBottomRightRadius: 0,
+    backgroundColor: 'transparent',
+    color: 'fg',
+    font: 'inherit',
+    textAlign: 'left',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover' },
+    '&:disabled': { color: 'fg-muted', cursor: 'default', backgroundColor: 'transparent' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
+    phone: { height: 'tap' },
+  }),
+  splitSecondary: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flex: 'none',
+    width: '32px',
+    height: '32px',
+    boxSizing: 'border-box',
+    padding: 0,
+    border: 0,
+    borderRadius: 'md',
+    borderTopLeftRadius: 0,
+    borderBottomLeftRadius: 0,
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover' },
+    '&[aria-expanded="true"]': { backgroundColor: 'bg-hover' },
+    '&:disabled': { cursor: 'default', backgroundColor: 'transparent' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
+    phone: { width: 'tap', height: 'tap' },
+  }),
+  splitSeparator: css.class({ flex: 'none', width: '1px', height: '16px', backgroundColor: 'transparent' }),
+  splitIcon: css.class({ flex: 'none', width: '16px', height: '16px', color: 'fg-muted' }),
+  splitLabel: css.class({ flex: '1', minWidth: 0 }),
+  // The menu the chevron opens: as wide as the group, under it, each row the same 32 px as the card's.
+  menu: css.class({
+    position: 'absolute',
+    top: '100%',
+    left: 0,
+    right: 0,
+    zIndex: 10,
+    display: 'flex',
+    flexDirection: 'column',
+    marginTop: 0.5,
+    padding: 0.5,
+    boxSizing: 'border-box',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'bg-raised',
+    boxShadow: 'popover',
+  }),
+  menuItem: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'start',
+    gap: '10px',
+    height: '32px',
+    boxSizing: 'border-box',
+    paddingInline: '9px',
+    border: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg',
+    font: 'inherit',
+    textAlign: 'left',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover' },
+    '&:disabled': { color: 'fg-muted', cursor: 'default', backgroundColor: 'transparent' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
+    phone: { height: 'tap' },
+  }),
 }
 
 const Model = Schema.Struct({
@@ -249,6 +370,9 @@ const Model = Schema.Struct({
   loaded: Schema.Boolean,
   read: Schema.NullOr(Known),
   labels: Labels,
+  look: Look,
+  /** The split look's menu is open. */
+  menu: Schema.Boolean,
   now: Schema.Int,
   retries: Schema.Int,
   /** When the last write answered (epoch milliseconds, 0 before any): a read checked before it is stale. */
@@ -333,6 +457,68 @@ const confirmView = (h: H, model: Model, status: FolderStatus) => {
     )
 }
 
+const stepIcon = { commit: iconMasks.commit, push: iconMasks.arrowUp, 'pull-request': iconMasks.pullRequest } as const
+
+/**
+ * The split look, after t3code's git actions in its thread details card: one button for the next step (its glyph and
+ * word), a hairline, and a chevron that opens the menu of all three steps, each disabled when the status does not allow
+ * it. Every step still opens its confirmation under the group.
+ */
+const splitView = (h: H, model: Model, status: FolderStatus | null) => {
+  const allowed = status === null ? { commit: false, push: false, pullRequest: false } : FolderGit.actions(status)
+  const quick = status === null ? null : FolderGit.quick(status)
+  const shown: Exclude<Step, 'idle'> = quick ?? 'commit'
+  const label = { commit: model.labels.commit, push: model.labels.push, 'pull-request': model.labels.pullRequest }
+  const can = { commit: allowed.commit, push: allowed.push, 'pull-request': allowed.pullRequest }
+  const locked = model.step !== 'idle' || model.busy
+  const glyph = (step: Exclude<Step, 'idle'>) => h.span.class(classes(stepIcon[step], styles.splitIcon)).attr('aria-hidden', 'true')
+  return h.div
+    .attr('data-part', 'folder-split')
+    .attr('role', 'group')
+    .attr('aria-label', 'Git actions')
+    .class(styles.split)
+    .children(
+      h.button
+        .attr('type', 'button')
+        .attr('data-part', 'folder-split-primary')
+        .attr('data-step', shown)
+        .attr('disabled', quick === null || locked ? '' : undefined)
+        .attr('aria-expanded', model.step === shown ? 'true' : 'false')
+        .class(styles.splitPrimary)
+        .on('click', Message.Opened({ step: shown }))
+        .children(glyph(shown), h.span.class(classes(styles.splitLabel, truncate)).children(label[shown])),
+      h.span.attr('aria-hidden', 'true').attr('data-part', 'folder-split-separator').class(styles.splitSeparator),
+      h.button
+        .attr('type', 'button')
+        .attr('data-part', 'folder-menu-button')
+        .attr('aria-label', 'Git action options')
+        .attr('aria-haspopup', 'menu')
+        .attr('aria-expanded', model.menu ? 'true' : 'false')
+        .attr('disabled', status === null || locked ? '' : undefined)
+        .class(styles.splitSecondary)
+        .on('click', Message.MenuToggled())
+        .children(h.span.class(classes(iconMasks.chevronDown, styles.splitIcon)).attr('aria-hidden', 'true')),
+      model.menu &&
+        h.div
+          .attr('data-part', 'folder-menu')
+          .attr('role', 'menu')
+          .class(styles.menu)
+          .children(
+            ...(['commit', 'push', 'pull-request'] as const).map(step =>
+              h.button
+                .attr('type', 'button')
+                .attr('role', 'menuitem')
+                .attr('data-part', 'folder-menu-item')
+                .attr('data-step', step)
+                .attr('disabled', can[step] ? undefined : '')
+                .class(styles.menuItem)
+                .on('click', Message.Opened({ step }))
+                .children(glyph(step), h.span.class(classes(styles.splitLabel, truncate)).children(label[step])),
+            ),
+          ),
+    )
+}
+
 const factsOf = (read: Known, now: number) => {
   const status = read.status
   if (read.state === 'unknown' || status === null) return 'not known yet'
@@ -349,6 +535,8 @@ export const FolderGitNoDeps = Def.make({
       loaded: false,
       read: null,
       labels: defaultLabels,
+      look: 'bar',
+      menu: false,
       now: 0,
       retries: 0,
       wrote: 0,
@@ -374,8 +562,8 @@ export const FolderGitNoDeps = Def.make({
         ],
   update: {
     Refreshed: $ => $.evolve({ retries: 0 }).run(Load.make({ wait: false })),
-    Loaded: ($, { thread, read, labels, now }) => {
-      const next = $.evolve({ thread, read, labels, now, loaded: true })
+    Loaded: ($, { thread, read, labels, look, now }) => {
+      const next = $.evolve({ thread, read, labels, look, now, loaded: true })
       // Not known yet, or a read git or jj gave before the last write answered (it was already under way): ask again.
       const stale = read !== null && read.state === 'known' && (read.checkedAt ?? 0) < $.model.wrote
       if ((read?.state !== 'unknown' && !stale) || $.model.retries >= unknownRetries) return next
@@ -383,12 +571,13 @@ export const FolderGitNoDeps = Def.make({
     },
     Opened: ($, { step }) => {
       const status = $.model.read?.status ?? null
-      if (status === null || $.model.busy) return $
-      const opened = $.evolve({ step, refusal: null, done: null })
+      if (status === null || $.model.busy) return $.evolve({ menu: false })
+      const opened = $.evolve({ step, menu: false, refusal: null, done: null })
       if (step === 'commit') return opened.evolve({ shown: status.files.map(file => file.path) })
       if (step === 'pull-request' && $.model.title === '') return opened.evolve({ title: status.branch ?? '' })
       return opened
     },
+    MenuToggled: $ => $.evolve({ menu: !$.model.menu && $.model.step === 'idle' && !$.model.busy }),
     TypedMessage: ($, { message }) => $.evolve({ message }),
     TypedTitle: ($, { title }) => $.evolve({ title }),
     Cancelled: $ => ($.model.busy ? $ : $.evolve({ step: 'idle' })),
@@ -412,9 +601,10 @@ export const FolderGitNoDeps = Def.make({
     const allowed = status === null ? { commit: false, push: false, pullRequest: false } : FolderGit.actions(status)
     return h.div
       .attr('data-folder-git', read.state)
+      .attr('data-look', model.look)
       .class(styles.part)
       .children(
-        h.div
+        model.look === 'split' ? splitView(h, model, status) : h.div
           .attr('data-part', 'folder-bar')
           .class(styles.bar)
           .children(
