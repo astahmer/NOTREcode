@@ -216,7 +216,7 @@ describe('Settings › Zen mode', () => {
       assert.strictEqual(pending.request.title, 'Disable zen mode?')
       assert.strictEqual(
         pending.request.body,
-        'This changes every device that uses this server. You can turn zen mode back on here, in Settings.\n\nBack to how it was before zen mode:\n• web\n• reviews',
+        'This changes every device that uses this server. Enable zen mode again here, in Settings.\n\nBack to how it was before zen mode:\n• web\n• reviews',
       )
       assert.deepInclude(pending.request.choices, { id: 'confirm', label: 'Disable', tone: 'primary' })
       yield* pageDialogs.answer({ id: pending.id, choice: 'confirm', by: 'human' })

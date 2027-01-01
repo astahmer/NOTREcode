@@ -122,7 +122,7 @@ export class AskLeave extends Command.Service<AskLeave>()('zen-mode/AskLeave', {
         askPerson<typeof ZenModeMessage.Type>(dialogs, {
           plugin: 'plugin-manager',
           title: 'Disable zen mode?',
-          body: `This changes every device that uses this server. You can turn zen mode back on here, in Settings.\n\n${leaveWords(items)}`,
+          body: `This changes every device that uses this server. Enable zen mode again here, in Settings.\n\n${leaveWords(items)}`,
           confirmLabel: 'Disable',
           tone: 'primary',
           yes: ZenModeMessage.LeaveConfirmed(),

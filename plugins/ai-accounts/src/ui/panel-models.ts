@@ -200,7 +200,7 @@ const recoveryView = (h: H, model: PanelModel, entries: ReadonlyArray<RecoveryEn
           h.p
             .class(panelStyles.note)
             .attr('data-recovery-error', '')
-            .children(`Quota recovery could not be read: ${model.recoveryError}. Close and open this section to try again.`),
+            .children(`Quota recovery could not be read: ${model.recoveryError}. Open this section again to retry.`),
         entries === null && model.recoveryError === '' && h.p.class(panelStyles.note).children('Reading what routing skips…'),
         entries?.length === 0 && model.recoveryError === '' && h.p.class(panelStyles.note).children('Routing uses this account now: nothing to recover.'),
         ...(entries ?? []).map(entry =>

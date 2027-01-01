@@ -1316,7 +1316,7 @@ const projectScreen = (h: H, model: Model, screen: SetupScreen) => {
   return [
     h.p
       .class(page.lead)
-      .children('Pick the folder your first thread works in, or clone a repository. NOTREcode loads its config and plugins once you trust it.'),
+      .children('Pick the folder your first thread works in, or clone a repository. NOTREcode loads its settings and plugins once you trust it.'),
     h.div.key(`setup-project:${model.project}`).children(
       ...slotItems(h, {
         slot: 'setup.project',

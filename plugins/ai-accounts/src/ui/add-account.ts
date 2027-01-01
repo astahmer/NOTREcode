@@ -643,7 +643,7 @@ export const AddAccountDialogNoDeps = AddAccountDef.make({
             .on('input', ({ value }) => AddAccountMessage.TypedKey({ value }))
             .on('keydown', ({ key }) => (key === 'Enter' ? AddAccountMessage.PressedVerify() : undefined)),
         ),
-        h.p.class(styles.note).children("Stored in this machine's secret store. notrecode keeps only its secret: reference."),
+        h.p.class(styles.note).children("Stored in this machine's secret store; notrecode keeps only its secret: reference."),
         h.button
           .attr('type', 'button')
           .attr('data-add-verify', '')

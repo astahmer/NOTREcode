@@ -425,7 +425,7 @@ const exportView = PacksDef.fragment((h, model: PacksModel) =>
       ),
       h.p
         .class(settingsNote)
-        .children('Saves every enabled plugin with its source and non-default config, plus agents, skills, triggers, MCP servers and prompts.'),
+        .children('Saves every enabled plugin with its source and changed settings, plus agents, skills, triggers, MCP servers and prompts.'),
       h.div.class(styles.actions).children(
         Button(h, { props: { type: 'button', disabled: model.busy || model.exportName.trim() === '' }, onPress: PacksMessage.ClickedExport() })
           .attr('data-action', 'export')
