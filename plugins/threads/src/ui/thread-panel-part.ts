@@ -2080,6 +2080,46 @@ const styles = {
       },
     },
   }),
+  /**
+   * `web.phoneComposer: collapsed` (t3code's resting phone box): in an open thread on a phone, while nothing in the card has
+   * focus and it keeps no files, second line or question open, the card is one 46 px line of words (the placeholder's first
+   * phrase, or the draft cut to one line) with a round Send at its end and the model chip on a 32 px row under it, 80 px in all as t3code's. The editor
+   * stays mounted: a tap focuses it and the stacked box comes back with the draft, the files and the keyboard as they were.
+   */
+  cardCollapsed: css.class({
+    '[data-phone-composer="collapsed"] [data-phone] [data-thread-empty="false"] &': {
+      '&:not(:focus-within):not(:has([data-keeps-open])) [data-part="composer-resize"]': { display: 'none' },
+      '&:not(:focus-within):not(:has([data-keeps-open])) [data-part="composer-editor"]': {
+        boxSizing: 'border-box',
+        minHeight: '46px',
+        maxHeight: '46px',
+        overflow: 'hidden',
+        whiteSpace: 'nowrap',
+        textOverflow: 'ellipsis',
+        paddingTop: '13px',
+        paddingBottom: '10px',
+        paddingLeft: '12px',
+        paddingRight: '52px',
+      },
+      '&:not(:focus-within):not(:has([data-keeps-open])) [data-part="composer-editor"] *': { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
+      '&:not(:focus-within):not(:has([data-keeps-open])) [data-part="composer-editor"][data-empty="true"]::before': { content: 'attr(data-short-placeholder)', maxWidth: 'calc(100% - 64px)' },
+      // The row under the line keeps the model chip alone, at its start; the paperclip and the other controls wait for a tap.
+      // Its controls keep their 44 px touch targets, standing over the card's edge.
+      '&:not(:focus-within):not(:has([data-keeps-open])) [data-part="composer-bar"]': { height: '32px', minHeight: '32px', paddingTop: 0, paddingBottom: 0, alignItems: 'center' },
+      '&:not(:focus-within):not(:has([data-keeps-open])) [data-part="composer-bar"] > :first-child': { display: 'none' },
+      '&:not(:focus-within):not(:has([data-keeps-open])) [data-part="composer-bar"] > :last-child': { height: '32px', minHeight: '32px', marginLeft: 0, paddingInline: '6px', alignItems: 'center' },
+      '&:not(:focus-within):not(:has([data-keeps-open])) [data-part="composer-bar"] > :last-child > :not(:has([data-ui-item="models.picker"], [data-ui-item="core:send"]))': { display: 'none' },
+      '&:not(:focus-within):not(:has([data-keeps-open])) [data-part="composer-bar"] [data-ui-item]:not([data-ui-item="models.picker"], [data-ui-item="core:send"])': { display: 'none' },
+      // The item's wrappers are `display: contents` and take no position: the seat holding the button does.
+      '&:not(:focus-within):not(:has([data-keeps-open])) [data-part="composer-bar"] [data-ui-item="core:send"] [data-part="composer-seat"]': {
+        position: 'absolute',
+        top: '24px',
+        right: '4px',
+        transform: 'translateY(-50%)',
+      },
+      '&:not(:focus-within):not(:has([data-keeps-open])) [data-part="composer-bar"] [data-ui-item="core:send"] button': { width: '32px', height: '32px', minWidth: '32px', minHeight: '32px' },
+    },
+  }),
   missing: css.class({ justifyContent: 'center' }),
   /** A reader's line in the card's place: the card's height and inset, quiet words, no field. */
   viewOnly: css.class({
@@ -3122,7 +3162,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                               !hasComposer(model)
                                 ? null
                                 : h.div
-                                    .class(classes(PluginComposer.card, styles.card, styles.cardInline, tinted && styles.cardTinted))
+                                    .class(classes(PluginComposer.card, styles.card, styles.cardInline, styles.cardCollapsed, tinted && styles.cardTinted))
                                     .attr('id', scopedId('composer-card'))
                                     .attr('data-part', 'composer-card')
                                     .attr('data-quiet', model.threadView.answerWait ? 'true' : undefined)

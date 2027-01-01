@@ -160,7 +160,7 @@ describe('the NOTREt3 pack', () => {
           'web.timeDividers': 'hidden',
           'web.composerFocus': 'quiet',
           'web.composerPadding': 'roomy',
-          'web.phoneComposer': 'inline',
+          'web.phoneComposer': 'collapsed',
           'web.sidebarLines': 'edge',
           'web.projectBadge': 'folder',
           'web.pathLinks': 'plain',

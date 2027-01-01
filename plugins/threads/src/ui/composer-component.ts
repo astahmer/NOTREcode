@@ -224,6 +224,15 @@ const styles = {
  * What the empty field says: that a pasted file is still being read, then the answer the turn waits for, then what
  * Enter does now. Early returns keep it one line per state (no cascading ternary).
  */
+/**
+ * A collapsed phone box's line (`web.phoneComposer: collapsed`): the placeholder's first phrase, cut before a sentence's
+ * end or the hints' spaces, with an ellipsis when something was cut ("Ask anything. @ files…" reads "Ask anything…").
+ */
+const shortPlaceholderOf = (placeholder: string): string => {
+  const cut = /\.\s|\s{2,}|\s·\s|:\s/.exec(placeholder)
+  return cut === null ? placeholder : `${placeholder.slice(0, cut.index).trimEnd()}…`
+}
+
 const placeholderOf = (facts: ComposerFacts, answerAs: string): string => {
   if (facts.preparing > 0) return 'Preparing your files…'
   if (answerAs !== '') return 'Type your own answer…'
@@ -484,6 +493,7 @@ export const Composer = ComposerDef.make({
     // The card's choices step back while the field holds words; the field, where the eyes are, says why.
     const typedNote = held !== '' && typing ? held : typing && question !== null && question.options > 0 ? 'Your typed reply will be sent instead' : ''
     const id = (base: string) => (facts.scope === '' ? base : `${base}--${facts.scope}`)
+    const placeholder = placeholderOf(facts, as)
     // Words the person set (`web.composerPlaceholder`, `web.replyPlaceholder`) win over the quiet line too.
     const quietPlaceholder =
       facts.preparing === 0 && as === '' && !facts.subagentWorking && !facts.busy && (facts.threadId === '' ? facts.newPlaceholder : facts.replyPlaceholder) === undefined
@@ -553,6 +563,8 @@ export const Composer = ComposerDef.make({
         .attr('data-part', 'composer')
         // Words or files not sent yet: Focus panel's one-row composer opens for them (`thread-panel-part.ts`).
         .attr('data-holds-draft', model.draft !== '' || facts.pending.length > 0 ? '' : undefined)
+        // Files, a second line or a question it answers: a collapsed phone box stays open for them (`thread-panel-part.ts`).
+        .attr('data-keeps-open', facts.pending.length > 0 || model.draft.includes('\n') || as !== '' ? '' : undefined)
         .class(styles.field)
         .on('submit', ComposerMessage.SubmittedForm())
         .children(
@@ -565,7 +577,8 @@ export const Composer = ComposerDef.make({
             .attr('data-look-field', '')
             .attr('aria-label', 'Message')
             .attr('aria-busy', facts.preparing > 0 ? 'true' : 'false')
-            .attr('placeholder', placeholderOf(facts, as))
+            .attr('placeholder', placeholder)
+            .attr('data-short-placeholder', shortPlaceholderOf(placeholder))
             .attr('data-quiet-placeholder', quietPlaceholder)
             .attr('data-send-all-hint', sendAllHintOf(facts, as))
             .imageTokens(facts.pending.flatMap(file => (file.imageRef === undefined ? [] : [file.imageRef])))

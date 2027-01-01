@@ -24,8 +24,11 @@ export const pageLooks = [
   { key: 'web.composerFocus', attribute: 'data-composer-focus', values: ['ring', 'quiet'] },
   /** The message box's inset (`web.composerPadding`): snug, or t3code's roomier two-line box. */
   { key: 'web.composerPadding', attribute: 'data-composer-padding', values: ['snug', 'roomy'] },
-  /** A phone's message box in an open thread (`web.phoneComposer`): words over their buttons, or one line with send beside it. */
-  { key: 'web.phoneComposer', attribute: 'data-phone-composer', values: ['stacked', 'inline'] },
+  /**
+   * A phone's message box in an open thread (`web.phoneComposer`): words over their buttons, one line with send beside it,
+   * or a short resting line that opens into the first when tapped.
+   */
+  { key: 'web.phoneComposer', attribute: 'data-phone-composer', values: ['stacked', 'inline', 'collapsed'] },
   /** Where the left sidebar draws its line (`web.sidebarLines`): over its foot, or at its edge beside the page. */
   { key: 'web.sidebarLines', attribute: 'data-sidebar-lines', values: ['foot', 'edge'] },
   /** A project without a picture (`web.projectBadge`): tinted initials, or a plain folder glyph. */

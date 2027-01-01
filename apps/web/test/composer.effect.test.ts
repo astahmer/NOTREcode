@@ -461,6 +461,39 @@ describe('the composer reports what the person does', () => {
       fresh.expect(Locator.attr('id', 'message-draft--p-fresh')).toHaveAttribute('placeholder', 'Ask anything   @ mention · / commands')
     }),
   )
+
+  it.effect('a collapsed phone box reads the placeholder’s first phrase, and stays open for files or a second line', () =>
+    Effect.gen(function* () {
+      const said = 'Ask anything. @ files, $ skills, / commands'
+      composerChannels.of('p-short').publish(facts({ scope: 'p-short', threadId: 't1', replyPlaceholder: said }))
+      const s = yield* HtmlScene.make(Composer, { panel: 'p-short' })
+      s.expectMount(Mentions({}))
+      s.expectMount(ComposerScroll.keep({ threadId: 't1' }))
+      const field = Locator.attr('id', 'message-draft--p-short')
+      const form = Locator.attr('id', 'composer--p-short')
+      s.expect(field).toHaveAttribute('data-short-placeholder', 'Ask anything…')
+      s.expect(Locator.attr('data-keeps-open', '')).toBeAbsent()
+      s.subscription('facts', ComposerMessage.Received({ facts: facts({ scope: 'p-short', threadId: 't1', replyPlaceholder: said, draft: 'one\ntwo' }) }))
+      s.expect(form).toHaveAttribute('data-keeps-open', '')
+      s.subscription('facts', ComposerMessage.Received({ facts: facts({ scope: 'p-short', threadId: 't1', replyPlaceholder: said, draft: 'one' }) }))
+      s.expect(Locator.attr('data-keeps-open', '')).toBeAbsent()
+      const notes = { name: 'notes.txt', mediaType: 'text/plain', size: 2048, dataUrl: 'data:,' }
+      s.subscription('facts', ComposerMessage.Received({ facts: facts({ scope: 'p-short', threadId: 't1', replyPlaceholder: said, pending: [notes] }) }))
+      s.expect(form).toHaveAttribute('data-keeps-open', '')
+      // The default line cuts before its hints, and a line with nothing to cut stays whole.
+      composerChannels.of('p-plain').publish(facts({ scope: 'p-plain', threadId: 't1' }))
+      const plain = yield* HtmlScene.make(Composer, { panel: 'p-plain' })
+      plain.expectMount(Mentions({}))
+      plain.expectMount(ComposerScroll.keep({ threadId: 't1' }))
+      plain.expect(Locator.attr('id', 'message-draft--p-plain')).toHaveAttribute('data-short-placeholder', 'Reply…')
+      composerChannels.of('p-busy').publish(facts({ scope: 'p-busy', threadId: 't1', busy: true, runId: 'r1', busyEnter: 'steer' }))
+      const busy = yield* HtmlScene.make(Composer, { panel: 'p-busy' })
+      busy.expectMount(Mentions({}))
+      busy.expectMount(ComposerScroll.keep({ threadId: 't1' }))
+      busy.expect(Locator.attr('id', 'message-draft--p-busy')).toHaveAttribute('data-short-placeholder', 'Steer the turn now')
+    }),
+  )
+
 })
 
 describe('the draft the thread view draws back', () => {
