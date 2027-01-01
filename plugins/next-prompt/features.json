@@ -1,0 +1,25 @@
+{
+  "plugin": "next-prompt",
+  "features": [
+    {
+      "id": "suggest-next-prompt",
+      "title": "Suggest the person's next message in the empty composer",
+      "summary": "After a turn the person started, nextPrompt.read predicts their next message with one small model request and the composer draws it as grey text; Tab or → takes it as a draft. Off by default because each prediction spends a request.",
+      "surfaces": ["web"],
+      "operations": ["nextPrompt.read"],
+      "settings": ["next-prompt.model"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/next-prompt/test/next-prompt.test.ts",
+          "test": "predicts the person’s next message after their turn, from the thread, with t3code’s instruction"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/next-prompt/test/next-prompt.test.ts",
+          "test": "a delegated turn runs for an agent: no prediction, no model request"
+        }
+      ]
+    }
+  ]
+}

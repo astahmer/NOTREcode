@@ -535,6 +535,7 @@
     "multiplayer.revokeAll",
     "multiplayer.status",
     "multiplayer.summary",
+    "nextPrompt.read",
     "notifications.mute",
     "notifications.preferences",
     "notifications.sendTest",

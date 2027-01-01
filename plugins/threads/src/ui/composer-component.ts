@@ -539,11 +539,7 @@ export const Composer = ComposerDef.make({
       composerAnswers.of($.props.panel).changes.pipe(Stream.map(answer => ComposerMessage.ReceivedAnswer({ dismissed: answer.dismissed }))),
     ),
     Subscription.make('registry', registryVersions.pipe(Stream.map(version => ComposerMessage.RegistryChanged({ version })))),
-    Subscription.make(
-      'offer',
-      [$.model.facts.threadId, $.model.facts.runId, $.model.draft, $.model.facts.busy, $.model.registry] satisfies Asked,
-      readOffer,
-    ),
+    Subscription.make('offer', [$.model.facts.threadId, $.model.facts.runId, $.model.draft, $.model.facts.busy, $.model.registry] satisfies Asked, readOffer),
     Subscription.make(
       'offers',
       composerOffers.of($.props.panel).changes.pipe(Stream.map(offers => ComposerMessage.ReceivedOffers({ dismissed: offers.dismissed }))),

@@ -46,7 +46,7 @@ describe('the composer field with an offered text', () => {
     const left: Array<unknown> = []
     field.addEventListener(ComposerEditor.dismissedSuggestion, event => left.push(event instanceof CustomEvent ? event.detail : null))
     assert.isTrue(key(field, { key: 'Escape' }).defaultPrevented)
-    assert.deepStrictEqual(left, [{ key: 'next-prompt.next empty t1 r1' }])
+    assert.deepStrictEqual(left, [{ key: 'next-prompt.next empty t1 r1 Run the tests' }])
     assert.strictEqual(field.value, '')
   })
 

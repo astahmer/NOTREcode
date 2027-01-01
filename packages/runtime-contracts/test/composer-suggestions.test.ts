@@ -16,10 +16,22 @@ const next = {
   query: { operation: 'next-prompt.read', input: { threadId: '{threadId}', runId: '{runId}', limit: 1 } },
   text: 'text',
 }
-const completion = { _tag: 'ComposerSuggestion', plugin: 'complete', id: 'words', offers: 'typing', query: { operation: 'complete.read', input: { draft: '{draft}' } } }
+const completion = {
+  _tag: 'ComposerSuggestion',
+  plugin: 'complete',
+  id: 'words',
+  offers: 'typing',
+  query: { operation: 'complete.read', input: { draft: '{draft}' } },
+}
 
 const idle = { threadId: 't1', runId: 'r1', draft: '', busy: false }
-const offer = (fields: Partial<ComposerOffer>): ComposerOffer => ({ source: 'next-prompt.next', offers: 'empty', for: 't1 r1', text: 'Run the tests', ...fields })
+const offer = (fields: Partial<ComposerOffer>): ComposerOffer => ({
+  source: 'next-prompt.next',
+  offers: 'empty',
+  for: 't1 r1',
+  text: 'Run the tests',
+  ...fields,
+})
 const press = (key: string, fields: Partial<{ shift: boolean; alt: boolean; ctrl: boolean; meta: boolean; composing: boolean }> = {}) => ({
   key,
   shift: false,
@@ -32,7 +44,12 @@ const press = (key: string, fields: Partial<{ shift: boolean; alt: boolean; ctrl
 
 describe('ComposerSuggestions', () => {
   it('decodes the declarations among every contribution and is a UiContribution itself', () => {
-    const found = ComposerSuggestions.of([next, completion, { _tag: 'PanelKind', plugin: 'x', id: 'y', title: 'Y' }, { _tag: 'ComposerSuggestion', plugin: 'bad' }])
+    const found = ComposerSuggestions.of([
+      next,
+      completion,
+      { _tag: 'PanelKind', plugin: 'x', id: 'y', title: 'Y' },
+      { _tag: 'ComposerSuggestion', plugin: 'bad' },
+    ])
     assert.deepStrictEqual(
       found.map(each => `${each.plugin}.${each.id}:${each.offers}`),
       ['next-prompt.next:empty', 'complete.words:typing'],
@@ -78,6 +95,9 @@ describe('ComposerSuggestions', () => {
     assert.strictEqual(ComposerSuggestions.current({ offer: shown, ask: ComposerSuggestions.ask({ ...idle, draft: 'h' }), dismissed: '' }), null)
     assert.strictEqual(ComposerSuggestions.current({ offer: shown, ask, dismissed: ComposerSuggestions.keyOf(shown) }), null)
     assert.strictEqual(ComposerSuggestions.current({ offer: offer({ text: '' }), ask, dismissed: '' }), null)
+    // An idle composer asks the same after every turn: Escape hid one prediction, a newer one shows.
+    const newer = offer({ text: 'add a test' })
+    assert.strictEqual(ComposerSuggestions.current({ offer: newer, ask, dismissed: ComposerSuggestions.keyOf(shown) }), newer)
   })
 
   it('draws nothing while an IME composes or the @ or / list is open, and a completion only at the end', () => {

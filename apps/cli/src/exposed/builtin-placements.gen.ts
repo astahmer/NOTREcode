@@ -31,6 +31,7 @@ export const builtinPlacements: ReadonlyArray<BuiltinPlacement> = [
   {"id":"branch-map","enabled":true,"conditional":false,"people":false,"operations":["branchMap.read","branchMap.counts"],"requires":[]},
   {"id":"guards","enabled":true,"conditional":false,"people":false,"operations":["guards.*"],"requires":[]},
   {"id":"advisor","enabled":false,"conditional":false,"people":false,"operations":["advisor.*"],"requires":["threads"]},
+  {"id":"next-prompt","enabled":false,"conditional":false,"people":false,"operations":["nextPrompt.*"],"requires":["threads"]},
   {"id":"reviews","enabled":true,"conditional":false,"people":false,"operations":["reviews.*","envelopes.*"],"requires":["threads","runs"]},
   {"id":"code-viewer","enabled":true,"conditional":false,"people":false,"operations":["viewer.*"],"requires":[]},
   {"id":"pairing","enabled":false,"conditional":false,"people":false,"operations":["pairing.*"],"requires":[]},

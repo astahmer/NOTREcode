@@ -72,6 +72,9 @@
         "advisor": {
           "source": "notrecode:standard"
         },
+        "next-prompt": {
+          "source": "notrecode:standard"
+        },
         "reviews": {
           "source": "notrecode:standard"
         },

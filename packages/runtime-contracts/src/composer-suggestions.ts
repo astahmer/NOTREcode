@@ -84,7 +84,9 @@ const textOf = (suggestion: ComposerSuggestion, answer: Schema.Json): string => 
 }
 
 /** What dismissing `offer` remembers: Escape hides it until the run or the draft moves on. */
-const keyOf = (offer: ComposerOffer): string => `${offer.source} ${offer.offers} ${offer.for}`
+// The text is part of the key: an idle composer asks with the same `for` after every turn, and Escape hides one
+// prediction, not the ones later turns make.
+const keyOf = (offer: ComposerOffer): string => `${offer.source} ${offer.offers} ${offer.for} ${offer.text}`
 
 /**
  * The offer the composer shows now: it answers what the composer asks, and the person did not dismiss it. A draft that
