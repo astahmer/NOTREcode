@@ -31,8 +31,8 @@ const status = (over: Partial<FolderStatus> = {}): FolderStatus => ({
 
 const labels = { commit: 'Commit', push: 'Push', pullRequest: 'Create PR' }
 const now = 1_800_000_000_000
-const loaded = (over: Partial<FolderStatus> = {}, words = labels) =>
-  Message.Loaded({ thread: 't1', read: { state: 'known', checkedAt: now - 5 * 60_000, status: status(over) }, labels: words, now })
+const loaded = (over: Partial<FolderStatus> = {}, words = labels, checkedAt = now - 5 * 60_000) =>
+  Message.Loaded({ thread: 't1', read: { state: 'known', checkedAt, status: status(over) }, labels: words, now })
 
 const part = (name: string) => Locator.attr('data-part', name)
 
@@ -78,16 +78,22 @@ describe('the folder git part', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(FolderGitNoDeps, {})
       s.resolve(Load, loaded())
+      s.expect(part('folder-commit')).toHaveAttribute('aria-expanded', 'false')
       s.click(part('folder-commit'))
+      // Unfolded: the composer's dock gives an unfolded row its taller room, so the confirmation is not cut off.
+      s.expect(part('folder-commit')).toHaveAttribute('aria-expanded', 'true')
       s.expect(part('folder-files')).toHaveText('Msrc/a.tsUnotes.md')
       s.expect(part('folder-confirm-commit')).toHaveAttribute('disabled', '')
       s.type(part('folder-message'), 'Fix the parser')
       s.click(part('folder-confirm-commit'))
       s.expectHas(Commit.make({ thread: 't1', message: 'Fix the parser', files: ['src/a.ts', 'notes.md'] }))
-      s.resolve(Commit, Message.Done({ line: 'Committed 2 files on feature', pr: null }))
+      s.resolve(Commit, Message.Done({ line: 'Committed 2 files on feature', pr: null, at: now }))
       s.expect(part('folder-done')).toHaveText('Committed 2 files on feature')
       s.expect(part('folder-confirm')).toBeAbsent()
-      s.resolve(Load, loaded({ state: 'clean', files: [], ahead: 1 }))
+      // A read git gave before the commit answered still lists its files: it is asked again, not believed.
+      s.resolve(Load, loaded())
+      s.expectHas(Load.make({ wait: true }))
+      s.resolve(Load, loaded({ state: 'clean', files: [], ahead: 1 }, labels, now + 200))
       s.expect(part('folder-push')).toExist()
     }),
   )
@@ -117,7 +123,7 @@ describe('the folder git part', () => {
       s.expect(part('folder-title')).toHaveValue('feature')
       s.click(part('folder-confirm-pull-request'))
       s.expectHas(OpenPullRequest.make({ thread: 't1', title: 'feature' }))
-      s.resolve(OpenPullRequest, Message.Done({ line: 'Opened pull request #7', pr: { number: 7, url: 'https://github.com/o/r/pull/7' } }))
+      s.resolve(OpenPullRequest, Message.Done({ line: 'Opened pull request #7', pr: { number: 7, url: 'https://github.com/o/r/pull/7' }, at: now - 5 * 60_000 }))
       s.expect(part('folder-done')).toHaveText('Opened pull request #7 · open')
       s.resolve(Load, loaded({ state: 'clean', files: [] }))
     }),

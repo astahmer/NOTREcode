@@ -67,7 +67,8 @@ export const Message = UiSchema.TaggedEnum({
   TypedTitle: { title: Schema.String },
   Confirmed: {},
   Cancelled: {},
-  Done: { line: Schema.String, pr: Schema.NullOr(Pr) },
+  /** `at`: when the write answered, so a status read older than it is asked again. */
+  Done: { line: Schema.String, pr: Schema.NullOr(Pr), at: Schema.Int },
   Refused: { message: Schema.String, hint: Schema.String },
 })
 
@@ -126,7 +127,12 @@ export class Commit extends Command.Service<Commit>()('workspace-folder-git/Comm
       return ({ thread, message, files }: { readonly thread: string; readonly message: string; readonly files: ReadonlyArray<string> }) =>
         client.invoke(folderCommit, { thread, message, files: [...files], confirm: true }).pipe(
           Effect.match({
-            onSuccess: done => Message.Done({ line: `Committed ${FolderGit.files(done.files.length)}${done.branch === null ? '' : ` on ${done.branch}`}`, pr: null }),
+            onSuccess: done =>
+              Message.Done({
+                line: `Committed ${FolderGit.files(done.files.length)}${done.branch === null ? '' : ` on ${done.branch}`}`,
+                pr: null,
+                at: WallClock.currentTimeMillis(),
+              }),
             onFailure: refused,
           }),
         )
@@ -141,7 +147,10 @@ export class Push extends Command.Service<Push>()('workspace-folder-git/Push', {
 
       return ({ thread }: { readonly thread: string }) =>
         client.invoke(folderPush, { thread, confirm: true }).pipe(
-          Effect.match({ onSuccess: done => Message.Done({ line: `Pushed ${done.branch} to ${done.upstream}`, pr: null }), onFailure: refused }),
+          Effect.match({
+            onSuccess: done => Message.Done({ line: `Pushed ${done.branch} to ${done.upstream}`, pr: null, at: WallClock.currentTimeMillis() }),
+            onFailure: refused,
+          }),
         )
     }),
   )
@@ -158,7 +167,8 @@ export class OpenPullRequest extends Command.Service<OpenPullRequest>()('workspa
       return ({ thread, title }: { readonly thread: string; readonly title: string }) =>
         client.invoke(folderPullRequest, { thread, title, confirm: true }).pipe(
           Effect.match({
-            onSuccess: pr => Message.Done({ line: `Opened pull request #${String(pr.number)}`, pr: { number: pr.number, url: pr.url } }),
+            onSuccess: pr =>
+              Message.Done({ line: `Opened pull request #${String(pr.number)}`, pr: { number: pr.number, url: pr.url }, at: WallClock.currentTimeMillis() }),
             onFailure: refused,
           }),
         )
@@ -241,6 +251,8 @@ const Model = Schema.Struct({
   labels: Labels,
   now: Schema.Int,
   retries: Schema.Int,
+  /** When the last write answered (epoch milliseconds, 0 before any): a read checked before it is stale. */
+  wrote: Schema.Int,
   step: Step,
   message: Schema.String,
   title: Schema.String,
@@ -263,6 +275,10 @@ const button = (h: H, part: string, label: string, message: typeof Message.Type,
     .class(primary ? buttonClasses.primarySm : buttonClasses.ghostSm)
     .on('click', message)
     .children(label)
+
+/** A step's button: it unfolds the confirmation under the bar, which also gives the composer's dock its taller room. */
+const opener = (h: H, model: Model, part: string, label: string, step: Step) =>
+  button(h, part, label, Message.Opened({ step }), false, model.step !== 'idle' || model.busy).attr('aria-expanded', model.step === step ? 'true' : 'false')
 
 const confirmView = (h: H, model: Model, status: FolderStatus) => {
   const cancel = button(h, 'folder-cancel', 'Cancel', Message.Cancelled(), false, model.busy)
@@ -335,6 +351,7 @@ export const FolderGitNoDeps = Def.make({
       labels: defaultLabels,
       now: 0,
       retries: 0,
+      wrote: 0,
       step: 'idle',
       message: '',
       title: '',
@@ -359,7 +376,9 @@ export const FolderGitNoDeps = Def.make({
     Refreshed: $ => $.evolve({ retries: 0 }).run(Load.make({ wait: false })),
     Loaded: ($, { thread, read, labels, now }) => {
       const next = $.evolve({ thread, read, labels, now, loaded: true })
-      if (read?.state !== 'unknown' || $.model.retries >= unknownRetries) return next
+      // Not known yet, or a read git or jj gave before the last write answered (it was already under way): ask again.
+      const stale = read !== null && read.state === 'known' && (read.checkedAt ?? 0) < $.model.wrote
+      if ((read?.state !== 'unknown' && !stale) || $.model.retries >= unknownRetries) return next
       return next.evolve({ retries: $.model.retries + 1 }).run(Load.make({ wait: true }))
     },
     Opened: ($, { step }) => {
@@ -381,8 +400,8 @@ export const FolderGitNoDeps = Def.make({
       if (step === 'push') return sending.run(Push.make({ thread }))
       return sending.run(OpenPullRequest.make({ thread, title: title.trim() }))
     },
-    Done: ($, done) =>
-      $.evolve({ busy: false, step: 'idle', done, message: $.model.step === 'commit' ? '' : $.model.message, shown: [], retries: 0 }).run(Load.make({ wait: false })),
+    Done: ($, { at, ...done }) =>
+      $.evolve({ busy: false, step: 'idle', done, wrote: at, message: $.model.step === 'commit' ? '' : $.model.message, shown: [], retries: 0 }).run(Load.make({ wait: false })),
     // The confirmation stays open with the refusal under it: the person reads the next step, then cancels or tries again.
     Refused: ($, refusal) => $.evolve({ busy: false, refusal }).run(Load.make({ wait: false })),
   },
@@ -391,7 +410,6 @@ export const FolderGitNoDeps = Def.make({
     if (read === null) return h.span.attr('data-folder-git', model.loaded ? 'none' : 'loading').attr('hidden', '')
     const status = read.status
     const allowed = status === null ? { commit: false, push: false, pullRequest: false } : FolderGit.actions(status)
-    const idle = model.step === 'idle' && !model.busy
     return h.div
       .attr('data-folder-git', read.state)
       .class(styles.part)
@@ -405,9 +423,9 @@ export const FolderGitNoDeps = Def.make({
             h.span
               .class(styles.actions)
               .children(
-                allowed.commit && button(h, 'folder-commit', model.labels.commit, Message.Opened({ step: 'commit' }), false, !idle),
-                allowed.push && button(h, 'folder-push', model.labels.push, Message.Opened({ step: 'push' }), false, !idle),
-                allowed.pullRequest && button(h, 'folder-pull-request', model.labels.pullRequest, Message.Opened({ step: 'pull-request' }), false, !idle),
+                allowed.commit && opener(h, model, 'folder-commit', model.labels.commit, 'commit'),
+                allowed.push && opener(h, model, 'folder-push', model.labels.push, 'push'),
+                allowed.pullRequest && opener(h, model, 'folder-pull-request', model.labels.pullRequest, 'pull-request'),
               ),
           ),
         status !== null && status.hint !== null && model.refusal === null && Refusal.view(h, { message: FolderGit.blocked(status), hint: status.hint, quiet: true }),
