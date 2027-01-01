@@ -2095,6 +2095,13 @@ const styles = {
     // `threads.phoneHeader: crumb` (t3code's phone): the folder, where it works and the machine as bare icons; each chip's
     // aria-label still names its choice.
     '[data-phone] [data-phone-header="crumb"] &': { '& button > :not(:first-child)': { display: 'none' } },
+    // `web.startHeading: regular` on a desktop: t3code's quiet row under the box, small muted words and no chevrons.
+    '[data-start-heading="regular"] &:not([data-phone] *)': {
+      paddingTop: 0.75,
+      '& button': { minHeight: '24px', fontSize: 'xs', color: 'fg-muted', gap: 0.5 },
+      '& button > span:first-child': { width: '12px', height: '12px' },
+      '& button > span:nth-child(3):last-child': { display: 'none' },
+    },
   }),
   /** A phone's New page with the heading on: the two choosers centred on one line, 8 px apart. */
   startBarNewPage: css.class(startBarNewPageBase, {

@@ -130,7 +130,7 @@ NOTREcode scripts, and these settings that match t3code:
 - `web.threadStart`: a short thread starts under the header instead of the foot
 - `web.workRow`: a finished turn's "Worked for" row spans the column, shows when it ended and a line under it, with no Expand all
 - `web.settingsRows` and `web.settingsControls`: Settings rows drop the "Set in … · default" line and Reset, and choices are switches and selects
-- `web.startHeading`: the new-thread question is regular weight with the project in medium; on a phone the heading and message box centre and the boxed project/machine buttons go
+- `web.startHeading`: the new-thread question is regular weight with the project in medium; on a phone the heading and message box centre and the boxed project/machine buttons go; on a desktop the row under the box is small and muted
 - `web.terminalChrome`: the terminal has no tab bar, only a small floating cluster of split, new, kill and hide buttons
 - `web.settingsNav`: each section has its own icon
 - `web.composerHint`: the empty message box says "Ask anything. @ files,

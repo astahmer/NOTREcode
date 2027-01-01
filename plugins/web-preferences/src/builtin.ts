@@ -275,7 +275,7 @@ const WebConfig = Schema.Struct({
   startHeading: Schema.optionalKey(
     Schema.Literals(['bold', 'regular']).annotate({
       description:
-        'The new-thread page\'s question over the message box: `bold` sets it in semibold; `regular` in the regular weight with the project\'s name alone in bold. On a phone `regular` also centres the question and the message box. Every open page follows a change.',
+        'The new-thread page\'s question over the message box: `bold` sets it in semibold; `regular` in the regular weight with the project\'s name alone in bold. On a phone `regular` also centres the question and the message box; on a desktop it draws the row under the box in small muted words. Every open page follows a change.',
       default: 'bold',
     }),
   ),
