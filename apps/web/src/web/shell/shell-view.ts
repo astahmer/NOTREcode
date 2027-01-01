@@ -732,6 +732,12 @@ export const makeShellView = (options: ShellViewOptions) => {
       run: command => ShellMessage.PressedCommand({ command }),
       layout: message => ShellMessage.PickedSettingsRow({ message }),
       pluginTitle: plugin => model.settingsIndex.plugins.find(each => each.id === plugin)?.title,
+      chrome: model.settingsLook.chrome,
+      nav: model.settingsLook.nav,
+      close:
+        panel === ''
+          ? ShellMessage.GotSettingsMessage({ message: SettingsDialogMessage.RequestedClose() })
+          : ShellMessage.GotPanelsMessage({ message: LayoutMessage.ClosedTab({ panel }) }),
     })
 
   /** The line above a side chat's messages: up to when it knows its thread, the shared messages, and how far the thread went on. */
@@ -1122,6 +1128,9 @@ export const makeShellView = (options: ShellViewOptions) => {
         .attr('data-sidebar', model.sidebarOpen ? 'open' : 'closed')
         // The shell's controls are settled once `plugins.list` answered: a capture waits for it before pressing a row.
         .attr('data-plugins', model.pluginsLoaded ? 'loaded' : 'pending')
+        // The connection on the root too: a layout without the rail (t3code's) draws no `#connection` dot, and a capture
+        // still waits for the page to connect.
+        .attr('data-connection', model.status)
         .children(
           // A phone draws no rail: what its bottom bar does not hold is on the More sheet the bar's More opens. The
           // layout's two parts are drawn behind the closed sheet once the plugins answered, so their chunk loads after
@@ -1286,7 +1295,12 @@ export const makeShellView = (options: ShellViewOptions) => {
                     ? ShellChrome.sidebarTop(h, {
                         collapsed: state.collapsed,
                         toggle: toPanels(LayoutMessage.ToggledDock({ side: 'left' })),
-                        historyMenu: model.historyMenu,
+                        actions: region(h, model, {
+                          name: ShellRegions.sidebarTop,
+                          input: {},
+                          key: 'sidebar-top',
+                          core: ShellChrome.sidebarTopItems(h, { historyMenu: model.historyMenu }),
+                        }),
                         menu: HistoryMenu.menu(h, model),
                       })
                     : null,

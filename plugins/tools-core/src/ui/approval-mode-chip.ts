@@ -60,7 +60,7 @@ const inherit = 'inherit'
  * A mark per mode, so a chip whose words the row had to give up still says which mode it is: a bare shield never tells Ask
  * from Auto-edit, and full access keeps the warning ink as well.
  */
-const markOf = { ask: iconMasks.shield, 'auto-edit': iconMasks.pencil, 'full-access': iconMasks.alert } as const
+const markOf = { ask: iconMasks.shield, 'auto-edit': iconMasks.pencil, 'auto-review': iconMasks.eye, 'full-access': iconMasks.alert } as const
 
 const styles = {
   chip: css.class({

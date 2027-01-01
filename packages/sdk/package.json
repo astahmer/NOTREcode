@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./client": "./src/remote.ts",
+    "./config-operations": "./src/config-operations.ts",
     "./registry": "./src/registry.ts",
     "./bundled": {
       "types": "./src/bundled.ts",

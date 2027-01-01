@@ -306,6 +306,15 @@ const AttachedFile = Schema.Struct({
   base64: Schema.optionalKey(Schema.String),
 })
 
+/** An attached file as a saved draft keeps it: the pending attachment's fields, without a transient upload id. */
+const SavedAttachment = Schema.Struct({
+  name: Schema.String.check(Schema.isMaxLength(256)),
+  mediaType: Schema.String.check(Schema.isMaxLength(128)),
+  size: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  dataUrl: Schema.String,
+  imageRef: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(64))),
+})
+
 const bytesOf = (base64: string) => Uint8Array.from(atob(base64), character => character.charCodeAt(0))
 
 /**
@@ -971,6 +980,7 @@ const isJsonArray = (value: Schema.Json): value is Schema.JsonArray => Array.isA
 /** What a template's placeholders stand for; `open`: the params of the open panels `{open.<param>}` reads; `fresh`: the ids made for `{new.<param>}`. */
 interface TemplateValues {
   readonly threadId: string
+  readonly panel?: string
   readonly input: JsonObject
   readonly run: Record.ReadonlyRecord<string, string>
   readonly open?: ReadonlyArray<JsonObject>
@@ -1000,14 +1010,15 @@ const readsOpen = (value: Schema.Json): boolean => {
 const madeKey = () => `run-${Intent.fresh()}`
 
 /**
- * One template value: `{threadId}`, `{input.<field>}` (absent when the input has no such field), `{run.<fact>}` (absent
- * when the run has no such fact, as an approval with no request digest), `{open.<param>}` (that param of every open panel
- * that has it), `{new.<param>}` (the id the page made for that param this press), an object or list whose values are filled the
- * same way (`target: { thread: '{threadId}' }`), or itself.
+ * One template value: `{threadId}`, `{panel}` (the focused panel id), `{input.<field>}` (absent when the input has no
+ * such field), `{run.<fact>}` (absent when the run has no such fact, as an approval with no request digest),
+ * `{open.<param>}` (that param of every open panel that has it), `{new.<param>}` (the id the page made for that param
+ * this press), an object or list whose values are filled the same way (`target: { thread: '{threadId}' }`), or itself.
  */
 const filledValue = (value: Schema.Json, values: TemplateValues): Option.Option<Schema.Json> => {
   if (isJsonArray(value)) return Option.some(value.flatMap(item => Option.toArray(filledValue(item, values))))
   if (value === '{threadId}') return Option.some(values.threadId)
+  if (value === '{panel}') return Option.fromUndefinedOr(values.panel)
   if (isJsonObject(value)) return Option.some(filled(value, values))
   const fact = typeof value === 'string' ? runFact.exec(value)?.[1] : undefined
   if (fact !== undefined) return Option.fromUndefinedOr(values.run[fact])
@@ -1054,7 +1065,7 @@ const runContributed = (call: ActionCall, command: PageCommand, input: JsonObjec
   if (actsOnThread(command) && threadId === '') return `${command.title} acts on a thread: focus a thread tab first (page.thread.open).`
   const facts = runFactsOf(call, command)
   if (typeof facts === 'string') return facts
-  const values = { threadId, input, run: facts }
+  const values = { threadId, panel: call.model.currentPanel, input, run: facts }
   const run = command.run
   if (run._tag === 'Operation')
     return [call.m.PaletteRan({ action: { _tag: 'Operation', operation: run.operation, input: filled(run.input, values), ...correlation(call) } })]
@@ -1534,6 +1545,21 @@ export const shellActions: ReadonlyArray<ShellAction> = [
           : 'Recall starts from an empty composer: empty it with page.composer.type { text: "" } first.'
       }
       return toThreadView(call, [ThreadViewMessage.Recalled({ step: call.input.step })])
+    },
+  }),
+  action({
+    name: 'composer.restore',
+    affects: [WebPaths.composer, WebPaths.attachments],
+    when: WebWhen.focused,
+    paletteless: 'a saved draft is put back through the prompt stash command (Mod+S in an empty message box)',
+    title: 'Put a saved draft in the message box',
+    description:
+      "Replaces the focused thread's message box and its attached files with `text` and `files`, as recalling a saved draft does; nothing is sent and no run starts.",
+    input: Schema.Struct({ text: Schema.String, files: Schema.Array(SavedAttachment) }),
+    run: call => {
+      const thread = currentThread(call.model)
+      if (typeof thread === 'string') return thread
+      return toThreadView(call, [ThreadViewMessage.RestoredDraft({ text: call.input.text, files: call.input.files })])
     },
   }),
   action({
@@ -2734,6 +2760,17 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     palette: () => [{ label: 'Open settings as a tab', icon: 'settings', keywords: 'settings panel tab dock new instance', input: empty, onQuery: true }],
   }),
   action({
+    name: 'settings.restore',
+    affects: ['kernel'],
+    // An agent puts a setting back with `config.unset` itself; this is the section's button.
+    paletteless: 'the shown Settings section has its own Restore defaults button',
+    title: 'Restore settings to their defaults',
+    description:
+      'Puts the named settings back to their defaults (`config.unset` for each key), as the Restore defaults button of a Settings section does for the settings it shows that differ. Run only when the user asked.',
+    input: Schema.Struct({ keys: Schema.Array(Schema.String.check(Schema.isNonEmpty())) }),
+    run: call => (call.input.keys.length === 0 ? 'Name at least one setting key.' : [call.m.RestoredSettings({ keys: call.input.keys })]),
+  }),
+  action({
     name: 'settings.expand',
     // Settings' Expand button: the dialog must be open, and the frame says whether it already fills the window.
     affects: ['settings.expanded'],
@@ -3068,6 +3105,20 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     palette: () => [{ label: 'Reopen closed tab', keywords: 'restore last tab', input: empty, onQuery: true }],
   }),
   action({
+    name: 'tab.step',
+    affects: [WebPaths.tabs, 'layout.panels'],
+    webmcpLocal: true,
+    title: 'Show the next or previous tab',
+    description:
+      "Shows the next (`step: 1`) or previous (`step: -1`) tab of the focused group, wrapping at the ends, as Ctrl+Alt+PageDown / PageUp do (VS Code's next editor in group). In the terminal's group it moves between terminals.",
+    input: Schema.Struct({ step: Schema.Literals([1, -1]) }),
+    run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.Pressed({ command: call.input.step === 1 ? 'nextTab' : 'previousTab' }) })],
+    palette: () => [
+      { key: 'next', label: 'Show the next tab', keywords: 'next tab cycle terminal', input: { step: 1 as const }, onQuery: true },
+      { key: 'previous', label: 'Show the previous tab', keywords: 'previous tab cycle terminal', input: { step: -1 as const }, onQuery: true },
+    ],
+  }),
+  action({
     name: 'tab.close',
     affects: [WebPaths.tabs, 'layout.panels'],
     webmcpLocal: true,
@@ -3354,6 +3405,25 @@ export const shellActions: ReadonlyArray<ShellAction> = [
         ? []
         : [call.m.GotPanelsMessage({ message: LayoutMessage.ToggledDock({ side: call.input.side }) })]
     },
+  }),
+  action({
+    name: 'layout.bottom.toggle',
+    affects: ['layout.bottom'],
+    webmcpLocal: true,
+    title: 'Show or hide the bottom panel',
+    description:
+      'Shows or hides the bottom panel under the stage, as its Hide button, its status chip and Ctrl+Alt+J do (the `t3code` keymap preset binds Mod+J for the terminal drawer): its views stay mounted while hidden, so a terminal keeps its process and scrollback.',
+    input: noInput,
+    run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.ToggledBottom() })],
+    palette: () => [
+      {
+        label: 'Show or hide the bottom panel',
+        icon: 'terminal',
+        keywords: 'terminal drawer bottom panel console hide show toggle',
+        input: empty,
+        onQuery: true,
+      },
+    ],
   }),
   action({
     name: 'rail.reset',

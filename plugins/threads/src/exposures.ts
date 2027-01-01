@@ -217,7 +217,7 @@ export const entries: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
     operation: 'projects.list',
-    cli: { capabilities: [] },
+    cli: { capabilities: [], flags: { includeArchived: 'all' } },
     render: {
       _tag: 'Text',
       lines: [{ each: 'projects', lines: ['{path}\t{threads} open\t{lastUsedAt|time}'], empty: 'no projects yet; next: notre projects add <dir>' }],
@@ -257,6 +257,20 @@ export const entries: ReadonlyArray<Exposure> = [
     operation: 'projects.move',
     cli: { capabilities: [], positional: ['path'] },
     render: { _tag: 'Text', lines: ['moved {path}; the rail shows the new order'] },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'projects.pin',
+    cli: { capabilities: [], positional: ['path'] },
+    render: { _tag: 'Text', lines: ['{path}\tpinned {pinnedAt|present:yes}[[ since {pinnedAt|time}]]'] },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'projects.archive',
+    cli: { capabilities: [], positional: ['path'] },
+    render: { _tag: 'Text', lines: ['{path}\tarchived {archivedAt|present:yes}[[ since {archivedAt|time}]]'] },
   },
 
   {

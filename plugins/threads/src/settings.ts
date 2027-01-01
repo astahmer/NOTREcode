@@ -1,5 +1,6 @@
 import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
 import { Duration, Effect, Option, Schema } from 'effect'
+import { DEFAULT_SNOOZE_PRESETS, SnoozePresetSettings } from './snooze.ts'
 import { ThreadSort } from './thread-sort.ts'
 
 /** The defaults `threads.listDisplay` gives the thread list's Display menu, field by field. */
@@ -83,6 +84,20 @@ export const ThreadsConfig = Schema.Struct({
     description: 'Draw the project heading (its mark and “What should change in <project>?”) above a new page’s composer. Default false.',
     default: false,
   }),
+  newPageQuestion: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty())).annotate({
+    description:
+      'The question the new page’s heading asks, followed by “in <project>?” when a project is chosen (`threads.newPageHeading`). Default “What should change”.',
+    default: 'What should change',
+  }),
+  newPageMark: Schema.optionalKey(Schema.Boolean).annotate({
+    description: 'Draw the project’s mark over the new page’s heading (`threads.newPageHeading`). Off, the heading is its question alone. Default true.',
+    default: true,
+  }),
+  newPageWidth: Schema.optionalKey(Schema.Number.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
+    description:
+      'The widest the new page’s composer and heading grow, in pixels, on a wide screen. 0 keeps the thread’s reading width. Default 0.',
+    default: 0,
+  }),
   newPageTint: Schema.optionalKey(Schema.Boolean).annotate({
     description: 'Tint a new page with its project’s hue behind the composer. Default false.',
     default: false,
@@ -96,9 +111,9 @@ export const ThreadsConfig = Schema.Struct({
       'Show the threads to resume above the new-thread composer on a phone. Off, the new page is its composer alone and the bottom bar’s Threads opens the list. Default false.',
     default: false,
   }),
-  phoneHeader: Schema.optionalKey(Schema.Literals(['title', 'project'])).annotate({
+  phoneHeader: Schema.optionalKey(Schema.Literals(['title', 'project', 'crumb'])).annotate({
     description:
-      'What a phone’s thread header shows before the title: the title alone (title, today) or the project’s mark and a Back button (project). Default title.',
+      'What a phone’s thread header shows before the title: the title alone (title, today), the project’s mark and a Back button (project), or the project’s mark and name then a slash, as a wide header without tabs draws it (crumb). Default title.',
     default: 'title',
   }),
   edgeBands: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
@@ -109,6 +124,11 @@ export const ThreadsConfig = Schema.Struct({
   listDisplay: Schema.optionalKey(ListDisplaySetting).annotate({
     description:
       'The defaults of the thread list’s Display menu: Compact rows, Who started it, Project picture, Project name, the filter row, model logos, large project picture and quiet head. A switch the person flipped on their device wins field by field; a field left out keeps today’s default. Default unset (today’s list).',
+  }),
+  snoozePresets: Schema.optionalKey(SnoozePresetSettings).annotate({
+    description:
+      'The Snooze submenu’s presets, in order: `{ kind: "after", minutes }` wakes that many minutes from now; `{ kind: "at", day: "today" | "tomorrow" | "monday" … "sunday", time: "HH:MM" }` wakes at that local time (today is left out once its time has passed). Default is for an hour and until tomorrow 09:00.',
+    default: DEFAULT_SNOOZE_PRESETS,
   }),
 })
 export type ThreadsConfig = typeof ThreadsConfig.Type

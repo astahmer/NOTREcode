@@ -7,6 +7,7 @@ export interface EditorKey {
   readonly name: string
   readonly ctrl: boolean
   readonly meta: boolean
+  readonly shift?: boolean
 }
 
 /** A row the `@` completion offers: the token a composer inserts, and what it is matched on. */
@@ -39,6 +40,7 @@ type EditorAction =
   | { readonly _tag: 'Exit' }
   | { readonly _tag: 'ArmExit' }
   | { readonly _tag: 'Complete' }
+  | { readonly _tag: 'Cycle' }
   | { readonly _tag: 'None' }
 
 const emptyEditor = (history: ReadonlyArray<string>): EditorState => ({
@@ -73,6 +75,8 @@ const editorStep = (state: EditorState, key: EditorKey): EditorStep => {
     return { state: { ...state, armedExit: true }, action: { _tag: 'ArmExit' } }
   }
   if (key.ctrl && key.name === 'd') return state.buffer.length === 0 ? { state, action: { _tag: 'Exit' } } : { state, action: { _tag: 'None' } }
+  // Shift+Tab cycles the approval mode; plain Tab still completes.
+  if (key.name === 'tab' && key.shift === true) return { state, action: { _tag: 'Cycle' } }
   switch (key.name) {
     case 'return':
     case 'enter': {

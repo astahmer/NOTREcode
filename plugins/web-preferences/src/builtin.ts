@@ -1,7 +1,10 @@
 import { densityNames } from '@notrecode/design/tokens'
+import { builtinKeymapPresets, KeymapActive, KeymapBinding, KeymapPreset, keymapPresets } from '@notrecode/runtime-contracts/keymap'
+import { LayoutPreset } from '@notrecode/runtime-contracts/layout'
 import { PanelBadge } from '@notrecode/runtime-contracts/ui'
 import { settingKindKey, settingSourceKey } from '@notrecode/runtime-contracts/settings'
 import { SearchPin } from '@notrecode/runtime-contracts/search-pin'
+import { SettingsNav } from '@notrecode/runtime-contracts/settings-category'
 import { Schema } from 'effect'
 import { pageRegions } from './regions-page.ts'
 
@@ -102,6 +105,13 @@ const WebConfig = Schema.Struct({
       default: 'queue',
     }),
   ),
+  composerHint: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        'What an empty message box says while no turn runs, on a new thread and in a thread alike. Empty keeps the built-in hint (Ask anything, or Reply, then @ mention · / commands). Every open page follows a change.',
+      default: '',
+    }),
+  ),
   tintOwnMessages: Schema.optionalKey(
     Schema.Boolean.annotate({
       description: 'Use a light wash of the theme accent behind your messages. Disable it to keep them grey.',
@@ -120,6 +130,132 @@ const WebConfig = Schema.Struct({
       description:
         'Seconds a turn may keep running after Stop before the composer offers Force stop, which takes the turn from its drive and stops it now. Every open page follows a change.',
       default: 10,
+    }),
+  ),
+  contextPlacement: Schema.optionalKey(
+    Schema.Literals(['column', 'card']).annotate({
+      description:
+        "Where an open thread's details show: `column` docks them beside the thread, `card` floats them as a card over the thread's top right, which takes no width from it. The thread details toggle opens and closes either. Every open page follows a change.",
+      default: 'column',
+    }),
+  ),
+  replyMeta: Schema.optionalKey(
+    Schema.Literals(['shown', 'hidden']).annotate({
+      description:
+        'The quiet lines under a finished reply: where and with which model it was answered, and what its tools did and how long they took. `hidden` leaves the reply and its buttons alone. Every open page follows a change.',
+      default: 'shown',
+    }),
+  ),
+  workSummary: Schema.optionalKey(
+    Schema.Literals(['counts', 'actions']).annotate({
+      description:
+        "How a folded turn's work is summed up: `counts` says how long it worked and how many tool calls ran (Worked for 1.1s · 1 tool call), `actions` says how long it worked, then what it did in words (Read 1 file and ran 1 command). Every open page follows a change.",
+      default: 'counts',
+    }),
+  ),
+  composerStart: Schema.optionalKey(
+    Schema.Literals(['plus', 'clip']).annotate({
+      description:
+        'How the button at the start of the message box looks: `plus` is a round plus, `clip` a bare paperclip. Either opens the same menu of commands, skills and files. Every open page follows a change.',
+      default: 'plus',
+    }),
+  ),
+  settingsFrame: Schema.optionalKey(
+    Schema.Literals(['dialog', 'wide']).annotate({
+      description:
+        'How Settings looks when it opens over the page: `dialog` is a centred dialog with the All, NOTREcode and Plugins switch over its sections, `wide` fills the window but a margin and shows its section list alone. Every open page follows a change.',
+      default: 'dialog',
+    }),
+  ),
+  settingsChrome: Schema.optionalKey(
+    Schema.Literals(['full', 'crumb']).annotate({
+      description:
+        'What Settings draws around a section: `full` is a title bar, the section\'s big heading with where it comes from, a search and Modified beside it, and Saving to; `crumb` is one line naming Settings and the section with Restore defaults and close, the search in the section list, and on a phone an icon list beside the section. Every open page follows a change.',
+      default: 'full',
+    }),
+  ),
+  timeDividers: Schema.optionalKey(
+    Schema.Literals(['shown', 'hidden']).annotate({
+      description:
+        'The lines naming the day and time between a thread\'s messages ("Today 21:40"). `hidden` leaves the messages alone; where you stopped reading still shows. Every open page follows a change.',
+      default: 'shown',
+    }),
+  ),
+  composerFocus: Schema.optionalKey(
+    Schema.Literals(['ring', 'quiet']).annotate({
+      description:
+        'How the message box shows it has the focus: `ring` draws the focus ring around it, `quiet` only lightens its border. Every open page follows a change.',
+      default: 'ring',
+    }),
+  ),
+  startRow: Schema.optionalKey(
+    Schema.Literals(['packed', 'spread']).annotate({
+      description:
+        'The new-thread page\'s row under the message box: `packed` keeps the folder, where the thread works and its machine together at the start; `spread` keeps the folder at the start and puts the other two at the end. Every open page follows a change.',
+      default: 'packed',
+    }),
+  ),
+  modelNames: Schema.optionalKey(
+    Schema.Literals(['full', 'short']).annotate({
+      description:
+        'How the message box\'s model chip names the model: `full` keeps its whole id (`anthropic/claude-sonnet`), `short` drops the provider path and keeps the words that tell two models apart. The picker and the chip\'s tip still name the whole id. Every open page follows a change.',
+      default: 'full',
+    }),
+  ),
+  topBars: Schema.optionalKey(
+    Schema.Literals(['ruled', 'open']).annotate({
+      description:
+        'The bars at the top of the sidebar and the thread: `ruled` keeps them 36 to 44 px tall with a line under the sidebar\'s, `open` makes both 52 px tall with no line, the title row of a desktop app. Every open page follows a change.',
+      default: 'ruled',
+    }),
+  ),
+  threadStart: Schema.optionalKey(
+    Schema.Literals(['bottom', 'top']).annotate({
+      description:
+        'Where a thread shorter than the page sits: `bottom` keeps it at the foot, next to the message box, as a chat does; `top` starts it under the header, as a document does. A long thread fills the page either way. Every open page follows a change.',
+      default: 'bottom',
+    }),
+  ),
+  workRow: Schema.optionalKey(
+    Schema.Literals(['plain', 'ruled']).annotate({
+      description:
+        'A finished turn\'s "Worked for" row: `plain` is the line alone; `ruled` adds the time the turn ended at its end and a line under it. Every open page follows a change.',
+      default: 'plain',
+    }),
+  ),
+  settingsRows: Schema.optionalKey(
+    Schema.Literals(['sourced', 'bare']).annotate({
+      description:
+        'What a setting\'s row in Settings shows beside its control: `sourced` adds where its value comes from ("Set in … · default") and its Reset; `bare` keeps the name, its sentence and the control. Every open page follows a change.',
+      default: 'sourced',
+    }),
+  ),
+  settingsControls: Schema.optionalKey(
+    Schema.Literals(['buttons', 'switches']).annotate({
+      description:
+        'How Settings draws a choice: `buttons` shows every value as a row of buttons; `switches` draws an on/off choice as a switch and a longer list as a select. Every open page follows a change.',
+      default: 'buttons',
+    }),
+  ),
+  startHeading: Schema.optionalKey(
+    Schema.Literals(['bold', 'regular']).annotate({
+      description:
+        'The new-thread page\'s question over the message box: `bold` sets it in semibold; `regular` in the regular weight with the project\'s name alone in bold. On a phone `regular` also centres the question and the message box. Every open page follows a change.',
+      default: 'bold',
+    }),
+  ),
+  terminalChrome: Schema.optionalKey(
+    Schema.Literals(['tabs', 'floating']).annotate({
+      description:
+        'What the terminal draws around its screen: `tabs` gives it a tab row with its buttons; `floating` keeps the screen alone with a small cluster of split, new, close and hide buttons over its top right corner. Every open page follows a change.',
+      default: 'tabs',
+    }),
+  ),
+  settingsNav: Schema.optionalKey(
+    SettingsNav.annotate({
+      description:
+        'Settings\' section list arranged by hand: headings in order, each naming its sections by id (`general`, `plugin:<id>`), each under another label when given. The heading marked `rest` gathers every section the others leave out; with none, they follow under Plugins. Empty: the built-in headings. Every open page follows a change.',
+      default: [],
     }),
   ),
   settingsOpensIn: Schema.optionalKey(
@@ -250,6 +386,34 @@ const WebConfig = Schema.Struct({
       default: {},
     }),
   ),
+  layoutPresets: Schema.optionalKey(
+    Schema.Array(LayoutPreset).annotate({
+      description:
+        'Named panel layouts as data, each an id, a name and a docklayout document. Any pack or person declares its own here and selects one with `web.layoutPreset`. The built-in `t3code` layout preset is always available first; unset, no other named layout exists and today’s layout stays the default.',
+    }),
+  ),
+  layoutPreset: Schema.optionalKey(Schema.NonEmptyString).annotate({
+    description:
+      'The id of the layout preset a browser profile with no saved layout starts on, and the one Restore default layout returns to: `t3code` opens the default layout of the reference harness, or an id from `web.layoutPresets`. Unset, or an id no preset names, keeps today’s layout (the thread list in a 320 px left sidebar and the new-thread page in the middle). A saved layout on a device always wins until it is reset.',
+  }),
+  keymapPresets: Schema.optionalKey(
+    Schema.Array(KeymapPreset).annotate({
+      description:
+        'Named keymaps as data, each { id, name, bindings: [{ key, command, when?, surface }] }: `key` is a chord such as `mod+b`, `command` a typed page command or operation id, `when` an optional context expression (`composerFocus && !terminalFocus`) and `surface` web, tui or any. Any pack or person declares its own preset here and selects one with `web.keymapActive`. The built-in `t3code` keymap preset is always available first.',
+    }),
+  ),
+  keymapActive: Schema.optionalKey(
+    KeymapActive.annotate({
+      description:
+        'The active keymap preset per surface: `web` (and later `tui`) names a preset from the built-in `t3code` keymap or `web.keymapPresets`. Unset, the shell keeps its own keys plus `web.keymapBindings`; an id no preset names also keeps them.',
+    }),
+  ),
+  keymapBindings: Schema.optionalKey(
+    Schema.Array(KeymapBinding).annotate({
+      description:
+        'Your own key bindings, applied on top of the active preset (Settings › Keybindings writes them): each { key, command, when?, surface, input? }. An entry replaces the preset bindings of the same command and input and answers its chord before the preset’s other commands; an empty key leaves that action without one.',
+    }),
+  ),
   documentWidth: Schema.optionalKey(
     Schema.Record(Schema.String, Schema.Int.check(Schema.isBetween({ minimum: 480, maximum: 6000 }))).annotate({
       description:
@@ -302,10 +466,29 @@ export const webBuiltin = {
     'threadMarks',
     'threadMarksPlace',
     'busyEnter',
+    'composerHint',
     'tintOwnMessages',
     'afterSend',
     'forceStopAfter',
     'settingsOpensIn',
+    'contextPlacement',
+    'replyMeta',
+    'workSummary',
+    'composerStart',
+    'settingsFrame',
+    'settingsChrome',
+    'timeDividers',
+    'composerFocus',
+    'startRow',
+    'modelNames',
+    'topBars',
+    'threadStart',
+    'workRow',
+    'settingsRows',
+    'settingsControls',
+    'startHeading',
+    'terminalChrome',
+    'settingsNav',
     'pageFreezeRecorder',
     'reloadOnUpdate',
     'maxTabs',
@@ -324,6 +507,12 @@ export const webBuiltin = {
     'panelNames',
     'documentWidth',
     'statusChips',
+    'layoutPresets',
+    'layoutPreset',
+    'keymapPresets',
+    'keymapActive',
+    'keymapBindings',
   ],
+  offers: async () => builtinKeymapPresets.map(keymapPresets.offer),
   load: async () => [],
 }

@@ -1,7 +1,14 @@
 import { defineOperation } from '@notrecode/kernel/operation'
 import { Thread, ThreadNotFound, ThreadParentRefused, ThreadProjectUnavailable, ThreadsStorageFailure } from '@notrecode/threads/contracts'
+import {
+  GitCommandFailed,
+  JjCommandFailed,
+  WorkspaceMissingDirectory,
+  WorkspaceNotFound,
+  WorkspaceStorageFailure,
+  workspacesChanges,
+} from '@notrecode/runtime-contracts/workspace-operations'
 import { Schema } from 'effect'
-import { GitCommandFailed, JjCommandFailed } from './command-errors.ts'
 import { threadPullRequestList, threadPullRequestOpen } from './pull-request-contracts.ts'
 import { repositoryPullRequestOperations } from './repository-pull-request-contracts.ts'
 import { Trailer } from './trailers.ts'
@@ -10,6 +17,7 @@ import { VcsFileChange, vcsOperations } from './vcs-contracts.ts'
 import { vcsSourceOperations } from './vcs-source-contracts.ts'
 
 export { GitCommandFailed, JjCommandFailed } from './command-errors.ts'
+export { WorkspaceMissingDirectory, WorkspaceNotFound, WorkspaceStorageFailure, workspacesChanges } from '@notrecode/runtime-contracts/workspace-operations'
 // The VCS graph's one read, for a plugin that validates a packet against the live tip (the swarm's base).
 export { trunkCommit, vcsLog } from './vcs-contracts.ts'
 
@@ -155,19 +163,7 @@ export const Revision = Schema.Struct({
 })
 export type Revision = typeof Revision.Type
 
-export class WorkspaceNotFound extends Schema.TaggedError<WorkspaceNotFound>()('WorkspaceNotFound', {
-  thread: Schema.String,
-  hint: Schema.String,
-}) {}
-
 export class WorkspaceExists extends Schema.TaggedError<WorkspaceExists>()('WorkspaceExists', {
-  thread: Schema.String,
-  path: Schema.String,
-  hint: Schema.String,
-}) {}
-
-/** A workspace is recorded but its directory is gone (deleted by hand, or the disk moved). */
-export class WorkspaceMissingDirectory extends Schema.TaggedError<WorkspaceMissingDirectory>()('WorkspaceMissingDirectory', {
   thread: Schema.String,
   path: Schema.String,
   hint: Schema.String,
@@ -201,11 +197,6 @@ export class WorkspaceInUse extends Schema.TaggedError<WorkspaceInUse>()('Worksp
   path: Schema.String,
   /** Who still works there: the thread's live runs, other jj workspaces whose `@` sits on this workspace's revisions, and processes whose working folder is inside it. */
   holders: Schema.Array(Schema.String),
-  hint: Schema.String,
-}) {}
-
-export class WorkspaceStorageFailure extends Schema.TaggedError<WorkspaceStorageFailure>()('WorkspaceStorageFailure', {
-  message: Schema.String,
   hint: Schema.String,
 }) {}
 
@@ -455,33 +446,6 @@ export const workspacesStatus = defineOperation({
     "A thread workspace's `jj status` (or `git status`) plus the revisions it holds above its base, per member repository, leaving out those the base already holds under a new commit id (the same first description line, as the History view's Hide landed reads it), and `behind`, how many revisions the base gained since (left out at 0; nothing is fetched). Read-only: it never changes the repository.",
   input: Schema.Struct({ thread: ThreadId }),
   output: Status,
-  error: CommandError,
-})
-
-export const workspacesChanges = defineOperation({
-  id: 'workspaces.changes',
-  kind: 'query',
-  exposure: ['default'],
-  description:
-    "What a thread workspace holds, in figures: its name, the base it branched from, its bookmark (null when none or several), the revisions it has to land (non-empty ones above its base that the base does not already hold under a new commit id), how many the base gained since (`behind`, left out at 0; nothing is fetched), the files it changed against its base and whether any revision is conflicted. What the context column's Changes card shows. While another command holds jj for over a second, the figures come from the last recording and `late` says how old they can be. Read-only: it never changes the repository.",
-  input: Schema.Struct({ thread: ThreadId }),
-  output: Schema.Struct({
-    workspace: Schema.String,
-    base: Schema.String,
-    branch: Schema.NullOr(Schema.String),
-    /** Revisions above the base with a content change: what Land integrates. */
-    ahead: Schema.Int,
-    behind: Behind,
-    /** Files changed against the base, working copy included. */
-    files: Schema.Int,
-    conflicted: Schema.Boolean,
-    /**
-     * Set when jj was too busy to record the folder in time, so the figures are from its last recording. `minutes`: how
-     * old they can be, at most; null when this server has not read the folder fresh yet. `age`: the same in two words,
-     * for a line that has room for no more.
-     */
-    late: Schema.optionalKey(Schema.Struct({ minutes: Schema.NullOr(Schema.Int), age: Schema.String })),
-  }),
   error: CommandError,
 })
 

@@ -76,11 +76,10 @@ export const viewports = {
 export type ViewportName = keyof typeof viewports
 
 /**
- * The shell's connection dot, which the app renders only once its transport authenticated the page. Its `status` data
- * attribute is the stable part (the class is an atomic stylesheet hash); a page that serves itself instead lands on its
- * login screen, with no dot at all.
+ * The shell's root once its transport authenticated the page (`data-connection`, on the root so a layout without the
+ * rail's connection dot still says it); a page that serves itself instead lands on its login screen, with no shell.
  */
-export const connectedSelector = '#connection[data-status="connected"]'
+export const connectedSelector = '[data-connection="connected"]'
 
 /**
  * The shell once its controls are settled: `plugins.list` answered, so the menu holds every row it will hold. The
@@ -95,8 +94,8 @@ export const settledSelector = '[data-plugins="loaded"]'
  */
 const pageState = async (page: Page) => {
   const status = await page
-    .locator('#connection')
-    .getAttribute('data-status', { timeout: 1_000 })
+    .locator('[data-connection]')
+    .getAttribute('data-connection', { timeout: 1_000 })
     .catch(() => undefined)
   if (status !== undefined) return `the page showed its connection ${status}`
   const mounted = await page.evaluate(() => (document.querySelector('#app')?.childElementCount ?? 0) > 0).catch(() => true)
@@ -108,7 +107,7 @@ const pageState = async (page: Page) => {
         .first()
         .innerText()
         .catch(() => '')
-    ).slice(0, 120) || 'no connection dot'
+    ).slice(0, 120) || 'no connection'
   }`
 }
 
@@ -123,7 +122,7 @@ const servedInvalided = (refused: ReadonlyArray<string> | undefined) =>
     : `; the dev server answered ${[...new Set(refused)].slice(0, 4).join(', ')}, so its dependency pre-bundle was invalidated`
 
 /**
- * Waits for the app's connection dot on a page that loaded, then for its controls to settle, and names both sides when
+ * Waits for the app's connection on a page that loaded, then for its controls to settle, and names both sides when
  * either never appears: what was waited for, what the page showed instead, and where to look (the page Chromium kept, or
  * the server's own log).
  */
@@ -141,7 +140,7 @@ export const waitConnected = (options: {
       try: async () => {
         const timeout = options.timeoutMs ?? 60_000
         try {
-          // The dot mounts on the update after the transport connected; a minute covers a cold Vite transform of the shell.
+          // The root says it on the update after the transport connected; a minute covers a cold Vite transform of the shell.
           await options.page.locator(connectedSelector).waitFor({ state: 'attached', timeout })
           // Its controls only settle once `plugins.list` answered: a step pressed before that aims at rows that move.
           await options.page.locator(settledSelector).waitFor({ state: 'attached', timeout })

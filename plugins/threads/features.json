@@ -676,9 +676,9 @@
     {
       "id": "projects",
       "title": "Start a thread in any folder",
-      "summary": "projects.list, add, remove and browse (t3code's projects): the thread list groups threads by folder with a + per project, Add project browses the server's folders by typed path, the new-thread page's folder chip picks where the thread runs, and the thread's tools work in that folder. A remote caller stays inside the known projects.",
+      "summary": "projects.list, add, remove, pin, archive and browse (t3code's projects): the thread list groups threads by folder with a + per project, Add project browses the server's folders by typed path, the new-thread page's folder chip picks where the thread runs, and the thread's tools work in that folder. A project header pins, archives and restores its project, pinned ones leading the list and archived ones leaving the pickers. A remote caller stays inside the known projects.",
       "surfaces": ["web", "cli", "agent"],
-      "operations": ["projects.list", "projects.add", "projects.remove", "projects.browse"],
+      "operations": ["projects.list", "projects.add", "projects.remove", "projects.browse", "projects.pin", "projects.archive", "projects.move"],
       "proof": [
         {
           "kind": "unit",
@@ -723,6 +723,80 @@
           "kind": "unit",
           "file": "plugins/threads/test/thread-view-part.test.ts",
           "test": "the start bar picks where the new thread works and the machine it runs on; a thread that exists never moves"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/projects.test.ts",
+          "test": "pin and archive: pinned projects lead the list, archived ones leave it until asked for and come back restored"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/thread-list.effect.test.ts",
+          "test": "scene: a project header pins, archives and restores through projects.pin and projects.archive"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/thread-project-groups.test.ts",
+          "test": "leads with pinned projects, puts archived ones after the active ones, and keeps the projectless last"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/threads/test/thread-sidebar-actions.system.test.ts",
+          "test": "pins and archives a project from its header and snoozes a thread with the configured presets, at 1280 and 390 px"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/threads/artifacts/sidebar-actions/projects-desktop.webp",
+          "phone": "plugins/threads/artifacts/sidebar-actions/projects-phone.webp"
+        }
+      ]
+    },
+    {
+      "id": "snooze-presets",
+      "title": "Snooze with the installation's presets",
+      "summary": "The thread list's Snooze submenu offers the installation's `threads.snoozePresets` in order: `after` minutes or `at` a local day and time, with later today, tomorrow and next week named by their gap. Its default keeps an hour and tomorrow 09:00; the NOTREt3 pack sets t3code's five presets.",
+      "surfaces": ["web"],
+      "operations": ["threads.mark"],
+      "evidence": {
+        "web": {
+          "scenes": ["threads-populated"],
+          "screenshots": [
+            "plugins/threads/artifacts/sidebar-actions/snooze-desktop.webp",
+            "plugins/threads/artifacts/sidebar-actions/snooze-phone.webp"
+          ],
+          "recordings": []
+        }
+      },
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/snooze.test.ts",
+          "test": "resolves durations and calendar days into menu words and wake times"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/snooze.test.ts",
+          "test": "leaves out a today option once its time has passed, keeps tomorrow, and names a weekday by its gap"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/plugin-options.test.ts",
+          "test": "describes snoozePresets as the Snooze menu’s ordered presets, defaulting to an hour and tomorrow 09:00"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/thread-list.effect.test.ts",
+          "test": "scene: the Snooze submenu lists the configured presets (later today, tomorrow, next week) and picks one"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/threads/test/thread-sidebar-actions.system.test.ts",
+          "test": "pins and archives a project from its header and snoozes a thread with the configured presets, at 1280 and 390 px"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/threads/artifacts/sidebar-actions/snooze-desktop.webp",
+          "phone": "plugins/threads/artifacts/sidebar-actions/snooze-phone.webp"
         }
       ]
     },

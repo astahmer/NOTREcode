@@ -136,6 +136,46 @@
           "test": "a deleted file disappears and a new nested file appears without a restart"
         }
       ]
+    },
+    {
+      "id": "init",
+      "title": "/init writes AGENTS.md for the project",
+      "summary": "`instructions.init` starts a turn on the open thread that inspects the project and writes AGENTS.md at the workspace root. When an AGENTS.md already exists it changes nothing and returns a preview naming the file and the opt-in (`overwrite: true`); only with that opt-in does the turn rewrite it. The TUI and REPL bind it as `/init`, and every other channel offers the same operation: CLI `notre instructions init`, agent tool, MCP tool and web palette action.",
+      "surfaces": ["cli", "agent", "mcp"],
+      "tags": ["shell"],
+      "operations": ["instructions.init"],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/instructions/artifacts/init-preview.txt", "plugins/instructions/artifacts/init-start.txt"]
+        }
+      },
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "apps/cli/test/init.test.ts",
+          "test": "refuses to overwrite AGENTS.md without the opt-in: returns the preview and starts no turn"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/cli/test/init.test.ts",
+          "test": "starts a turn with the init prompt when the project has no AGENTS.md"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/cli/test/init.test.ts",
+          "test": "binds the composer /init slash command to instructions.init on the open thread"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/instructions/artifacts/init-preview.txt"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/instructions/artifacts/init-start.txt"
+        }
+      ]
     }
   ]
 }

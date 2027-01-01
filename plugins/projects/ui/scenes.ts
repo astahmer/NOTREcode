@@ -20,6 +20,8 @@ const project = (name: string, minutesAgo: number, threads: number): KnownProjec
   position: null,
   image: null,
   imageSource: null,
+  pinnedAt: null,
+  archivedAt: null,
 })
 
 const projects = [project('billing', 4, 3), project('web-shop', 35, 2), project('notes', 900, 1)]

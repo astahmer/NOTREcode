@@ -1,0 +1,1153 @@
+{
+  "format": "notrecode.pack",
+  "schema": 2,
+  "name": "notret3",
+  "description": "A NOTREcode distribution that works and looks as close as possible to t3code: it enables the plugins t3code has an equivalent of.",
+  "version": "0.1.0",
+  "readme": "# NOTREt3\n\nNOTREt3 is a distribution pack for NOTREcode: a configuration that makes a\nNOTREcode installation work and look as close as possible to t3code. It turns\non the plugins t3code has an equivalent of and leaves their behaviour to\nNOTREcode; it is configuration, never a fork.\n\n> **Unofficial.** NOTREt3 is not affiliated with, sponsored by or endorsed by\n> T3 Tools Inc. It is derived from the behaviour of t3code, whose code is\n> MIT-licensed; that licence covers the code, not its marks or trade dress. The\n> pack uses no T3 logos, app icons or wordmarks, and does not use the names\n> \"T3 Code\" or \"T3 Chat\".\n\n## What it changes\n\nNOTREt3 is a 1:1 starter: a plugin stays on only when t3code has the same\nfeature, or when such a plugin cannot run without it. Where the match\nis not obvious from the name, the row quotes the t3code page. Each row names the\nt3code page that documents the feature, in t3code's `docs/user/` at commit\n`4ecc20bc`, read on 2026-12-30.\n\n| Plugin | t3code feature | Source |\n| --- | --- | --- |\n| `threads` | Threads: start, settle, snooze and archive | `thread-sidebar.md` |\n| `projects` | Projects: pin, archive and restore | `project-settings.md` |\n| `workspace` | A worktree per thread (New worktree) | `thread-sidebar.md` |\n| `agent-runtimes` | Claude, Codex, OpenCode, Copilot, pi and Antigravity as agents | `providers-claude.md`, `providers-codex.md` |\n| `ai-accounts` | Several accounts per provider | `providers-claude.md#multiple-accounts-and-presets` |\n| `models` | Text generators for titles and summaries | `text-generation.md` |\n| `thread-titles` | Generated thread titles | `text-generation.md` |\n| `checkpoints` | Edit from here, Revert files too | `composer.md` |\n| `reviews` | Review turn changes, diff line comments | `source-control.md#review-turn-changes` |\n| `code-viewer` | The Diff panel | `source-control.md` |\n| `terminal` | The terminal panel | `terminal.md` |\n| `processes` | The Servers list of running dev servers | `browser.md` |\n| `processes-supervisor` | Stops and lists what the Servers list started | `browser.md` |\n| `project-scripts` | `t3.json` actions | `t3-json.md` |\n| `delegation` | Subagents and delegation | `subagents.md` |\n| `thread-notify` | A delegated thread reports back to its parent | `subagents.md` |\n| `goals` | `/goal` | `composer.md#goals` |\n| `side-chat` | Side chats (`/side`, `/btw`) | `thread-sidebar.md` |\n| `handoff` | `/fork` and switching providers | `composer.md` |\n| `annotations` | \"Select reply or plan text and choose **Cite**. Select the quote to add a comment\" | `composer.md` |\n| `artifacts` | Attach files | `composer.md#attach-files` |\n| `usage` | Usage and limits | `usage.md` |\n| `mcp` | MCP servers, and the app as an MCP server for other apps | `tools.md`, `outside-agents.md` |\n| `skills` | Skills (`$`) | `tools.md` |\n| `triggers` | Scheduled tasks and webhooks | `project-settings.md#scheduled-tasks-and-webhooks` |\n| `pr-steward` | \"Ask the parent agent to watch a PR \u2026 Required checks passing, failures, approval requests, reviews, comments, conflicts and merge or closure can wake the agent\" | `source-control.md#linked-pull-requests-and-watching` |\n| `agent-browser` | \"**Settings \u2192 Browser \u2192 Agent browser access** applies to the next agent session\" | `browser.md#agent-browser-access` |\n| `device-cockpit` | Devices: \"Stream and interact with live iOS Simulators, Android Emulators, and physical Android devices right beside a thread\" | `devices.md` |\n| `notreui` | \"Agents can render self-contained HTML visuals (charts, diagrams, tables \u2026) inline in a thread\": charts and tables | `html-renders.md` |\n| `diagrams` | The same visual replies: diagrams | `html-renders.md` |\n| `secrets` | Secrets | `secrets.md` |\n| `secret-stores` | Secrets kept on the host | `secrets.md` |\n| `secret-vaults` | 1Password: \"Choose that provider in a credential field and enter `op://vault/item/field`\" | `secrets.md#connect-1password` |\n| `pairing` | `t3 pair`: \"Generate a one-time pairing URL / QR code\" | `cli.md` |\n| `paired-servers` | Environments: the machines you connect to | `remote-access.md` |\n| `tailscale` | \"Run `t3 serve --tailscale-serve` or `t3 pair --tailscale`\" | `remote-access.md` |\n| `web-auth` | `t3 auth`: pairing codes and sessions | `cli.md` |\n| `server-clients` | `t3 auth session list` | `cli.md` |\n| `keep-awake` | \"**Keep awake while agents work**: Prevents the host OS from sleeping while an agent turn or background agent is running\" | `diagnostics.md` |\n| `disk` | `t3 doctor`: \"Inspect database size and reclaim disk space\" | `cli.md` |\n| `leftovers` | Storage cleanup: \"**Settings \u2192 Maintenance \u2192 Cleanup \u2192 Delete now** runs them immediately\" | `project-settings.md#storage-cleanup` |\n| `tracing` | `t3 trace summary` | `cli.md` |\n| `cli-chat` | `t3 thread`: \"Script threads on the host (`start`, `send`, \u2026)\" | `cli.md` |\n| `notret3-themes` | The default look and the five t3code palettes | `appearance.md` |\n| `notret3-prompt-links` | Prompt links: open a thread with a drafted prompt, never sent | `prompt-links.md` |\n| `notret3-stash` | Prompt stash: Mod+S stashes or restores a draft | `composer.md#prompt-stash` |\n| `notret3-header` | The thread header's Toggle thread details panel, Toggle terminal drawer and Toggle right panel, the phone header's Toggle sidebar, and the floating thread details card (checkout, Open in editor, scripts, branch, Changes vs main) | `apps/web/src/components/chat/PanelLayoutControls.tsx` |\n| `notret3-sidebar` | The thread sidebar: search row, two-line rows, Snoozed and Settled rows and the icon foot | `thread-sidebar.md` |\n| `agent-loop` | Needed by `agent-runtimes` and `side-chat` (turn queue) | `requires` |\n| `runs` | Needed by `agent-runtimes`, `checkpoints` and `delegation` | `requires` |\n| `tools` | Needed by `workspace` | `requires` |\n| `config` | Settings | `README.md` |\n| `plugin-manager` | Installs and removes this pack | `install.md` |\n| `ui-host` | The web app's panels | `install.md` |\n| `web` | Web settings: theme, layout, keys | `appearance.md` |\n| `web-app` | The web app | `install.md` |\n| `docklayout` | The right panel layout | `browser.md` |\n\nEvery other built-in plugin is listed with `\"enabled\": false`: inbox, memory,\nplanning extras, multi-user, federation, fleet, chat bridges,\ndeveloper tools, the dshfiles themes and the rest. Turn any of them back on\nwith `notre plugins enable <id>`. `notre packs preview packs/notret3` lists\nevery plugin it changes.\n\nIt sets `project-scripts` to read a project's `t3.json` actions next to its\nNOTREcode scripts, and these settings that match t3code:\n\n- `threads.snoozePresets`: t3code's Snooze options (in an hour, in 3 hours,\n  later today, tomorrow, next week; `thread-sidebar.md`)\n- `threads.phoneHeader`: a phone's thread header reads \"project / title\",\n  t3code's crumb, with the sidebar and panel toggles beside it\n- `web.theme`: the Default theme, t3code's own neutral look (`appearance.md`)\n- `web.layoutPresets` and `web.layoutPreset`: the t3code layout with the\n  NOTREt3 thread sidebar beside the thread, no rail and no tabs, the right\n  panel and the terminal closed\n- `web.keymapActive`: the t3code key bindings (`keybindings.md`)\n- `web.settingsOpensIn` and `web.settingsFrame`: Settings opens over the\n  page, near the window's size, with its section list alone, as t3code's does\n- `web.settingsChrome` and `web.settingsNav`: Settings has one Search box in\n  its list (\"/\" focuses it), a \"Settings / General\" crumb with Restore\n  defaults and a close button, plain group headings, and t3code's group and\n  section names where NOTREcode holds the same settings (General,\n  Keybindings, Diffs & pull requests; Agents: Providers, Tools, Threads,\n  Browser, Devices, Scheduled tasks; Code; Connections); every other section\n  follows under Plugins. A phone shows an icon rail beside the section\n- `web.timeDividers`: no day and time lines between messages\n- `web.composerFocus`: the message box keeps a quiet border when focused\n- `web.tintOwnMessages`: your messages take a neutral fill\n- `web.modelNames`: the model chip names the model without its provider path\n- `threads.newPageHeading`, `threads.newPageQuestion`, `threads.newPageMark`\n  and `threads.newPageWidth`: a new thread asks \"What should we build in\n  <project>?\" over a 652 px message box (`composer.md`)\n- `web.startRow`: under it, the folder on the left, where it runs on the right\n- `reviews.filesStartCollapsed` and `reviews.toolbar`: the diff panel lists\n  its files folded, under a Diff tab and a \"Changes vs main\" row\n- `web.topBars`: the sidebar's and the thread's top bars are 52 px tall with no line under the sidebar toggle\n- `web.threadStart`: a short thread starts under the header instead of the foot\n- `web.workRow`: a finished turn's \"Worked for\" row shows when it ended and a line under it\n- `web.settingsRows` and `web.settingsControls`: Settings rows drop the \"Set in \u2026 \u00b7 default\" line and Reset, and choices are switches and selects\n- `web.startHeading`: the new-thread question is regular weight with the project in medium; on a phone the heading and message box centre and the boxed project/machine buttons go\n- `web.terminalChrome`: the terminal has no tab bar, only a small floating cluster of split, new, kill and hide buttons\n- `web.settingsNav`: each section has its own icon\n- `web.composerHint`: the empty message box says \"Ask anything. @ files,\n  $ skills, / commands\", as t3code's does (`composer.md`)\n- `web.composerStart`: a bare paperclip at the message box's start\n- `web.contextPlacement`: thread details float as a card over the thread's\n  top right instead of a docked column\n- `web.replyMeta`: no \"Answered on\" and tool-time lines under a reply\n- `web.workSummary`: a finished turn reads \"Worked for 1s\", then what it did\n  (\"Read 1 file and ran 1 command\")\n- `web.regions`: no status bar under the page; a thread header with only\n  its project and title, the run state and the three toggles; a message box\n  with attach, the model, send and nothing under it; no timeline rail; the\n  details card instead of the docked thread details; no phone navbar; a\n  sidebar top bar with its toggle alone and no header over the thread\n  sidebar, as t3code draws them\n\nRemoving the pack puts each of these settings back as it was.\n\n## Preview, install and leave\n\nFrom a NOTREcode checkout, run:\n\n    notre packs preview packs/notret3\n    notre packs install packs/notret3\n    notre packs remove notret3\n\n`notre packs install` shows the plan and asks before changing anything; pass\n`--yes` to skip the question in a script. `notre packs remove` undoes every\nitem the pack changed and puts the previous settings back; pass `--yes` to\nskip the question.\n",
+  "plugins": [
+    {
+      "id": "threads"
+    },
+    {
+      "id": "projects"
+    },
+    {
+      "id": "workspace"
+    },
+    {
+      "id": "agent-runtimes"
+    },
+    {
+      "id": "ai-accounts"
+    },
+    {
+      "id": "models"
+    },
+    {
+      "id": "thread-titles"
+    },
+    {
+      "id": "checkpoints"
+    },
+    {
+      "id": "reviews"
+    },
+    {
+      "id": "code-viewer"
+    },
+    {
+      "id": "terminal"
+    },
+    {
+      "id": "processes"
+    },
+    {
+      "id": "processes-supervisor"
+    },
+    {
+      "id": "project-scripts",
+      "config": {
+        "sources": [
+          "notrecode",
+          "t3json"
+        ]
+      }
+    },
+    {
+      "id": "delegation"
+    },
+    {
+      "id": "thread-notify"
+    },
+    {
+      "id": "goals"
+    },
+    {
+      "id": "side-chat"
+    },
+    {
+      "id": "handoff"
+    },
+    {
+      "id": "annotations"
+    },
+    {
+      "id": "artifacts"
+    },
+    {
+      "id": "usage"
+    },
+    {
+      "id": "mcp"
+    },
+    {
+      "id": "skills"
+    },
+    {
+      "id": "triggers"
+    },
+    {
+      "id": "pr-steward"
+    },
+    {
+      "id": "agent-browser"
+    },
+    {
+      "id": "device-cockpit"
+    },
+    {
+      "id": "notreui"
+    },
+    {
+      "id": "diagrams"
+    },
+    {
+      "id": "secrets"
+    },
+    {
+      "id": "secret-stores"
+    },
+    {
+      "id": "secret-vaults"
+    },
+    {
+      "id": "pairing"
+    },
+    {
+      "id": "paired-servers"
+    },
+    {
+      "id": "tailscale"
+    },
+    {
+      "id": "web-auth"
+    },
+    {
+      "id": "server-clients"
+    },
+    {
+      "id": "keep-awake"
+    },
+    {
+      "id": "disk"
+    },
+    {
+      "id": "leftovers"
+    },
+    {
+      "id": "tracing"
+    },
+    {
+      "id": "cli-chat"
+    },
+    {
+      "id": "notret3-themes"
+    },
+    {
+      "id": "notret3-prompt-links"
+    },
+    {
+      "id": "notret3-stash"
+    },
+    {
+      "id": "notret3-header"
+    },
+    {
+      "id": "notret3-sidebar"
+    },
+    {
+      "id": "agent-loop"
+    },
+    {
+      "id": "runs"
+    },
+    {
+      "id": "tools"
+    },
+    {
+      "id": "config"
+    },
+    {
+      "id": "plugin-manager"
+    },
+    {
+      "id": "ui-host"
+    },
+    {
+      "id": "web"
+    },
+    {
+      "id": "web-app"
+    },
+    {
+      "id": "docklayout"
+    },
+    {
+      "id": "acp",
+      "enabled": false
+    },
+    {
+      "id": "activity",
+      "enabled": false
+    },
+    {
+      "id": "advisor",
+      "enabled": false
+    },
+    {
+      "id": "agent-mail",
+      "enabled": false
+    },
+    {
+      "id": "agent-plan",
+      "enabled": false
+    },
+    {
+      "id": "agent-presets",
+      "enabled": false
+    },
+    {
+      "id": "agent-toolkit",
+      "enabled": false
+    },
+    {
+      "id": "agents",
+      "enabled": false
+    },
+    {
+      "id": "approved-command",
+      "enabled": false
+    },
+    {
+      "id": "assist",
+      "enabled": false
+    },
+    {
+      "id": "backlog",
+      "enabled": false
+    },
+    {
+      "id": "backup",
+      "enabled": false
+    },
+    {
+      "id": "best-of",
+      "enabled": false
+    },
+    {
+      "id": "branch-map",
+      "enabled": false
+    },
+    {
+      "id": "browser-cdp",
+      "enabled": false
+    },
+    {
+      "id": "browser-use",
+      "enabled": false
+    },
+    {
+      "id": "bubblify",
+      "enabled": false
+    },
+    {
+      "id": "budgets",
+      "enabled": false
+    },
+    {
+      "id": "carrier-iroh",
+      "enabled": false
+    },
+    {
+      "id": "carrier-lan",
+      "enabled": false
+    },
+    {
+      "id": "catch-up",
+      "enabled": false
+    },
+    {
+      "id": "chat-bridge",
+      "enabled": false
+    },
+    {
+      "id": "chat-discord",
+      "enabled": false
+    },
+    {
+      "id": "chat-slack",
+      "enabled": false
+    },
+    {
+      "id": "cli-headless",
+      "enabled": false
+    },
+    {
+      "id": "cli-repl",
+      "enabled": false
+    },
+    {
+      "id": "cloud-sessions",
+      "enabled": false
+    },
+    {
+      "id": "code-intel",
+      "enabled": false
+    },
+    {
+      "id": "codemode",
+      "enabled": false
+    },
+    {
+      "id": "codex-resets",
+      "enabled": false
+    },
+    {
+      "id": "comments",
+      "enabled": false
+    },
+    {
+      "id": "compositions",
+      "enabled": false
+    },
+    {
+      "id": "compute",
+      "enabled": false
+    },
+    {
+      "id": "compute-hetzner",
+      "enabled": false
+    },
+    {
+      "id": "compute-local",
+      "enabled": false
+    },
+    {
+      "id": "compute-microvm",
+      "enabled": false
+    },
+    {
+      "id": "compute-ssh",
+      "enabled": false
+    },
+    {
+      "id": "decide",
+      "enabled": false
+    },
+    {
+      "id": "decisions",
+      "enabled": false
+    },
+    {
+      "id": "doctor",
+      "enabled": false
+    },
+    {
+      "id": "draft-names",
+      "enabled": false
+    },
+    {
+      "id": "drafts",
+      "enabled": false
+    },
+    {
+      "id": "drop",
+      "enabled": false
+    },
+    {
+      "id": "evals",
+      "enabled": false
+    },
+    {
+      "id": "external-hooks",
+      "enabled": false
+    },
+    {
+      "id": "fabric",
+      "enabled": false
+    },
+    {
+      "id": "federation",
+      "enabled": false
+    },
+    {
+      "id": "federation-discovery",
+      "enabled": false
+    },
+    {
+      "id": "fleet",
+      "enabled": false
+    },
+    {
+      "id": "fork-sync",
+      "enabled": false
+    },
+    {
+      "id": "guards",
+      "enabled": false
+    },
+    {
+      "id": "health",
+      "enabled": false
+    },
+    {
+      "id": "host-monitor",
+      "enabled": false
+    },
+    {
+      "id": "host-open",
+      "enabled": false
+    },
+    {
+      "id": "inbox",
+      "enabled": false
+    },
+    {
+      "id": "inspect",
+      "enabled": false
+    },
+    {
+      "id": "instructions",
+      "enabled": false
+    },
+    {
+      "id": "integration-queue",
+      "enabled": false
+    },
+    {
+      "id": "invites",
+      "enabled": false
+    },
+    {
+      "id": "launcher",
+      "enabled": false
+    },
+    {
+      "id": "members",
+      "enabled": false
+    },
+    {
+      "id": "memory",
+      "enabled": false
+    },
+    {
+      "id": "multiplayer",
+      "enabled": false
+    },
+    {
+      "id": "notification-os",
+      "enabled": false
+    },
+    {
+      "id": "notification-routing",
+      "enabled": false
+    },
+    {
+      "id": "participants",
+      "enabled": false
+    },
+    {
+      "id": "plans",
+      "enabled": false
+    },
+    {
+      "id": "policies",
+      "enabled": false
+    },
+    {
+      "id": "pools",
+      "enabled": false
+    },
+    {
+      "id": "portals",
+      "enabled": false
+    },
+    {
+      "id": "pr-cockpit",
+      "enabled": false
+    },
+    {
+      "id": "pr-cockpit-github",
+      "enabled": false
+    },
+    {
+      "id": "pull-requests-github",
+      "enabled": false
+    },
+    {
+      "id": "presence",
+      "enabled": false
+    },
+    {
+      "id": "project-checks",
+      "enabled": false
+    },
+    {
+      "id": "prompt-stash",
+      "enabled": false
+    },
+    {
+      "id": "references",
+      "enabled": false
+    },
+    {
+      "id": "relay",
+      "enabled": false
+    },
+    {
+      "id": "replay",
+      "enabled": false
+    },
+    {
+      "id": "secret-sharing",
+      "enabled": false
+    },
+    {
+      "id": "self-improve",
+      "enabled": false
+    },
+    {
+      "id": "sessions",
+      "enabled": false
+    },
+    {
+      "id": "share-links",
+      "enabled": false
+    },
+    {
+      "id": "shared-panels",
+      "enabled": false
+    },
+    {
+      "id": "shared-work",
+      "enabled": false
+    },
+    {
+      "id": "skill-bench",
+      "enabled": false
+    },
+    {
+      "id": "spaces",
+      "enabled": false
+    },
+    {
+      "id": "starters",
+      "enabled": false
+    },
+    {
+      "id": "swarm",
+      "enabled": false
+    },
+    {
+      "id": "task-collab",
+      "enabled": false
+    },
+    {
+      "id": "team",
+      "enabled": false
+    },
+    {
+      "id": "themes",
+      "enabled": false
+    },
+    {
+      "id": "timestamps",
+      "enabled": false
+    },
+    {
+      "id": "title-local",
+      "enabled": false
+    },
+    {
+      "id": "toolchain",
+      "enabled": false
+    },
+    {
+      "id": "tui-mcp",
+      "enabled": false
+    },
+    {
+      "id": "tunnel",
+      "enabled": false
+    },
+    {
+      "id": "tweet-context",
+      "enabled": false
+    },
+    {
+      "id": "ui-kit",
+      "enabled": false
+    },
+    {
+      "id": "vision",
+      "enabled": false
+    },
+    {
+      "id": "watchtower",
+      "enabled": false
+    },
+    {
+      "id": "web-tools",
+      "enabled": false
+    },
+    {
+      "id": "webmcp",
+      "enabled": false
+    },
+    {
+      "id": "whiteboard",
+      "enabled": false
+    },
+    {
+      "id": "workflows",
+      "enabled": false
+    },
+    {
+      "id": "workstream",
+      "enabled": false
+    },
+    {
+      "id": "workstream-github",
+      "enabled": false
+    }
+  ],
+  "settings": {
+    "threads.snoozePresets": [
+      {
+        "kind": "after",
+        "minutes": 60
+      },
+      {
+        "kind": "after",
+        "minutes": 180
+      },
+      {
+        "kind": "at",
+        "day": "today",
+        "time": "18:00"
+      },
+      {
+        "kind": "at",
+        "day": "tomorrow",
+        "time": "09:00"
+      },
+      {
+        "kind": "at",
+        "day": "monday",
+        "time": "09:00"
+      }
+    ],
+    "web.theme": {
+      "mode": "system",
+      "name": "notret3-default"
+    },
+    "web.layoutPresets": [
+      {
+        "id": "notret3",
+        "name": "Default",
+        "document": {
+          "version": 2,
+          "layout": {
+            "root": {
+              "_tag": "Leaf",
+              "group": "g1"
+            },
+            "groups": {
+              "g1": {
+                "id": "g1",
+                "panels": [
+                  "p1"
+                ],
+                "active": "p1"
+              },
+              "g2": {
+                "id": "g2",
+                "panels": [
+                  "p2"
+                ],
+                "active": "p2"
+              },
+              "g3": {
+                "id": "g3",
+                "panels": [
+                  "p3",
+                  "p4",
+                  "p5"
+                ],
+                "active": "p3"
+              },
+              "g4": {
+                "id": "g4",
+                "panels": [
+                  "p6"
+                ],
+                "active": "p6"
+              }
+            },
+            "panels": {
+              "p1": {
+                "id": "p1",
+                "kind": "thread",
+                "params": {
+                  "threadId": ""
+                }
+              },
+              "p2": {
+                "id": "p2",
+                "kind": "notret3-sidebar.threads",
+                "params": {}
+              },
+              "p3": {
+                "id": "p3",
+                "kind": "review",
+                "params": {}
+              },
+              "p4": {
+                "id": "p4",
+                "kind": "files",
+                "params": {}
+              },
+              "p5": {
+                "id": "p5",
+                "kind": "agent-browser",
+                "params": {}
+              },
+              "p6": {
+                "id": "p6",
+                "kind": "terminal",
+                "params": {}
+              }
+            },
+            "floating": [],
+            "active": "g1",
+            "maximized": null,
+            "docks": {
+              "left": {
+                "group": "g2",
+                "collapsed": false,
+                "width": 256,
+                "rail": false,
+                "header": false
+              },
+              "right": {
+                "group": "g3",
+                "collapsed": true,
+                "width": 420,
+                "rail": false,
+                "header": false
+              }
+            },
+            "bottom": {
+              "group": "g4",
+              "collapsed": true,
+              "height": 260,
+              "header": false
+            },
+            "tabs": false,
+            "seq": 7
+          },
+          "states": {}
+        }
+      }
+    ],
+    "web.layoutPreset": "notret3",
+    "web.keymapActive": {
+      "web": "t3code"
+    },
+    "web.settingsOpensIn": "overlay",
+    "web.composerHint": "Ask anything. @ files, $ skills, / commands",
+    "web.regions": {
+      "shell.statusbar": {
+        "hidden": [
+          "core:status-row"
+        ]
+      },
+      "thread.header": {
+        "hidden": [
+          "core:actions",
+          "core:replay",
+          "core:launchers",
+          "core:trail"
+        ]
+      },
+      "thread.composer.start": {
+        "hidden": [
+          "core:plan",
+          "core:status",
+          "core:messages"
+        ]
+      },
+      "thread.composer.end": {
+        "hidden": [
+          "core:more",
+          "core:context"
+        ]
+      },
+      "thread.composer.meter": {
+        "hidden": [
+          "core:folder",
+          "core:quota",
+          "usage.meter"
+        ]
+      },
+      "thread.rail": {
+        "hidden": [
+          "core:rail"
+        ]
+      },
+      "thread.context": {
+        "hidden": [
+          "core:context"
+        ]
+      },
+      "shell.phone-nav": {
+        "hidden": [
+          "core:phone-nav"
+        ]
+      },
+      "shell.sidebar-top": {
+        "hidden": [
+          "core:history",
+          "core:new-thread",
+          "core:palette"
+        ]
+      }
+    },
+    "threads.phoneHeader": "crumb",
+    "web.contextPlacement": "card",
+    "web.replyMeta": "hidden",
+    "web.workSummary": "actions",
+    "web.composerStart": "clip",
+    "web.settingsFrame": "wide",
+    "web.settingsChrome": "crumb",
+    "web.settingsNav": [
+      {
+        "title": "",
+        "sections": [
+          {
+            "section": "general",
+            "label": "General",
+            "icon": "settings"
+          },
+          {
+            "section": "plugin:keybindings",
+            "label": "Keybindings",
+            "icon": "keyboard"
+          },
+          {
+            "section": "config:reviews",
+            "label": "Diffs & pull requests",
+            "icon": "diff"
+          }
+        ]
+      },
+      {
+        "title": "Agents",
+        "sections": [
+          {
+            "section": "plugin:ai-accounts.accounts",
+            "label": "Providers",
+            "icon": "users"
+          },
+          {
+            "section": "plugin:mcp-servers",
+            "label": "Tools",
+            "icon": "plug"
+          },
+          {
+            "section": "config:threads",
+            "label": "Threads",
+            "icon": "threads"
+          },
+          {
+            "section": "config:agent-browser",
+            "label": "Browser",
+            "icon": "globe"
+          },
+          {
+            "section": "plugin:device-cockpit.devices",
+            "label": "Devices",
+            "icon": "phone"
+          },
+          {
+            "section": "config:triggers",
+            "label": "Scheduled tasks",
+            "icon": "calendar"
+          }
+        ]
+      },
+      {
+        "title": "Code",
+        "sections": [
+          {
+            "section": "config:projects",
+            "label": "Projects",
+            "icon": "folder"
+          },
+          {
+            "section": "config:pr-steward",
+            "label": "Source control & issues",
+            "icon": "pullRequest"
+          },
+          {
+            "section": "config:workspace",
+            "label": "Worktrees",
+            "icon": "branch"
+          }
+        ]
+      },
+      {
+        "title": "Connections",
+        "sections": [
+          {
+            "section": "plugin:sharing",
+            "label": "Sharing & access",
+            "icon": "link"
+          },
+          {
+            "section": "plugin:secrets.settings",
+            "label": "Secrets",
+            "icon": "key"
+          }
+        ]
+      },
+      {
+        "title": "Plugins",
+        "sections": [
+          {
+            "section": "plugin:usage",
+            "icon": "chart"
+          },
+          {
+            "section": "plugin:traces",
+            "icon": "gantt"
+          },
+          {
+            "section": "plugin:runs.limits",
+            "icon": "play"
+          },
+          {
+            "section": "plugin:leftovers.settings",
+            "icon": "trash"
+          },
+          {
+            "section": "plugin:plugins",
+            "icon": "package"
+          },
+          {
+            "section": "plugin:models",
+            "icon": "model"
+          },
+          {
+            "section": "plugin:zen-mode",
+            "icon": "eyeOff"
+          },
+          {
+            "section": "plugin:ai-accounts.harnesses",
+            "icon": "bot"
+          },
+          {
+            "section": "plugin:sessions",
+            "icon": "monitor"
+          },
+          {
+            "section": "plugin:phone-lock",
+            "icon": "lock"
+          },
+          {
+            "section": "plugin:session",
+            "icon": "clock"
+          },
+          {
+            "section": "plugin:profile",
+            "icon": "layers"
+          },
+          {
+            "section": "plugin:portable",
+            "icon": "download"
+          },
+          {
+            "section": "plugin:setup",
+            "icon": "compass"
+          },
+          {
+            "section": "config:runtime",
+            "icon": "plus"
+          },
+          {
+            "section": "config:usage",
+            "icon": "home"
+          },
+          {
+            "section": "config:tracing",
+            "icon": "refresh"
+          },
+          {
+            "section": "config:delegation",
+            "icon": "chevron"
+          },
+          {
+            "section": "config:goals",
+            "icon": "chevronDown"
+          },
+          {
+            "section": "config:handoff",
+            "icon": "compact"
+          },
+          {
+            "section": "config:project-scripts",
+            "icon": "attach"
+          },
+          {
+            "section": "config:code-viewer",
+            "icon": "send"
+          },
+          {
+            "section": "config:pairing",
+            "icon": "steer"
+          },
+          {
+            "section": "config:agent-loop",
+            "icon": "now"
+          },
+          {
+            "section": "config:thread-notify",
+            "icon": "stop"
+          },
+          {
+            "section": "config:thread-titles",
+            "icon": "close"
+          },
+          {
+            "section": "config:artifacts",
+            "icon": "copy"
+          },
+          {
+            "section": "config:skills",
+            "icon": "checkCheck"
+          },
+          {
+            "section": "config:secrets",
+            "icon": "check"
+          },
+          {
+            "section": "config:secret-stores",
+            "icon": "sun"
+          },
+          {
+            "section": "config:secret-vaults",
+            "icon": "moon"
+          },
+          {
+            "section": "config:server-clients",
+            "icon": "search"
+          },
+          {
+            "section": "config:ui-host",
+            "icon": "pause"
+          },
+          {
+            "section": "config:docklayout",
+            "icon": "fork"
+          },
+          {
+            "section": "config:web-app",
+            "icon": "plan"
+          },
+          {
+            "section": "config:paired-servers",
+            "icon": "chat"
+          },
+          {
+            "section": "config:diagrams",
+            "icon": "list"
+          },
+          {
+            "section": "config:notreui",
+            "icon": "qr"
+          },
+          {
+            "section": "config:annotations",
+            "icon": "bell"
+          },
+          {
+            "section": "config:cli-chat",
+            "icon": "bellOff"
+          },
+          {
+            "section": "config:keep-awake",
+            "icon": "install"
+          },
+          {
+            "section": "config:notret3-header",
+            "icon": "folderPlus"
+          },
+          {
+            "section": "config:notret3-prompt-links",
+            "icon": "expand"
+          },
+          {
+            "section": "config:notret3-sidebar",
+            "icon": "collapse"
+          },
+          {
+            "section": "config:notret3-stash",
+            "icon": "tab"
+          },
+          {
+            "section": "config:side-chat",
+            "icon": "pin"
+          },
+          {
+            "section": "config:notret3-themes",
+            "icon": "circleCheck"
+          },
+          {
+            "section": "config:tailscale",
+            "icon": "pencil"
+          },
+          {
+            "section": "config:disk",
+            "icon": "arrowDown"
+          },
+          {
+            "section": "config:checkpoints",
+            "icon": "arrowUp"
+          },
+          {
+            "section": "config:processes",
+            "icon": "undo"
+          },
+          {
+            "section": "config:processes-supervisor",
+            "icon": "review"
+          },
+          {
+            "section": "config:terminal",
+            "icon": "code"
+          }
+        ],
+        "rest": true
+      }
+    ],
+    "web.timeDividers": "hidden",
+    "web.composerFocus": "quiet",
+    "web.startRow": "spread",
+    "web.modelNames": "short",
+    "web.tintOwnMessages": false,
+    "threads.newPageHeading": true,
+    "threads.newPageQuestion": "What should we build",
+    "threads.newPageMark": false,
+    "threads.newPageWidth": 652,
+    "reviews.filesStartCollapsed": true,
+    "reviews.toolbar": "source",
+    "web.topBars": "open",
+    "web.threadStart": "top",
+    "web.workRow": "ruled",
+    "web.settingsRows": "bare",
+    "web.settingsControls": "switches",
+    "web.startHeading": "regular",
+    "web.terminalChrome": "floating"
+  }
+}

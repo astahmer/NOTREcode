@@ -569,6 +569,8 @@ const styles = {
     whiteSpace: 'nowrap',
     color: 'fg',
     paneTight: { display: 'none' },
+    // `web.modelNames: short` names the model by its last part alone; the short span below takes its place.
+    '[data-model-names="short"] &': { display: 'none' },
     phone: {
       minWidth: '40px',
       '&[data-part="chip-label"]': { display: 'inline' },
@@ -613,6 +615,7 @@ const styles = {
     whiteSpace: 'nowrap',
     color: 'fg',
     paneTight: { display: 'block' },
+    '[data-model-names="short"] &': { display: 'block', maxWidth: 'none' },
     phone: { '&[data-part="chip-short"]': { display: 'none' } },
     composerPaneBare: { position: 'absolute', width: '1px', minWidth: '1px', height: '1px', clipPath: 'inset(50%)' },
     composerTouchFull: { position: 'absolute', width: '1px', minWidth: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)' },

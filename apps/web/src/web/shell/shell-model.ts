@@ -11,6 +11,8 @@ import { LayoutMessage, LayoutModel } from '@notrecode/docklayout/ui/model'
 export { LayoutMessage, LayoutModel }
 import { SearchPin } from '@notrecode/runtime-contracts/search-pin'
 import { SearchPinMove } from '../views/search-pins.ts'
+import { SettingsNav } from '@notrecode/runtime-contracts/settings-category'
+import { KeymapResolved } from '@notrecode/runtime-contracts/keymap'
 import { PanelBadgeTone } from '@notrecode/runtime-contracts/ui'
 import { HotUpdate } from '@notrecode/runtime-contracts/serve-restart'
 import { Schema } from 'effect'
@@ -256,6 +258,8 @@ export const ShellModel = Schema.Struct({
   searchPins: Schema.Array(SearchPin),
   /** `web.phoneBar`, followed live: the phone bottom bar's places, `None` while unset (today's bar). */
   phoneBar: Schema.Option(PhoneBar),
+  /** `web.keymapPresets` / `web.keymapActive` / `web.keymapBindings`, followed live: the web surface's bindings, overrides first. */
+  keymap: KeymapResolved,
   /** `web.floatingPhoneLook`, followed live and loaded: the page wears the floating phone look. */
   phoneLook: Schema.Boolean,
   /** `web.clockStyle`, followed live: how every clock time writes its hour (the formatter holds the same value). */
@@ -278,6 +282,8 @@ export const ShellModel = Schema.Struct({
   panelNames: Schema.Record(Schema.String, Schema.String),
   /** Where Settings opens (`web.settingsOpensIn`): a tab (the default) or the dialog over the page. */
   settingsOpensIn: Schema.Literals(['tab', 'overlay']),
+  /** What Settings draws around a section (`web.settingsChrome`) and its list arranged by hand (`web.settingsNav`). */
+  settingsLook: Schema.Struct({ chrome: Schema.Literals(['full', 'crumb']), nav: SettingsNav }),
   /** The boot address names a Settings section: it opens once `web.settingsOpensIn` says where, not before. */
   settingsRestoring: Schema.Boolean,
   /** Every plugin's settings and which differ from the defaults, read while Settings shows: what its search reads. */
@@ -548,6 +554,8 @@ export const ShellMessage = UiSchema.TaggedEnum({
   MovedSearchPin: { move: SearchPinMove },
   /** `web.phoneBar` and `web.search`, followed live: the phone bar's places (`None` while unset) and where Search opens on a phone. */
   ReceivedPhoneBar: { phoneBar: Schema.Option(PhoneBar), search: Schema.Literals(['palette', 'screen']) },
+  /** `web.keymapPresets` / `web.keymapActive` / `web.keymapBindings`, followed live: the web surface's bindings. */
+  ReceivedKeymap: { keymap: KeymapResolved },
   /** `web.floatingPhoneLook`, followed live: sent once the look's own code is there, or gone. */
   ReceivedPhoneLook: { on: Schema.Boolean },
   /** `web.clockStyle`, followed live: sent after the formatter took the style, so the page draws its clock times again. */
@@ -573,6 +581,7 @@ export const ShellMessage = UiSchema.TaggedEnum({
   ClosedQuickActionReplace: {},
   OpenedSettings: {},
   ReceivedSettingsPlacement: { opensIn: Schema.Literals(['tab', 'overlay']) },
+  ReceivedSettingsLook: { chrome: Schema.Literals(['full', 'crumb']), nav: SettingsNav },
   ReceivedRegionLayout: { layout: RegionLayout },
   /** `page.status.move`: a status bar item goes before another one (`''`: last), as a drag between them does. */
   MovedStatusItem: { item: Schema.String, before: Schema.String },
@@ -623,6 +632,8 @@ export const ShellMessage = UiSchema.TaggedEnum({
   /** Settings leaves its dialog and becomes a panel (a tab that splits, moves and docks). */
   OpenedSettingsTab: {},
   ToggledSettingsSize: {},
+  /** Settings' Restore defaults: these settings go back to their defaults. */
+  RestoredSettings: { keys: Schema.Array(Schema.String) },
   /** Close the tab showing the thread a subscription names (the archived one). */
   ClosedThreadTabs: { threads: Schema.Array(Schema.String) },
   /** The composer card whose model seat (a plugin's `thread.composer.end` item) has its picker open; `''`: none. */

@@ -37,10 +37,15 @@ const styles = {
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: 'border',
-    borderRadius: 'lg',
+    // A dialog's corner, like the page dialog's: the same 6 px as a popover on the flat scale, rounder where a theme says.
+    borderRadius: 'xl',
     backgroundColor: 'bg-raised',
     boxShadow: 'popover',
     '&[data-expanded="true"]': { maxWidth: 'calc(100vw - 2rem)', height: 'calc(100dvh - 2rem)' },
+    // `web.settingsFrame: wide`: the window's size but a 32 px margin, whatever Expand says.
+    '[data-settings-frame="wide"] &': { maxWidth: 'calc(100vw - 4rem)', height: 'calc(100dvh - 4rem)', maxHeight: 'calc(100dvh - 4rem)' },
+    // `web.settingsChrome: crumb`: the section list and the section reach the popup's edges; the crumb line is the head.
+    '[data-settings-chrome="crumb"] &': { padding: 0, overflow: 'hidden' },
     // A phone's dialog is the sheet itself: the box a person and an assistive tool read as the dialog has to be the one
     // that covers the screen, which it did not while the sheet alone was the fixed layer and the popup stayed a 50 px
     // card in the middle. Expand has nothing left to grow into on a phone, so the expanded rule does not shrink it.
@@ -53,6 +58,8 @@ const styles = {
       borderWidth: 0,
       borderRadius: 0,
       '&[data-expanded="true"]': { maxWidth: '100vw', height: '100dvh' },
+      // The wide frame's 32 px margin is a desktop rule: on a phone it left the sheet a clipped box in the corner.
+      '[data-settings-frame="wide"] &': { maxWidth: '100vw', height: '100dvh', maxHeight: '100dvh' },
     },
   }),
   // The dialog's content: a vertical section list beside the shown section on a wide screen, one full-screen list or
@@ -72,12 +79,16 @@ const styles = {
       paddingInline: 2,
       $raw: { paddingTop: 'max(16px, env(safe-area-inset-top))', paddingBottom: 'max(16px, env(safe-area-inset-bottom))' },
       gap: 1,
+      '[data-settings-chrome="crumb"] &': { paddingInline: 0, paddingTop: 0, paddingBottom: 0 },
     },
+    '[data-settings-chrome="crumb"] &': { height: '100%', maxHeight: 'none', gap: 0, paddingTop: 0, paddingBottom: 0, paddingInline: 0 },
   }),
-  head: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }),
-  title: css.class({ margin: 0, fontSize: 'lg', fontWeight: 'semibold' }),
+  // Under `web.settingsChrome: crumb` the section's crumb line names Settings and closes it: the title stays for the
+  // dialog's name only.
+  head: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', '[data-settings-chrome="crumb"] &': { display: 'none' } }),
+  title: css.class({ margin: 0, fontSize: 'lg', fontWeight: 'semibold', '[data-settings-frame="wide"] &': { fontSize: 'sm', fontWeight: 'medium' } }),
   /** Expand and Open as tab: a phone's sheet already fills the screen, and it has one tab at a time. */
-  wider: css.class({ display: 'contents', phone: { display: 'none' } }),
+  wider: css.class({ display: 'contents', phone: { display: 'none' }, '[data-settings-frame="wide"] &': { display: 'none' } }),
 }
 
 const settingsTitleId = 'settings-title'

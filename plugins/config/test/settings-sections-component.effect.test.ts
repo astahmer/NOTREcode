@@ -37,6 +37,7 @@ const facts = (seed: Partial<SettingsSectionsFacts> = {}): SettingsSectionsFacts
   selected: 'general',
   activeLabel: 'General',
   phone: false,
+  chrome: 'full',
   pushed: false,
   asked: [],
   ...seed,
@@ -101,6 +102,9 @@ describe('web: Settings sections island', () => {
         .toHaveAttribute('aria-pressed', 'true')
         .expect(Locator.attr('data-settings-origin-filter', 'harness'))
         .toHaveText('NOTREcode2')
+        // The switch sits in its own wrapper, which `web.settingsFrame: wide` hides.
+        .expect(Locator.attr('data-part', 'settings-origins'))
+        .toHaveText(/^All.*NOTREcode.*Plugins/u)
         .expect(Locator.attr('id', 'settings-section-back'))
         .toBeAbsent()
     }),
@@ -175,6 +179,33 @@ describe('web: Settings sections island', () => {
       phone.expect(Locator.attr('id', 'settings-sections-filter')).toBeAbsent().expect(row('general')).toExist()
       const wide = yield* opened()
       wide.expect(Locator.attr('id', 'settings-sections-filter')).toExist()
+    }),
+  )
+
+  /** NOTREt3 third pass (^n3t3s3wp): t3code's settings list, one "Search" with its `/`, no origin switch, an icon rail on a phone. */
+  it.effect('the crumb chrome keeps one Search with its / and no origin switch; a phone shows an icon rail that opens in place', () =>
+    Effect.gen(function* () {
+      const wide = yield* opened({ chrome: 'crumb', groups: [{ ...facts().groups[0]!, title: '' }, facts().groups[1]!] })
+      const filter = Locator.attr('id', 'settings-sections-filter')
+      wide
+        .expect(filter)
+        .toHaveAttribute('placeholder', 'Search')
+        .expect(filter)
+        .toHaveAttribute('aria-keyshortcuts', '/')
+        .expect(Locator.attr('data-settings-origin-filter', 'all'))
+        .toBeAbsent()
+        .expect(Locator.text('Data'))
+        .toExist()
+      wide.keydown(row('general'), '/').expectHas(HtmlCommand.Focus).resolve(HtmlCommand.Focus, { found: true })
+      const phone = yield* opened({ chrome: 'crumb', phone: true })
+      phone
+        .expect(Locator.attr('data-settings-group-toggle', 'Data'))
+        .toBeAbsent()
+        .expect(row('usage'))
+        .toHaveAttribute('aria-label', 'Usage')
+        .expect(Locator.attr('data-settings-origin-filter', 'all'))
+        .toBeAbsent()
+      phone.keydown(row('usage'), 'Enter').emitted(SettingsSectionsEvents.Opened({ value: 'usage', push: false }))
     }),
   )
 

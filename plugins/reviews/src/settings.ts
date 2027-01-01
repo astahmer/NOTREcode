@@ -27,6 +27,15 @@ export const ReviewsSettings = Schema.Struct({
   markViewedOnScroll: Schema.optionalKey(Schema.Boolean).annotate({
     description: 'The Review panel marks a file viewed once its end scrolls past the top, as reading it through. Default false.',
   }),
+  /** The Review panel draws each file folded to its head until it is opened. Default false. */
+  filesStartCollapsed: Schema.optionalKey(Schema.Boolean).annotate({
+    description: 'The Review panel draws each file folded to its head until you open it; opening one shows its lines. Default false.',
+  }),
+  /** The Review panel's top: GitHub's file count and progress, or t3code's Diff tab over a `Changes vs main` row. Default progress. */
+  toolbar: Schema.optionalKey(Schema.Literals(['progress', 'source'])).annotate({
+    description:
+      'The top of the Review panel: `progress` shows the file count, how many you viewed and the totals; `source` shows a Diff tab over a row naming what the changes are compared against (`Changes vs main`) and the totals. Default progress.',
+  }),
   /** Largest patch a review keeps, in bytes. Default 60000. */
   maxPatchBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 5_000_000 }))).annotate({
     description: 'Largest patch a review keeps, in bytes. Default 60000.',

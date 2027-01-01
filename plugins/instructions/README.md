@@ -7,8 +7,9 @@ Instruction-file discovery (plan 11, G1): which `AGENTS.md`, `CLAUDE.md` and rul
 1. Operations (contracts in `@notrecode/instructions/contracts`, re-exported from `.`):
    1. `instructions.resolve` (query): `{ cwd, paths?, workspaceRoot?, model?, files? }` → `{ workspaceRoot, documents }`. Each document is `{ path, scope: global | project | directory, content, reason, hash, applyTo?, matched?, tools? }`. `files: false` answers only the documents plugins add and touches no file: a CLI turn asks that way, since the CLI reads its instruction files itself. `tools` names the operations a contributed text asks its reader to call; an agent that cannot call them is not given the document.
    2. `instructions.list` (query): same input → `{ workspaceRoot, entries, diagnostics }`. Every file considered, without content, with status `Loaded`, `NotApplicable` (an `applyTo` rule nothing matched) or `Skipped { problem, recovery }`, plus frontmatter, hash, size and `fromCache`.
-   3. Error `InstructionsError { message, hint }` for a relative or missing `cwd`, or a `cwd` outside `workspaceRoot`.
-2. Plugin: `instructionsPlugin(options?)`, implementing both operations. Its setup needs `FileSystem` and `Path` (provide `NodeServices.layer` at the entry point).
+   3. `instructions.init` (mutation): `{ threadId, overwrite? }` → `{ threadId, path, status: 'started' | 'preview', runId?, messageId?, hint? }`. Starts a turn on the thread with the `/init` prompt (adapted from OpenAI Codex's, Apache-2.0) that inspects the project and writes `AGENTS.md` at its workspace root. When `AGENTS.md` already exists it starts no turn and returns the preview; only `overwrite: true` starts the turn that rewrites it. Exposed on every channel and bound as `/init` in the TUI and the REPL.
+   4. Error `InstructionsError { message, hint }` for a relative or missing `cwd`, a `cwd` outside `workspaceRoot`, or a thread with no folder.
+2. Plugin: `instructionsPlugin(options?)`, implementing the operations. Its setup needs `FileSystem` and `Path` (provide `NodeServices.layer` at the entry point).
 3. Helper: `describeReason(document)`, one line saying why a document loaded, for `explain`-style views.
 
 ## Usage

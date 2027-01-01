@@ -157,6 +157,16 @@ export const Dock = Schema.Struct({
   lifted: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
   /** A second group sharing the dock's height; omitted means the dock shows one group. Its rail items have no folders. */
   stack: Schema.optionalKey(DockStack),
+  /**
+   * `false`: the dock draws no rail, only its list (t3code's thread sidebar), and nothing while folded; its toggle, a
+   * key or the palette brings it back. Omitted means the rail shows.
+   */
+  rail: Schema.optionalKey(Schema.Boolean),
+  /**
+   * `false`: the dock's list draws no group header (title, grip, menu): its panel is the whole column, as t3code's thread
+   * sidebar; the area's top bar keeps the hide button. Omitted means the header shows.
+   */
+  header: Schema.optionalKey(Schema.Boolean),
 })
 export type Dock = typeof Dock.Type
 
@@ -181,6 +191,11 @@ export const BottomDock = Schema.Struct({
   collapsed: Schema.Boolean,
   height: Schema.Number.check(Schema.isBetween(bottomHeightBounds)),
   maximized: Schema.optionalKey(Schema.Boolean),
+  /**
+   * `false`: the bottom dock's list draws no group header (tab strip, maximize and hide): its panel is the whole strip, as
+   * t3code's terminal drawer is; the panel carries its own controls. Omitted means the header shows.
+   */
+  header: Schema.optionalKey(Schema.Boolean),
 })
 export type BottomDock = typeof BottomDock.Type
 
@@ -238,6 +253,11 @@ const LayoutFields = Schema.Struct({
   docks: Schema.optionalKey(Docks),
   /** The area under the tree. Omitted means empty. */
   bottom: Schema.optionalKey(BottomDock),
+  /**
+   * `false`: the stage's groups draw no tab strip, only their active panel (one main column, as t3code shows a thread);
+   * floating groups and the bottom dock keep theirs. Omitted means every group shows its tabs.
+   */
+  tabs: Schema.optionalKey(Schema.Boolean),
   /**
    * Whether this layout shows the project scope columns (views-and-projects VP4): the project bubbles and the project's
    * apps, which choose the project of the panels that follow it. Omitted means off.

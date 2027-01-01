@@ -30,7 +30,7 @@ export const UsageTab = Schema.Literals(['overview', 'quota', 'requests', 'tools
 export type UsageTab = typeof UsageTab.Type
 
 /** The range presets, dshfiles' four, and `custom`: a span back from now (`last`) or its own two days. */
-const UsageRange = Schema.Literals(['today', '7d', '30d', '1y', 'custom'])
+const UsageRange = Schema.Literals(['today', '7d', '30d', '90d', '1y', 'custom'])
 type UsageRange = typeof UsageRange.Type
 
 /** A day as the date input writes it: `2026-12-05`. */
@@ -45,6 +45,9 @@ const Span = Schema.String.check(Schema.isPattern(/^[1-9]\d{0,3}(?:m|h|d|w|mo|y)
 
 /** What the usage-over-time chart and the calendar measure. */
 export const UsageMetric = Schema.Literals(['cost', 'tokens', 'requests'])
+
+/** What `page.usage.show` asks for: the overview measuring cost or tokens, the limits (Quota tab), or a window. */
+export const UsageShowChoice = Schema.Literals(['cost', 'tokens', 'limits', 'day', 'week', 'month', 'quarter'])
 export type UsageMetric = typeof UsageMetric.Type
 
 /** What "Where it went" splits the window by. */
@@ -235,10 +238,10 @@ const dayValue = (at: number) => {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 }
 
-const presetDays = { today: 1, '7d': 7, '30d': 30, '1y': 365 } as const
+const presetDays = { today: 1, '7d': 7, '30d': 30, '90d': 90, '1y': 365 } as const
 
 /** The span Custom opens on for each preset, so picking Custom keeps the window on screen. */
-const presetSpans = { today: '24h', '7d': '7d', '30d': '30d', '1y': '1y', custom: '7d' } as const
+const presetSpans = { today: '24h', '7d': '7d', '30d': '30d', '90d': '90d', '1y': '1y', custom: '7d' } as const
 
 const spanPattern = /^([1-9]\d{0,3})(mo|m|h|d|w|y)$/
 
@@ -422,6 +425,8 @@ export const UsageMessage = UiSchema.TaggedEnum({
   ChoseAccount: { account: Schema.String },
   ChoseQuotaView: { view: QuotaView },
   ChoseMetric: { metric: UsageMetric },
+  /** A key chord's `page.usage.show` reached this page (`panel`: the focused panel it names). */
+  Heard: { panel: Schema.String, choice: UsageShowChoice },
   ChoseShare: { share: UsageShareBy },
   ChoseCacheGroup: { group: UsageCacheGroup },
   ToggledMoreNumbers: {},
@@ -770,6 +775,9 @@ export const SeedDays = Command.make('usage/SeedDays', { args: { filters: UsageF
   }),
 )
 
+/** The panel id as a scope: ids stay valid in an element id. */
+const scopeOf = (panel: string) => panel.replace(/[^\w-]/gu, '-')
+
 /**
  * The panel this page is drawn in, as an id suffix (`''` outside a panel). The kit's selects and popovers find their
  * trigger by DOM id, so with two Usage panels open a fixed `usage-purpose` opened the first panel's list from the second.
@@ -779,7 +787,7 @@ export const ReadInstance = Command.make('usage/ReadInstance', { args: {} }, () 
     const found = yield* Effect.serviceOption(IslandInstance)
     const params = yield* Effect.serviceOption(IslandParams)
 
-    const scope = Option.match(found, { onNone: () => '', onSome: instance => instance.id.replace(/[^\w-]/gu, '-') })
+    const scope = Option.match(found, { onNone: () => '', onSome: instance => scopeOf(instance.id) })
     const account = Option.match(params, { onNone: () => '', onSome: given => given['account'] ?? '' })
     return account === '' ? UsageMessage.Placed({ scope }) : UsageMessage.Placed({ scope, account })
   }),
@@ -863,4 +871,5 @@ export class UsageUrl {
   static readonly toolsKey = toolsKey
   static readonly sortsOf = sortsOf
   static readonly scopedId = scopedId
+  static readonly scopeOf = scopeOf
 }

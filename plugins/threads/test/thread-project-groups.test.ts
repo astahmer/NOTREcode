@@ -59,6 +59,23 @@ describe('thread list project groups', () => {
     )
   })
 
+  it('leads with pinned projects, puts archived ones after the active ones, and keeps the projectless last', () => {
+    const groups = ThreadRow.projectGroups(
+      [thread('a', '/work/beta', 5), thread('b', null, 9)],
+      [],
+      'recent',
+      ['/work/alpha', '/work/beta', '/work/gamma'],
+      undefined,
+      undefined,
+      ['/work/gamma'],
+      ['/work/alpha'],
+    )
+    assert.deepStrictEqual(
+      groups.map(group => group.key),
+      ['/work/gamma', '/work/beta', '/work/alpha', ''],
+    )
+  })
+
   it('heads two folders of the same name with the parent that tells them apart', () => {
     const groups = ThreadRow.projectGroups(
       [thread('a', '/home/me/a/project', 5), thread('b', '/home/me/b/project', 4), thread('c', '/home/me/dev/harness', 3)],

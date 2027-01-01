@@ -666,6 +666,13 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
     return panel === undefined ? [] : [FocusSelector.make({ selector: tabSelector(panel.id, model.phone) })]
   }
 
+  /** Showing the bottom panel focuses it, so a phone (which shows the focused group) draws it. */
+  const toggledBottom = (layout: Layout, options: { readonly collapsed?: boolean } = {}): Layout => {
+    const before = Layouts.bottomOf(layout)
+    const next = Layouts.toggleBottom(layout, options)
+    return before.group !== null && before.collapsed ? Layouts.focusGroup(next, { group: before.group }) : next
+  }
+
   const keyCommand = (layout: Layout, command: KeyCommand): Layout => {
     switch (command) {
       case 'focusNext':
@@ -702,7 +709,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       case 'toggleRight':
         return Layouts.toggleDock(layout, { side: 'right' })
       case 'toggleBottom':
-        return Layouts.toggleBottom(layout, {})
+        return toggledBottom(layout)
       case 'reopenTab':
       case 'focus':
         return layout
@@ -1233,8 +1240,13 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
             sizes: [Layouts.docksOf(model.layout)[message.side].stack?.split ?? 0.5],
           }),
         }),
-      ToggledBottom: () => commit({ ...model, menu: null }, Layouts.toggleBottom(model.layout, {})),
-      MaximizedBottom: () => commit({ ...model, menu: null }, Layouts.maximizeBottom(model.layout, {})),
+      ToggledBottom: () => commit({ ...model, menu: null }, toggledBottom(model.layout)),
+      MaximizedBottom: () => {
+        const bottom = Layouts.bottomOf(model.layout)
+        const layout = Layouts.maximizeBottom(model.layout, {})
+        const shown = Layouts.bottomOf(layout)
+        return commit({ ...model, menu: null }, bottom.collapsed && shown.group !== null ? Layouts.focusGroup(layout, { group: shown.group }) : layout)
+      },
       PressedBottomSplitter: message =>
         step({
           ...model,

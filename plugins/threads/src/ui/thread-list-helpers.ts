@@ -225,7 +225,8 @@ const orderProjects = (
  * `project: null`, so one group holds them until the create path records a project). A collapsed key hides only its
  * own rows; rows are drawn in the order `sort` names inside a group. Two folders with the same name are told apart by
  * the shortest parent suffix that does it, and the key stays the path a collapse remembers. A `known` project with no
- * thread yet (t3code's sidebar: a folder just added) still gets its group, empty.
+ * thread yet (t3code's sidebar: a folder just added) still gets its group, empty. Pinned projects lead the groups,
+ * archived ones come after the active ones, and the projectless group is always last.
  */
 const projectGroups = (
   threads: ReadonlyArray<Thread>,
@@ -234,6 +235,8 @@ const projectGroups = (
   known: ReadonlyArray<string> = [],
   naming: CreatorNaming = unnamed,
   standing: ProjectStanding = noStanding,
+  pinned: ReadonlyArray<string> = [],
+  archived: ReadonlyArray<string> = [],
 ): ReadonlyArray<ThreadProjectGroup> => {
   const byKey = new Map<string, Array<Thread>>(known.map(project => [project, []]))
   for (const thread of threads) {
@@ -249,7 +252,15 @@ const projectGroups = (
     threads: orderThreads(items, sort, naming),
     collapsed: collapsed.includes(key),
   }))
-  return orderProjects(groups, sort, standing)
+  const ordered = orderProjects(groups, sort, standing)
+  if (pinned.length === 0 && archived.length === 0) return ordered
+  // Pinned projects lead, archived ones follow the active ones, the projectless group stays last.
+  const rank = (key: string) => {
+    if (key === '') return 3
+    if (archived.includes(key)) return 2
+    return pinned.includes(key) ? 0 : 1
+  }
+  return ordered.toSorted((left, right) => rank(left.key) - rank(right.key))
 }
 
 /**

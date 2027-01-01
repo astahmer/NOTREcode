@@ -13,7 +13,7 @@ const settings = (keys: ReadonlyArray<string>) => readSettings(keys).pipe(Effect
 const projects = KernelClient.use(client => client.invoke(projectsList, {}, { maxAge: 5_000 })).pipe(Effect.map(answer => answer.projects))
 
 const phoneHeaderKey = 'threads.phoneHeader'
-const phoneHeaderOnce = settings([phoneHeaderKey]).pipe(Effect.map(([value]) => (value === 'project' ? ('project' as const) : ('title' as const))))
+const phoneHeaderOnce = settings([phoneHeaderKey]).pipe(Effect.map(([value]) => (value === 'project' || value === 'crumb' ? value : ('title' as const))))
 
 const edgeBandsKey = 'threads.edgeBands'
 const decodeEdgeBands = Schema.decodeUnknownOption(Schema.Array(Schema.String))
@@ -23,9 +23,22 @@ const ThreadFolder = Schema.Struct({ project: Schema.NullOr(Schema.String) })
 
 /** What the new page's heading, a phone thread's header and the jump row read of the settings, apart from the panel that draws them. */
 export const PageHeads = {
-  /** `threads.newPageHeading` and `threads.newPageTint`: both off when the server cannot say. */
+  /**
+   * `threads.newPageHeading`, `threads.newPageTint` and the heading's question, mark and width: both off, and the
+   * defaults, when the server cannot say.
+   */
   newPageSettings: Stream.fromEffect(
-    settings(['threads.newPageHeading', 'threads.newPageTint']).pipe(Effect.map(([heading, tint]) => ({ heading: heading === true, tint: tint === true }))),
+    settings(['threads.newPageHeading', 'threads.newPageTint', 'threads.newPageQuestion', 'threads.newPageMark', 'threads.newPageWidth']).pipe(
+      Effect.map(([heading, tint, question, mark, width]) => ({
+        heading: heading === true,
+        tint: tint === true,
+        look: {
+          question: typeof question === 'string' && question !== '' ? question : 'What should change',
+          mark: mark !== false,
+          width: typeof width === 'number' && width > 0 ? width : 0,
+        },
+      })),
+    ),
   ),
   /** The projects' pictures by folder. A server that cannot say leaves every project its badge. */
   newPagePictures: Stream.fromEffect(projects.pipe(Effect.map(all => Object.fromEntries(all.map(project => [project.path, project.image]))))).pipe(

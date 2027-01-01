@@ -126,6 +126,9 @@ const tuiSettings = Effect.fn('tui settings')(function* (options: ThinTuiOptions
     options: parsed.options,
     mouse: mouseEnabled({ flag: parsed.options.mouse, setting: file.mouse, env: settings }),
     statusItems: file.statusItems,
+    statusLine: file.statusLine,
+    terminalTitle: file.terminalTitle,
+    vim: file.vim ?? false,
   })
 })
 
@@ -157,6 +160,10 @@ export const runThinTui = Effect.fn('thin tui run')(function* (
         color: settings.value.options.color,
         mouse: settings.value.mouse,
         statusItems: settings.value.statusItems,
+        statusLine: settings.value.statusLine,
+        terminalTitle: settings.value.terminalTitle,
+        project: target.value.project,
+        vim: settings.value.vim,
         input: processInput,
       })
       yield* tui.pipe(Effect.provide(rawTerminal))
@@ -237,12 +244,17 @@ export const runLocalTui = (
       )
       const remember = yield* rememberFrames({ home: settings.value.options.home, env, target: undefined })
       const connection = localLoop.connection(booted)
+      const project = yield* projectPath.pipe(Effect.orElseSucceed(() => ''))
       const loop = runTui({
         connection,
         place: 'local',
         color: settings.value.options.color,
         mouse: settings.value.mouse,
         statusItems: settings.value.statusItems,
+        statusLine: settings.value.statusLine,
+        terminalTitle: settings.value.terminalTitle,
+        project,
+        vim: settings.value.vim,
         input: processInput,
         onFrame: (frame, model) => Effect.andThen(Deferred.succeed(drew, undefined), remember(frame, model)),
       }).pipe(Effect.provide(rawTerminal))

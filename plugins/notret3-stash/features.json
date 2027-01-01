@@ -1,0 +1,57 @@
+{
+  "plugin": "notret3-stash",
+  "features": [
+    {
+      "id": "prompt-stash",
+      "title": "Mod+S stashes a composer draft and recalls the newest one in an empty box",
+      "summary": "The prompt stash keeps each person's unsent composer drafts and attachments as a stack on the server: in a non-empty message box the typed command stashes the text and attachments and clears the box, in an empty box it restores the newest stashed draft with its image tokens intact, and Up/Down in an empty box walk the thread's sent prompts. Nothing is sent. The plugin is off until the NOTREt3 pack turns it on; the t3code keymap preset binds Mod+S to page.notret3stash.stash.",
+      "surfaces": [],
+      "operations": ["composerStash.push", "composerStash.take"],
+      "settings": [
+        "notret3-stash.enabled",
+        "notret3-stash.maxEntries",
+        "notret3-stash.maxTextCharacters",
+        "notret3-stash.maxAttachmentCharacters",
+        "notret3-stash.maxAttachments"
+      ],
+      "vision": ["16.127"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/notret3-stash/test/stash.test.ts",
+          "test": "stashes a person’s draft and attachments as the newest entry, and recall takes the newest first"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notret3-stash/test/stash.test.ts",
+          "test": "each person has their own stack, and an agent acting for the owner is refused"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notret3-stash/test/stash.test.ts",
+          "test": "a draft over a limit is refused with a hint naming the setting and never quotes its text"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notret3-stash/test/stash.test.ts",
+          "test": "keeps at most maxEntries, dropping the oldest, and never sends anything"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notret3-stash/test/ui.effect.test.ts",
+          "test": "stashes the focused composer draft and attachments, clears the box and never sends"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notret3-stash/test/ui.effect.test.ts",
+          "test": "an empty box takes the newest stashed draft back, and an empty stash says how to fill it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notret3-stash/test/ui.effect.test.ts",
+          "test": "the commands call the stash operations with the composer’s draft and report failures as a toast"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "name": "@notrecode/notret3-sidebar",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
+    "./ui-metadata": "./src/ui-metadata.ts",
+    "./rows": "./src/rows.ts",
+    "./ui/sidebar": "./src/ui/sidebar.ts"
+  },
+  "dependencies": {
+    "@effect/ui": "catalog:",
+    "@notrecode/design": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
+    "effect": "catalog:"
+  },
+  "notrecode": {
+    "id": "notret3-sidebar"
+  }
+}

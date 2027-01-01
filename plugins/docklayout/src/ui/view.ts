@@ -640,6 +640,8 @@ const styles = {
     '&[data-folded]': { position: 'relative' },
     // DSH's sidebar has no right edge: its own fill against the stage's draws the line (owner round 11).
     '&[data-wb-dock-top="left"]:not([data-folded])': { borderRightWidth: 0 },
+    // `web.topBars: open`: the title row of a desktop app, 52 px tall and drawn by its fill alone, no line under it.
+    '[data-top-bars="open"] &': { minHeight: '52px', borderBottomWidth: 0 },
   }),
   dockRow: css.class({ display: 'flex', flex: '1 1 auto', minHeight: 0 }),
   dockList: css.class({
@@ -650,6 +652,13 @@ const styles = {
     minWidth: 0,
     minHeight: 0,
     backgroundColor: 'bg-sidebar',
+  }),
+  // A dock without a rail (`rail: false`) keeps the rail foot's controls (Settings, the theme, the launchers) as one row
+  // under its list, t3code's sidebar foot: the host's foot, laid flat.
+  dockFoot: css.class({
+    display: 'flex',
+    flex: 'none',
+    '& > *': { gridAutoFlow: 'column', gridTemplateColumns: 'none', justifyContent: 'start', width: '100%' },
   }),
   dockHeader: css.class({
     display: 'flex',
@@ -1881,13 +1890,18 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       placement: {
         readonly floating?: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
         readonly maximized?: boolean
-        /** The bottom dock's group: its strip ends with Maximize or Restore, and Hide. */
-        readonly bottom?: { readonly maximized: boolean }
+        /** The bottom dock's group: its strip ends with Maximize or Restore, and Hide; `header: false` draws no strip. */
+        readonly bottom?: { readonly maximized: boolean; readonly header: boolean }
       },
     ): Out => {
       const panel = model.layout.panels[group.active]
       const floating = placement.floating
       const titleRow = panel === undefined ? undefined : titleActionsOf(panel, actionBudget.title)
+      // A layout without tab strips (`tabs: false`) draws the stage's groups as their panel alone; floating groups and the
+      // bottom dock keep theirs, and the folded sidebar's lead keeps its row.
+      const lead = stageLead !== null && floating === undefined && group.id === topLeftGroup ? stageLead : null
+      const stripless = model.layout.tabs === false && floating === undefined && placement.bottom === undefined
+      const bottomHeader = placement.bottom === undefined || placement.bottom.header
       const header = h.div
         .class(styles.header)
         // VS Code's empty tab bar: a right click beside the tabs opens the group's menu, never the browser's.
@@ -1906,44 +1920,50 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         )
         .attr('data-maximized', placement.maximized === true ? '' : undefined)
         .attr('aria-label', panel === undefined ? 'Empty group' : `${titleOf(panel)} group`)
+        .attr('data-wb-stripless', stripless ? '' : undefined)
         .children(
-          (floating === undefined
-            ? header
-            : header.on('pointerdown', pointer =>
-                pointer.button === 0 ? wrap(LayoutMessage.PressedFloating({ group: group.id, x: pointer.x, y: pointer.y })) : undefined,
-              )
-          ).children(
-            // Folded, the compact group leads the top-left strip: what used to be a padding that pushed the tabs past the
-            // open sidebar's width.
-            ...(stageLead !== null && floating === undefined && group.id === topLeftGroup ? [stageLead] : []),
-            h.div
-              .class(styles.stripArea)
-              .attr('data-wb-strip', group.id)
-              .children(
+          stripless
+            ? lead !== null && header.attr('data-wb-strip', group.id).children(lead)
+            : !bottomHeader
+              ? null
+              : (floating === undefined
+                  ? header
+                  : header.on('pointerdown', pointer =>
+                      pointer.button === 0 ? wrap(LayoutMessage.PressedFloating({ group: group.id, x: pointer.x, y: pointer.y })) : undefined,
+                    )
+                ).children(
+                // Folded, the compact group leads the top-left strip: what used to be a padding that pushed the tabs past the
+                // open sidebar's width.
+                ...(lead === null ? [] : [lead]),
                 h.div
-                  .attr('role', 'tablist')
-                  .class(styles.strip)
-                  .attr('data-wb-tabs', group.id)
-                  .attr('aria-label', 'Tabs')
-                  .style({ position: 'relative' })
+                  .class(styles.stripArea)
+                  .attr('data-wb-strip', group.id)
                   .children(
-                    group.panels.flatMap(id => {
-                      const entry = model.layout.panels[id]
-                      return entry === undefined ? [] : [tab(group, entry)]
-                    }),
+                    h.div
+                      .attr('role', 'tablist')
+                      .class(styles.strip)
+                      .attr('data-wb-tabs', group.id)
+                      .attr('aria-label', 'Tabs')
+                      .style({ position: 'relative' })
+                      .children(
+                        group.panels.flatMap(id => {
+                          const entry = model.layout.panels[id]
+                          return entry === undefined ? [] : [tab(group, entry)]
+                        }),
+                      ),
+                    inputs.newTab !== false && newTabButton(group, false),
                   ),
-                inputs.newTab !== false && newTabButton(group, false),
+                h.div
+                  .class(styles.actions)
+                  .on('pointerdown', focusOnly(group.id))
+                  .children(groupMenu(group, floating !== undefined), placement.bottom !== undefined && bottomControls(placement.bottom)),
               ),
-            h.div
-              .class(styles.actions)
-              .on('pointerdown', focusOnly(group.id))
-              .children(groupMenu(group, floating !== undefined), placement.bottom !== undefined && bottomControls(placement.bottom)),
-          ),
           h.div
             .attr('role', 'tabpanel')
             .attr('id', `wb-panel-${group.id}`)
             .class(styles.body)
-            .attr('aria-labelledby', `wb-tab-${group.active}`)
+            .attr('aria-labelledby', stripless || !bottomHeader ? undefined : `wb-tab-${group.active}`)
+            .attr('aria-label', (stripless || !bottomHeader) && panel !== undefined ? titleOf(panel) : undefined)
             .attr('data-wb-body', group.active)
             // The kind the body draws: what a page reader (Inspect's picker) names when a press lands in no slot item.
             .attr('data-wb-kind', panel?.kind)
@@ -2020,7 +2040,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                 },
                 { preventDefault: true },
               ),
-          groupView(group, { bottom: { maximized } }),
+          groupView(group, { bottom: { maximized, header: bottom.header !== false } }),
         )
     }
 
@@ -2476,6 +2496,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       readonly size: number
       readonly stacked: boolean
       readonly hideButton: boolean
+      /** `false` when the dock says `header: false`: the pane is its panel alone. */
+      readonly header: boolean
     }): Out => {
       const { side, group, shown } = options
       const title = titleOf(shown)
@@ -2492,73 +2514,74 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         .attr('data-active-group', String(model.layout.active === group.id))
         .attr('aria-label', `${title} sidebar`)
         .children(
-          h.div
-            .class(styles.dockHeader)
-            .attr('data-wb-dock-header', side)
-            // JetBrains' tool-window title: a right click opens the sidebar's own menu, Hide the sidebar in it (its rail icon's
-            // own menu and × hide the view from the rail).
-            .attr('data-menu-point', openedAt(model.menu === menuKey))
-            .on('contextmenu', rightClicked(menuKey), { preventDefault: true })
-            .children(
-              h.span
-                .class(styles.dockHandle, grabHandle)
-                .attr('data-wb-dock-handle', '')
-                .attr('aria-hidden', 'true')
-                .on('pointerdown', pointer =>
-                  pointer.button === 0 ? wrap(LayoutMessage.PressedTab({ panel: shown.id, x: pointer.x, y: pointer.y, button: 0 })) : undefined,
-                )
-                .children(h.span.class(gripGlyph).attr('data-grip-glyph', ''), inputs.tabLabel?.(shown) ?? h.span.class(styles.grow).children(title)),
-              h.div.class(styles.actions).children(
-                panelActions.shown.map(actionButton),
-                h.button
-                  .attr('type', 'button')
-                  .class(styles.iconButton)
-                  .attr('id', `wb-menu-${group.id}-button`)
-                  .attr('aria-label', 'Sidebar actions')
-                  .attr('aria-haspopup', 'menu')
-                  .attr('aria-expanded', String(model.menu === menuKey))
-                  .attr('data-wb-menu', group.id)
-                  .on('click', wrap(LayoutMessage.ToggledMenu({ menu: menuKey })))
-                  .children(glyph('more')),
-                // The area's top bar, when there is one, owns the hide button (DSH draws one, at the top left).
-                options.hideButton &&
+          options.header &&
+            h.div
+              .class(styles.dockHeader)
+              .attr('data-wb-dock-header', side)
+              // JetBrains' tool-window title: a right click opens the sidebar's own menu, Hide the sidebar in it (its rail icon's
+              // own menu and × hide the view from the rail).
+              .attr('data-menu-point', openedAt(model.menu === menuKey))
+              .on('contextmenu', rightClicked(menuKey), { preventDefault: true })
+              .children(
+                h.span
+                  .class(styles.dockHandle, grabHandle)
+                  .attr('data-wb-dock-handle', '')
+                  .attr('aria-hidden', 'true')
+                  .on('pointerdown', pointer =>
+                    pointer.button === 0 ? wrap(LayoutMessage.PressedTab({ panel: shown.id, x: pointer.x, y: pointer.y, button: 0 })) : undefined,
+                  )
+                  .children(h.span.class(gripGlyph).attr('data-grip-glyph', ''), inputs.tabLabel?.(shown) ?? h.span.class(styles.grow).children(title)),
+                h.div.class(styles.actions).children(
+                  panelActions.shown.map(actionButton),
                   h.button
                     .attr('type', 'button')
                     .class(styles.iconButton)
-                    .attr('aria-label', side === 'left' ? 'Hide the left sidebar' : 'Hide the right sidebar')
-                    .attr('data-tip', 'Ctrl+Alt+B')
-                    .attr('data-wb-dock-toggle', side)
-                    .on('click', wrap(LayoutMessage.ToggledDock({ side })))
-                    .children(glyph('sidebar')),
-                model.menu === menuKey &&
-                  kitMenu({
-                    id: `wb-menu-${group.id}`,
-                    label: 'Sidebar actions',
-                    actions: panelActions.folded,
-                    entries: [
-                      ...dockActions[side].filter(offers(shown)).map(item => ({
-                        label: item.title,
-                        icon: menuIcon(item.action),
-                        mark: ['data-wb-action', item.action] as const,
-                        message: wrap(LayoutMessage.ChoseGroupAction({ group: group.id, action: item.action })),
-                      })),
-                      // Collapse folds the column, its icon staying; the rail icon's own menu has Hide from rail.
-                      {
-                        label: 'Collapse',
-                        icon: menuIcon('toLeft'),
-                        mark: ['data-wb-dock-toggle', side] as const,
-                        message: wrap(LayoutMessage.ToggledDock({ side })),
-                      },
-                      {
-                        label: `Close ${title}`,
-                        icon: menuIcon('close'),
-                        mark: ['data-wb-action', 'closeTab'] as const,
-                        message: wrap(LayoutMessage.ClosedTab({ panel: shown.id })),
-                      },
-                    ],
-                  }),
+                    .attr('id', `wb-menu-${group.id}-button`)
+                    .attr('aria-label', 'Sidebar actions')
+                    .attr('aria-haspopup', 'menu')
+                    .attr('aria-expanded', String(model.menu === menuKey))
+                    .attr('data-wb-menu', group.id)
+                    .on('click', wrap(LayoutMessage.ToggledMenu({ menu: menuKey })))
+                    .children(glyph('more')),
+                  // The area's top bar, when there is one, owns the hide button (DSH draws one, at the top left).
+                  options.hideButton &&
+                    h.button
+                      .attr('type', 'button')
+                      .class(styles.iconButton)
+                      .attr('aria-label', side === 'left' ? 'Hide the left sidebar' : 'Hide the right sidebar')
+                      .attr('data-tip', 'Ctrl+Alt+B')
+                      .attr('data-wb-dock-toggle', side)
+                      .on('click', wrap(LayoutMessage.ToggledDock({ side })))
+                      .children(glyph('sidebar')),
+                  model.menu === menuKey &&
+                    kitMenu({
+                      id: `wb-menu-${group.id}`,
+                      label: 'Sidebar actions',
+                      actions: panelActions.folded,
+                      entries: [
+                        ...dockActions[side].filter(offers(shown)).map(item => ({
+                          label: item.title,
+                          icon: menuIcon(item.action),
+                          mark: ['data-wb-action', item.action] as const,
+                          message: wrap(LayoutMessage.ChoseGroupAction({ group: group.id, action: item.action })),
+                        })),
+                        // Collapse folds the column, its icon staying; the rail icon's own menu has Hide from rail.
+                        {
+                          label: 'Collapse',
+                          icon: menuIcon('toLeft'),
+                          mark: ['data-wb-dock-toggle', side] as const,
+                          message: wrap(LayoutMessage.ToggledDock({ side })),
+                        },
+                        {
+                          label: `Close ${title}`,
+                          icon: menuIcon('close'),
+                          mark: ['data-wb-action', 'closeTab'] as const,
+                          message: wrap(LayoutMessage.ClosedTab({ panel: shown.id })),
+                        },
+                      ],
+                    }),
+                ),
               ),
-            ),
           h.div
             .attr('role', 'tabpanel')
             .attr('id', `wb-panel-${group.id}`)
@@ -2675,6 +2698,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         )
       const beside = inputs.railBeside?.(side) ?? null
       const top = inputs.dockTop?.(side, { collapsed: group === undefined || shown === undefined || dock.collapsed }) ?? null
+      // A dock without a rail (`rail: false`) is its list alone; folded, only the area's top bar stands, if the shell gives one.
+      const railed = dock.rail === false ? null : rail
       /** The rail and the list under the area's top bar, when the shell gives one. */
       const folded = side === 'left' && top !== null && (group === undefined || dock.collapsed || shown === undefined)
       const topped = (row: ReadonlyArray<Out>) =>
@@ -2696,7 +2721,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         return h.div
           .key(`dock-${side}`)
           .class(styles.contents)
-          .children(...topped(side === 'left' ? [rail, beside] : [beside, rail]))
+          .children(...(railed === null && top === null ? [] : topped(side === 'left' ? [railed, beside] : [beside, railed])))
       const panes = Layouts.dockGroups(model.layout, side).flatMap((id, index) => {
         const entry = model.layout.groups[id]
         const panel = entry === undefined ? undefined : model.layout.panels[entry.active]
@@ -2712,8 +2737,16 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         .children(
           ...panes.flatMap(pane => [
             pane.top ? null : stackSplitter(side, split),
-            dockPane({ side, ...pane, size: stacked ? (pane.top ? split : 1 - split) : 1, stacked, hideButton: pane.top && top === null }),
+            dockPane({
+              side,
+              ...pane,
+              size: stacked ? (pane.top ? split : 1 - split) : 1,
+              stacked,
+              hideButton: pane.top && top === null,
+              header: dock.header !== false,
+            }),
           ]),
+          railed === null && foot !== null && h.div.class(styles.dockFoot).attr('data-wb-dock-foot', side).children(foot),
         )
       const resizing = model.gesture.value === 'resizing' && model.gesture.context.path[0] === (side === 'left' ? -1 : -2)
       const splitterView = h.div
@@ -2741,7 +2774,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       return h.div
         .key(`dock-${side}`)
         .class(styles.contents)
-        .children(...(side === 'left' ? [...topped([rail, beside, list]), splitterView] : [splitterView, ...topped([list, beside, rail])]))
+        .children(...(side === 'left' ? [...topped([railed, beside, list]), splitterView] : [splitterView, ...topped([list, beside, railed])]))
     }
 
     const notice = (): Out => (model.notice === '' ? null : h.p.class(styles.notice).attr('role', 'status').children(model.notice))

@@ -1,0 +1,14 @@
+$ /status
+thread  t1
+run     (none yet)
+agent   (default) · model scripted/default
+project /work · home /home/ana/.notrecode · approvals ask
+default · scripted/default · effort high · approval ask · folder /work · branch feat/statusline · ctx 42% · tokens 1.5k · Status line work
+
+== a failing command falls back ==
+thread  t1
+run     (none yet)
+agent   (default) · model scripted/default
+project /work · home /home/ana/.notrecode · approvals ask
+default · scripted/default · folder /work
+hint: status line command failed (exit 1): fix tui.statusLine.command, or clear it to show the items again

@@ -6,6 +6,7 @@ import { composerSeat } from '@notrecode/web-plugin/composer-route'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { ThreadModelRoute } from '@notrecode/web-plugin/agent-reads'
 import { PageCommandRuns } from '@notrecode/runtime-contracts/ui'
+import { pageSettings } from '@notrecode/web-plugin/page-settings'
 import { readSettings } from '@notrecode/web-plugin/setting-reads'
 import { describeError } from '../errors.ts'
 import type { DialogHost } from '@notrecode/ui-control/dialog'
@@ -22,6 +23,8 @@ import type { PageActions } from '../shell-actions.ts'
 import { type PaletteCommand, pageCommandId } from '@notrecode/web-plugin/palette-command'
 import { HintActions } from '@notrecode/web-plugin/hint-actions'
 import type { PageCommands } from '../ui-control/run-command.ts'
+import { keymapCommandOf } from '../ui-control/keymap-command.ts'
+import { webKeyContext } from './key-context.ts'
 import { PageUrl, type PageUrlState, SettingsOrigin } from '../url-state.ts'
 import { Palette, paletteInitial } from '../views/palette.ts'
 import type { RowObject } from '../views/row-object.ts'
@@ -116,6 +119,29 @@ class RetryConnection extends Command.Service<RetryConnection>()('RetryConnectio
   )
 }
 
+/** Settings' Restore defaults: each named setting leaves the config file (`config.unset`); the page says what changed, or why not. */
+class RestoreSettings extends Command.Service<RestoreSettings>()('RestoreSettings', {
+  args: { keys: Schema.Array(Schema.String) },
+  success: Component.Noop,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ keys }) =>
+        Effect.forEach(keys, key => pageSettings.of().unsetInstallation({ key }).pipe(Effect.provideService(KernelClient, client)), {
+          discard: true,
+        }).pipe(
+          Effect.match({
+            onSuccess: () => toasts.show({ message: keys.length === 1 ? 'Restored 1 setting to its default.' : `Restored ${keys.length} settings to their defaults.` }),
+            onFailure: error => toasts.show({ message: `Restore defaults failed: ${describeError(error)} Reset each setting from its row.` }),
+          }),
+          Effect.as(Component.noop),
+        )
+    }),
+  )
+}
+
 /** A warning's step, taken through the operation its CLI command runs; the page says what changed, or why not. */
 class RunHint extends Command.Service<RunHint>()('RunHint', {
   args: { action: HintActions.HintAction },
@@ -204,6 +230,7 @@ export const shellCommands = Layer.mergeAll(
   RetryConnection.layer,
   ReadInstallationRoute.layer,
   RunHint.layer,
+  RestoreSettings.layer,
   RunAnsweredAsk.layer,
   OpenAnswered.layer,
 )
@@ -1135,6 +1162,13 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
    */
   const pressedEarly = (model: ShellModel, keys: string, from: string): ShellStep => {
     if (keys === 'Mod+K') return model.palette.open ? closePalette(model) : step(openPalette(model, from))
+    const custom = keymapCommandOf({
+      keys,
+      keymap: model.keymap.bindings,
+      threadId: model.threads[model.currentPanel]?.threadView.threadId ?? '',
+      context: webKeyContext(model),
+    })
+    if (custom !== undefined) return opened(model, runCommand(model, custom, from), from)
     const bound = [...WebKeys.bindings, ...WebKeys.contributed(registry.pageCommands()).bindings].find(binding => binding.keys === keys)
     if (bound !== undefined) return opened(model, runCommand(model, { id: bound.command, input: {} }), from)
     return update(model, model.palette.open || model.composerPopover !== '' ? ShellMessage.DismissedOverlays() : ShellMessage.ClosedSidebar())
@@ -1422,6 +1456,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return step({ ...model, searchPins: pins }, [SaveSearchPins.make({ pins, before })])
       },
       ReceivedPhoneBar: (message): ShellStep => step({ ...model, phoneBar: message.phoneBar, search: message.search }),
+      ReceivedKeymap: (message): ShellStep => step({ ...model, keymap: message.keymap }),
       ReceivedPhoneLook: (message): ShellStep => step({ ...model, phoneLook: message.on }),
       ReceivedClockStyle: (message): ShellStep => step({ ...model, clockStyle: message.style }),
       OpenedQuickActions: (message): ShellStep => {
@@ -1549,6 +1584,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       PressedInstall: (): ShellStep => step({ ...model, installable: false }, [PromptInstall.make({})]),
       AnsweredInstall: (message): ShellStep => step({ ...model, installable: message.outcome === 'unavailable' ? false : model.installable }),
       OpenedSettings: (): ShellStep => openSettings({ ...model, sidebarOpen: false, quickActions: { ...model.quickActions, open: false, hovered: -1 } }),
+      RestoredSettings: (message): ShellStep => step(model, message.keys.length === 0 ? [] : [RestoreSettings.make({ keys: message.keys })]),
+      ReceivedSettingsLook: (message): ShellStep => step({ ...model, settingsLook: { chrome: message.chrome, nav: message.nav } }),
       ReceivedSettingsPlacement: (message): ShellStep => {
         const placed = { ...model, settingsOpensIn: message.opensIn, settingsRestoring: false }
         return model.settingsRestoring ? openSettings(placed) : step(placed)
@@ -2222,6 +2259,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       quickActions: { bound: defaultQuickActions, last: rememberedOf(defaultQuickActions, readRememberedQuickAction()), open: false, hovered: -1 },
       searchPins: [],
       phoneBar: Option.none(),
+      keymap: { surface: 'web', preset: null, bindings: [] },
       phoneLook: false,
       clockStyle: 'none',
       search: 'screen',
@@ -2267,6 +2305,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       sideChats: SideChatColumnStore.read(),
       panelNames: {},
       settingsOpensIn: 'tab',
+      settingsLook: { chrome: 'full', nav: [] },
       settingsRestoring: false,
       settingsIndex: { plugins: [], modified: [] },
       settingsShown: false,

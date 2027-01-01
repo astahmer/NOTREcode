@@ -1,9 +1,10 @@
 import { Command, Component, UiSchema } from '@effect/ui'
-import { Html, HtmlCommand } from '@effect/ui/html'
+import { Html, HtmlCommand, HtmlSubscription } from '@effect/ui/html'
 import { Combobox } from '@effect/ui-kit'
 import { Menu } from '@notrecode/web-plugin/menu'
 import { iconMasks } from '@notrecode/web-plugin/icons'
-import { Clock, Effect, Schema } from 'effect'
+import { Clock, Effect, Option, Schema } from 'effect'
+import { startMenuEvent } from '../ui-metadata.ts'
 import { classes, truncate } from '@notrecode/web-plugin/design'
 import { hoverCard } from '@notrecode/web-plugin/hover-card'
 import { hoverIntent, HoverIntent, LeftAt } from '@notrecode/web-plugin/hover-intent'
@@ -151,6 +152,8 @@ export const hostChoices = (
 
 const StartBarProps = Schema.Struct({
   id: Schema.String,
+  /** The layout panel the page is drawn in: `page.threads.startmenu` names the focused one. */
+  panel: Schema.optionalKey(Schema.String),
   /** The folder chosen on the page (`''` is the server's own). */
   project: Schema.String,
   /** The paired server the thread starts on; `''` is this machine. */
@@ -204,6 +207,8 @@ export const StartBarMessage = UiSchema.TaggedEnum({
   ClosedHostCard: {},
   ToggledWhere: { open: Schema.Boolean },
   ToggledHost: { open: Schema.Boolean },
+  /** `page.threads.startmenu` reached the page: the bar in the named panel opens that menu. */
+  Heard: { panel: Schema.String, menu: Schema.Literals(['host', 'workspace', 'branch']) },
   Typed: { value: Schema.String },
   FilteredRefs: { refs: RefScope },
   Picked: { value: Schema.String },
@@ -321,7 +326,8 @@ const newPageChipBase = {
 
 const styles = {
   // Its chips are the start row's own items: the row wraps or scrolls them with the folder chip.
-  bar: css.class({ display: 'contents' }),
+  // `web.startRow: spread` (t3code's new-thread row): where the thread works and its machine move to the row's end.
+  bar: css.class({ display: 'contents', '[data-start-row="spread"] &': { display: 'flex', alignItems: 'center', gap: 0.5, marginLeft: 'auto' } }),
   pendingDot: css.class({ flex: 'none', width: '8px', height: '8px', marginInline: 0.5, borderRadius: 'full' }),
   connectingDot: css.class({
     // At work, as a running turn's dot is; amber is a thread that waits for the person.
@@ -520,6 +526,12 @@ type StartBarModel = typeof StartBarModel.Type
 
 const HostChip = Html.ref('StartBarHostChip', 'button')
 
+const HeardDetail = Schema.Struct({ panel: Schema.String, menu: Schema.Literals(['host', 'workspace', 'branch']) })
+
+const heard = HtmlSubscription.onCustomEvent(startMenuEvent, ({ detail }) =>
+  Option.getOrUndefined(Option.map(Schema.decodeUnknownOption(HeardDetail)(detail), decoded => StartBarMessage.Heard(decoded))),
+)
+
 const StartBarDef = Html.component({ name: 'StartBar', props: StartBarProps, model: StartBarModel, message: StartBarMessage, events: StartBarEvents })
 
 /** jj calls it a workspace, git a worktree: the label follows the repository, as t3code's and DSH's do. */
@@ -636,6 +648,7 @@ export const StartBarNoDeps = StartBarDef.make({
       error: '',
     }).run(LoadOptions.make({ project: $.props.project, host: $.props.host }), LoadHosts.make()),
   subscriptions: $ => [
+    heard,
     // The rest, the linger and the way to a card the pointer travels to: one card shared by the menu's rows, as a list's rows have.
     ...hoverIntent.subscriptions({
       key: 'start-host',
@@ -673,6 +686,13 @@ export const StartBarNoDeps = StartBarDef.make({
         : $.evolve({ hostOpen: false, hover: hoverIntent.closed() })
             .run(HtmlCommand.focus(HostChip, () => StartBarMessage.Focused()))
             .emit(StartBarEvents.AnsweredHost()),
+    Heard: ($, { panel, menu }) => {
+      if ($.props.panel !== panel) return $
+
+      return menu === 'host'
+        ? $.evolve({ hostOpen: true, whereOpen: false, hover: hoverIntent.closed() })
+        : $.evolve({ whereOpen: true, hostOpen: false, query: '', error: '' })
+    },
     Typed: ($, { value }) => $.evolve({ query: value }),
     FilteredRefs: ($, { refs }) => $.evolve({ refs }),
     Picked: ($, { value }) => {

@@ -69,7 +69,20 @@ const around = [
     reply: {
       ok: true as const,
       output: {
-        projects: [{ path: project, name: 'notrecode', addedAt: now - 40 * day, lastUsedAt: now, threads: 3, position: null, image: null, imageSource: null }],
+        projects: [
+          {
+            path: project,
+            name: 'notrecode',
+            addedAt: now - 40 * day,
+            lastUsedAt: now,
+            threads: 3,
+            position: null,
+            image: null,
+            imageSource: null,
+            pinnedAt: null,
+            archivedAt: null,
+          },
+        ],
       },
     },
   },

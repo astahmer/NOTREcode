@@ -1,0 +1,37 @@
+{
+  "plugin": "notret3-sidebar",
+  "features": [
+    {
+      "id": "sidebar",
+      "title": "A t3code-shaped thread sidebar with two-line rows and Snoozed and Settled folds",
+      "summary": "The NOTREt3 pack puts a sidebar panel in the left dock: a Search row with a filter and a new-thread button, two-line thread rows (project and time or status on top, the title, then the host and model), and Snoozed and Settled rows at the foot that open the threads they hold. A row opens its thread with page.thread.open; the new-thread button runs page.thread.new. Off until the pack turns it on.",
+      "surfaces": [],
+      "operations": [],
+      "settings": ["notret3-sidebar.enabled"],
+      "vision": ["16.130"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/notret3-sidebar/test/sidebar.effect.test.ts",
+          "test": "scene: two-line rows with project and status, the title, and where it runs"
+        }
+      ]
+    },
+    {
+      "id": "manual-order",
+      "title": "Drag threads in the NOTREt3 sidebar to order them by hand",
+      "summary": "A row dragged onto another lands in front of or behind it; Alt+ArrowUp and Alt+ArrowDown move the focused row, and on a phone Arrange threads shows 44 px Move buttons. The place is the reader's orderAt mark (threads.mark), kept on the server.",
+      "surfaces": [],
+      "operations": ["threads.mark"],
+      "settings": ["notret3-sidebar.enabled"],
+      "vision": ["16.130"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/notret3-sidebar/test/sidebar.effect.test.ts",
+          "test": "scene: a row dropped on the top half of another lands in front of it and writes its place"
+        }
+      ]
+    }
+  ]
+}

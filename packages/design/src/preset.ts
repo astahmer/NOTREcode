@@ -190,6 +190,11 @@ export const notrecodePreset = define.preset(
        * phone shape off the layout it is drawn in, never the viewport (`tooling/tree-rules/rules/styles.ts`).
        */
       phoneLayout: '[data-phone] &',
+      /**
+       * Inside a dock group drawn without its tab strip (`data-wb-stripless`, a layout's `tabs: false`): no tab names the
+       * panel, so a panel's own header names it (a thread's project and title, t3code's breadcrumb).
+       */
+      stripless: '[data-wb-stripless] &',
       /** The compact density (`web.density`, `data-density` on the root): what a recipe draws tighter than its sizes alone. */
       densityCompact: ':root[data-density="compact"] &',
       /**

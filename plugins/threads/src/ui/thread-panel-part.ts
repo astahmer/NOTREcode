@@ -193,7 +193,10 @@ const restoreReading = (scroller: Element, saved: ReadingPlace) => {
 }
 
 /** `threads.phoneHeader`: what a phone thread header shows before the title. */
-const PhoneHeader = Schema.Literals(['title', 'project'])
+const PhoneHeader = Schema.Literals(['title', 'project', 'crumb'])
+
+/** The new page's heading and width, as `threads.newPageQuestion`, `threads.newPageMark` and `threads.newPageWidth` set them. */
+const NewPageLook = Schema.Struct({ question: Schema.String, mark: Schema.Boolean, width: Schema.Number })
 
 export const ThreadPanelModel = Schema.Struct({
   answerFiles: Schema.optionalKey(Schema.Struct({ id: Schema.String, draft: AnswerDraft })),
@@ -245,6 +248,8 @@ export const ThreadPanelModel = Schema.Struct({
   newPageTint: Schema.Boolean,
   /** `web.clockStyle`: how every clock time of this page reads; a change redraws the page's times in place. */
   clockStyle: ClockStyle,
+  /** `threads.newPageQuestion`, `threads.newPageMark` and `threads.newPageWidth`: what the heading asks, its mark, and the page's width (0: the column's). */
+  newPageLook: NewPageLook,
   /** The projects' pictures by folder (`projects.list`), read for the heading; a folder it does not name draws its badge. */
   newPagePictures: Schema.Record(Schema.String, Schema.NullOr(Schema.String)),
   /** `threads.phoneHeader`: whether a phone header shows the project's mark and a Back button before the title. */
@@ -312,7 +317,7 @@ export const ThreadPanelMessage = UiSchema.TaggedEnum({
     sending: Schema.NullOr(Schema.String),
   },
   /** `threads.newPageHeading` and `threads.newPageTint` answered for the new page (`config.get`). */
-  LoadedNewPageSettings: { heading: Schema.Boolean, tint: Schema.Boolean },
+  LoadedNewPageSettings: { heading: Schema.Boolean, tint: Schema.Boolean, look: NewPageLook },
   /** `web.clockStyle` as the page follows it now (and after each change). */
   LoadedClockStyle: { style: ClockStyle },
   /** The projects' pictures answered for the new page's heading (`projects.list`). */
@@ -712,6 +717,7 @@ const init = (): ThreadPanelStep => {
       newPageHeading: false,
       newPageTint: false,
       clockStyle: 'none',
+      newPageLook: { question: 'What should change', mark: true, width: 0 },
       newPagePictures: {},
       phoneHeader: 'title',
       edgeBands: [],
@@ -790,9 +796,9 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
     // A child started a turn (approving a plan): the header follows its run.
     HeaderAsked: (message): ThreadPanelStep => ({ model: { ...model, runControl: RunControlPart.init(message.ask.runId) }, commands: [] }),
     LoadedNewPageSettings: (message): ThreadPanelStep =>
-      model.newPageHeading === message.heading && model.newPageTint === message.tint
+      model.newPageHeading === message.heading && model.newPageTint === message.tint && JSON.stringify(model.newPageLook) === JSON.stringify(message.look)
         ? { model, commands: [] }
-        : { model: { ...model, newPageHeading: message.heading, newPageTint: message.tint }, commands: [] },
+        : { model: { ...model, newPageHeading: message.heading, newPageTint: message.tint, newPageLook: message.look }, commands: [] },
     LoadedNewPagePictures: (message): ThreadPanelStep => ({ model: { ...model, newPagePictures: message.pictures }, commands: [] }),
     LoadedClockStyle: (message): ThreadPanelStep =>
       model.clockStyle === message.style ? { model, commands: [] } : { model: { ...model, clockStyle: message.style }, commands: [] },
@@ -1139,7 +1145,8 @@ const subscriptions = <M>(
           `${panel}/edge-bands`,
           readHeads(heads => heads.edgeBands).pipe(Stream.map(bands => wrap(ThreadPanelMessage.LoadedEdgeBands({ bands })))),
         ),
-        ...(model.phoneHeader === 'project'
+        // The open thread's own folder: a phone header's project, and the breadcrumb a layout without tab strips draws.
+        ...(model.phoneHeader !== 'title' || model.threadView.threadId !== ''
           ? [
               // Read again once the thread takes a folder.
               Subscription.make(
@@ -1357,9 +1364,16 @@ const styles = {
     letterSpacing: 'display',
     textWrap: 'balance',
     $raw: { fontSize: '26px' },
+    // `web.startHeading: regular` (t3code's hero): regular weight, the project's name alone in medium.
+    '[data-start-heading="regular"] &': { fontWeight: 'normal' },
+  }),
+  /** The project's name inside the new-page question: the heading's weight, or medium under `web.startHeading: regular`. */
+  newPageProject: css.class({
+    fontWeight: 'inherit',
+    '[data-start-heading="regular"] &': { fontWeight: 'medium' },
   }),
   /** Under the header: the conversation, and beside it the context column (t3code's and Claude's right-side cards). */
-  stage: css.class({ display: 'flex', flex: 1, minHeight: 0 }),
+  stage: css.class({ display: 'flex', flex: 1, minHeight: 0, '[data-context-placement="card"] &': { position: 'relative' } }),
   /** The conversation and its composer: the box the turn rail and the column handle sit against. */
   conversation: css.class({
     position: 'relative',
@@ -1383,6 +1397,16 @@ const styles = {
       // composer column 32 px over the header (run 31 probe: column offsetTop -32, height 358).
       '&:has([data-question-batch]) [data-part="thread-scroll"]': { flex: '0 1 0px', marginBottom: 0 },
     },
+    // `web.contextPlacement: card`: while the card shows, the reading column and the composer keep clear of it (its 320 px
+    // and the 16 px around it), as t3code's thread sits left of its details card; a scrolled message no longer runs under it.
+    '[data-context-placement="card"] &': {
+      '&:has(~ [data-context-slot="column"] [data-ui-item] > *)': {
+        paddingInlineEnd: '336px',
+        '@container (inline-size < 56rem)': { paddingInlineEnd: 0 },
+      },
+    },
+    // `web.startHeading: regular` on a phone (t3code's hero): the heading and message box stand centred in the page.
+    '[data-start-heading="regular"] [data-phone] [data-thread-empty="true"] &': { justifyContent: 'center' },
   }),
   /** What the marks take of the conversation while they show (`web.threadMarks`). */
   gutter: css.class({
@@ -1414,6 +1438,23 @@ const styles = {
     '&[data-context-slot="folded"] [data-ui-item]:not([data-ui-item="core:context"])': { display: 'none' },
     '&:not([data-context-slot]):not(:has([data-part="context-column"]))': { display: 'none' },
     '@container (inline-size < 56rem)': { display: 'none' },
+    // `web.contextPlacement: card`: the same box floats over the conversation's top right and takes none of its width;
+    // folded, it is gone, and the header's thread details toggle brings it back (t3code's thread details card).
+    '[data-context-placement="card"] &': {
+      position: 'absolute',
+      top: '8px',
+      right: '8px',
+      zIndex: 2,
+      maxHeight: 'calc(100% - 16px)',
+      overflowY: 'auto',
+      borderWidth: '1px',
+      borderStyle: 'solid',
+      borderColor: 'border',
+      borderRadius: 'lg',
+      backgroundColor: 'bg-raised',
+      boxShadow: 'popover',
+      '&[data-context-slot="folded"]': { display: 'none' },
+    },
   }),
   /**
    * The strip shows only where the column does not. It stays whole at the dock's foot, right above the card, while the
@@ -1521,6 +1562,8 @@ const styles = {
     flexWrap: 'wrap',
     rowGap: 0.5,
     wide: { justifyContent: 'flex-end' },
+    // `web.topBars: open`: the same 52 px as the sidebar's top bar, so the crumb and the toggle share one line.
+    '[data-top-bars="open"] &': { minHeight: '52px' },
     '&[data-header-wrap] [data-part="header-lead"]': { flexBasis: '100%' },
     // A phone draws the title and the ⋯ on one line, as DSH's phone top bar does: the chips are in the ⋯.
     // Its 44 px targets space themselves, so the gap is half (a pinned chip's gap is title width it does not get).
@@ -1581,7 +1624,27 @@ const styles = {
     },
     // Spelled whole: nested under `phoneLayout`, the panel's selector would land before `[data-phone]`, not inside it.
     '[data-phone] [data-thread-panel]:not([data-thread-panel=""]) &': { flex: '1 0 160px' },
+    // No tab strip names the thread (a layout's `tabs: false`): the heading is drawn, as a breadcrumb after the project.
+    stripless: {
+      position: 'static',
+      width: 'auto',
+      height: 'auto',
+      overflow: 'hidden',
+      clipPath: 'none',
+      display: 'flex',
+      alignItems: 'center',
+      gap: 2,
+      fontWeight: 'medium',
+    },
   }),
+  /** The project before the title in a stripless header: its mark, its name and a slash; hidden where a tab names the thread. */
+  crumb: css.class({
+    display: 'none',
+    stripless: { display: 'inline-flex', alignItems: 'center', gap: 2, flex: 'none', maxWidth: '40%', color: 'fg-muted', fontWeight: 'normal' },
+    '& > [data-project-mark]': { width: '16px', height: '16px', flex: 'none', borderRadius: 'sm', fontSize: 'xs' },
+  }),
+  crumbSeparator: css.class({ color: 'fg-subtle', marginLeft: 1 }),
+  crumbTitle: css.class({ minWidth: 0 }),
   /** A phone header's Back button: a 44 px target at the bar's start. */
   phoneBack: css.class({
     display: 'inline-grid',
@@ -1711,6 +1774,8 @@ const styles = {
     // content sits is `timelineColumn`'s to say.
     // The empty page: the checklist shrinks and scrolls from its top, so the composer under it stays on the first screen.
     '[data-thread-empty="true"] &': { flex: '0 1 auto', flexDirection: 'column', marginTop: 'auto' },
+    // `web.startHeading: regular` on a phone: no scroll row holds the hero down, the conversation centres it.
+    '[data-start-heading="regular"] [data-phone] [data-thread-empty="true"] &': { display: 'none' },
     // The phone's context sheet is a docked tray: while it is open the timeline reserves the height the tray covers,
     // so the newest turn stays above it instead of behind it.
     // The sheet's stop (50dvh) less what already sits under the timeline (the strip, the composer and the bar, ~240 px
@@ -1737,6 +1802,8 @@ const styles = {
     display: 'flex',
     flexDirection: 'column',
     justifyContent: 'flex-end',
+    // `web.threadStart: top`: a short thread starts under the header, as a document does; a long one still fills the page.
+    '[data-thread-start="top"] &': { justifyContent: 'flex-start' },
     // The open over-page phone bar moves the composer (and its jump row) 24 px up: the timeline keeps 24 px of bottom
     // padding in both bar states, so the newest message is never covered.
     'body:has(#phone-nav[data-phone-bar-over]) [data-phone] &': { paddingBottom: 3 },
@@ -1818,6 +1885,8 @@ const styles = {
     minHeight: '12dvh',
     // A phone's composer stands lower: there the line lies over the free room below, and only one taller than this moves it.
     phoneLayout: { $raw: { marginBottom: '-12dvh' } },
+    // `web.startHeading: regular` on a phone: no dead room under the composer holds the centred hero off centre.
+    '[data-start-heading="regular"] [data-phone] [data-thread-empty="true"] &': { display: 'none' },
   }),
   /** A header child's host passes the box on: the child's root is the header row's item, not the host. */
   host: css.class({ display: 'contents' }),
@@ -1891,6 +1960,8 @@ const styles = {
   }),
   /** DSH's composer card (its chrome is `PluginComposer.card`, shared with the question form): this card's states only. */
   card: css.class({
+    // `web.composerFocus: quiet` (t3code's box): the lighter border alone says where the caret is.
+    '[data-composer-focus="quiet"] &': { '&:focus-within': { outlineWidth: 0 } },
     // While the run card asks a question, its choices are the field that counts: the composer steps back (flat, hairline)
     // until the person reaches for it.
     '&[data-quiet="true"]:not(:focus-within)': { borderColor: 'border', backgroundColor: 'bg', boxShadow: 'none' },
@@ -1925,7 +1996,11 @@ const styles = {
   // A phone's row has its chips' 44 px from the first frame: they load a moment later, and pushed the composer up.
   startBar: css.class(startBarBase, { phoneLayout: { minHeight: 'tap' } }),
   /** A phone's New page with the heading on: the two choosers centred on one line, 8 px apart. */
-  startBarNewPage: css.class(startBarNewPageBase, { minHeight: '44px' }),
+  startBarNewPage: css.class(startBarNewPageBase, {
+    minHeight: '44px',
+    // `web.startHeading: regular`: the phone's new page carries no boxed project or machine buttons.
+    '[data-start-heading="regular"] &': { display: 'none' },
+  }),
   bar: css.class({
     display: 'flex',
     alignItems: 'center',
@@ -2302,20 +2377,24 @@ const contextView = <M>(
   inputs: {
     readonly panel: string
     readonly part: 'meter' | 'plan' | 'plus' | 'quota'
+    /** The meter line's own seat: auto-retry can stand in the box's row and on the meter line at once. */
+    readonly onMeter?: boolean
     readonly wrap: (message: ThreadPanelMessage) => M
   },
-) =>
-  h.span
-    .key(`context:${inputs.part}:${inputs.panel}`)
+) => {
+  const key = `context:${inputs.part}${inputs.onMeter === true ? ':meter-line' : ''}:${inputs.panel}`
+  return h.span
+    .key(key)
     .class(styles.host)
     .attr('data-context-island', inputs.part)
     .children(
       pageThreadViews.of().context(h, {
-        key: `context:${inputs.part}:${inputs.panel}`,
+        key,
         props: { panel: inputs.panel, part: inputs.part },
         onEmit: event => inputs.wrap(headerAsked({ _tag: 'FollowRun', runId: event.runId })),
       }),
     )
+}
 
 /** Who each replay actor is, by name: the participants the page resolved, and the agents by `agent:<id>` (`agents.list`). */
 const replayNames = (view: ThreadViewModel) => ({
@@ -2485,7 +2564,25 @@ const headerView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thread
                   h.h2.attr('id', scopedId('thread-title')).class(classes(styles.sideTitle, truncate)).children(inputs.title),
                   inputs.label !== '' && h.span.class(classes(styles.sideLabel, truncate)).attr('data-part', 'side-label').children(inputs.label),
                 )
-            const heading = h.h1.attr('id', scopedId('thread-title')).class(styles.title).children(h.span.class(truncate).children(inputs.title))
+            // A layout with no tab strip (t3code's) names the thread in its header as a breadcrumb: the project, then the title.
+            const project = model.phoneProject.thread === threadView.threadId ? projectLabelOf(model.phoneProject.project) : ''
+            // `threads.phoneHeader: crumb` draws it on a phone too (t3code's phone header).
+            const crumb =
+              (!inputs.phone || model.phoneHeader === 'crumb') &&
+              threadView.threadId !== '' &&
+              project !== '' &&
+              h.span
+                .class(styles.crumb)
+                .attr('data-part', 'thread-crumb')
+                .children(
+                  ProjectMark.draw(h, { name: project, icon: model.phoneProject.thread === threadView.threadId ? model.phoneProject.image : null }),
+                  h.span.class(truncate).children(project),
+                  h.span.class(styles.crumbSeparator).attr('aria-hidden', 'true').children('/'),
+                )
+            const heading = h.h1
+              .attr('id', scopedId('thread-title'))
+              .class(styles.title)
+              .children(crumb, h.span.class(classes(truncate, styles.crumbTitle)).children(inputs.title))
             // A phone's bar names the thread itself (its strip tab is not drawn there): the title is the field's door, as
             // Notion's and Linear's titles are. The ⋯'s Edit title opens the same field from the keyboard.
             return inputs.phone && threadView.threadId !== ''
@@ -2556,16 +2653,23 @@ const missingView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Threa
 
 const projectLabelOf = (project: string): string => (project === '' ? '' : projectName(project).name)
 
-/** A new page's heading above the composer: its project's mark and "What should change in <project>?", or none with no project. */
+/**
+ * A new page's heading above the composer: its project's mark (`threads.newPageMark`) and the question
+ * (`threads.newPageQuestion`, "What should change" by default) "in <project>?", or the bare question with no project.
+ */
 const newPageHeadingView = <M>(h: Html.H<M>, model: ThreadPanelModel) => {
   const name = projectLabelOf(model.threadView.project)
+  const { question, mark } = model.newPageLook
   return h.div
     .key('new-page-heading')
     .class(styles.newPageHeading)
     .attr('data-part', 'new-page-heading')
+    .attr('data-new-page-mark', mark ? 'true' : 'false')
     .children(
-      ...(name === '' ? [] : [ProjectMark.draw(h, { name, icon: model.newPagePictures[model.threadView.project], size: 'large' })]),
-      h.h2.class(styles.newPageHeadline).children(name === '' ? 'What should change?' : `What should change in ${name}?`),
+      ...(name === '' || !mark ? [] : [ProjectMark.draw(h, { name, icon: model.newPagePictures[model.threadView.project], size: 'large' })]),
+      h.h2
+        .class(styles.newPageHeadline)
+        .children(...(name === '' ? [`${question}?`] : [`${question} in `, h.span.class(styles.newPageProject).children(name), '?'])),
     )
 }
 
@@ -2894,7 +2998,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                                 'core:folder': () =>
                                                   model.threadView.threadId === ''
                                                     ? null
-                                                    : folderChip(h, model, { panel: inputs.panel, seat: styles.folderSeat, toThreadView }),
+                                                    : folderChip(h, model, { panel: inputs.panel, place: 'row', seat: styles.folderSeat, toThreadView }),
                                                 // Your messages, after the row's last control (owner, 2026-12-27): the icon and
                                                 // how many messages it holds, out in the margin where the pane has room for it
                                                 // (`your-messages-button.ts`). A thread the person never wrote in has none.
@@ -2987,7 +3091,13 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                 inputs.region(ThreadRegions.start, {
                                   // Always in sight here: an open thread's chip is the one a tight pane or a phone folds into the composer's ⋯.
                                   'core:project': () =>
-                                    folderChip(h, model, { panel: inputs.panel, seat: styles.startFolderSeat, toThreadView, newPage: newPageChoosers }),
+                                    folderChip(h, model, {
+                                      panel: inputs.panel,
+                                      place: 'start',
+                                      seat: styles.startFolderSeat,
+                                      toThreadView,
+                                      newPage: newPageChoosers,
+                                    }),
                                   'core:where': () => startBar(h, model, inputs.panel, toThreadView, newPageChoosers),
                                 }),
                               ),
@@ -3027,8 +3137,9 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                   inputs.region(
                                     ThreadRegions.composerMeter,
                                     {
-                                      'core:folder': () => folderChip(h, model, { panel: inputs.panel, seat: styles.meterFolderSeat, toThreadView }),
-                                      'core:quota': () => contextView(h, { panel: inputs.panel, part: 'quota', wrap: inputs.wrap }),
+                                      'core:folder': () =>
+                                        folderChip(h, model, { panel: inputs.panel, place: 'meter', seat: styles.meterFolderSeat, toThreadView }),
+                                      'core:quota': () => contextView(h, { panel: inputs.panel, part: 'quota', onMeter: true, wrap: inputs.wrap }),
                                     },
                                     itemEvent,
                                   ),
@@ -3148,11 +3259,14 @@ const folderChip = <M>(
   model: ThreadPanelModel,
   {
     panel,
+    place,
     seat,
     toThreadView,
     newPage = false,
   }: {
     readonly panel: string
+    /** Which seat draws it: an open thread can draw the chip in the box's row and on the meter line at once. */
+    readonly place: 'row' | 'start' | 'meter'
     readonly seat: string
     readonly toThreadView: (message: ThreadViewMessage) => M
     /** A phone's New page with `newPageHeading` on: the chooser wears the project's picture and the bordered shape. */
@@ -3160,11 +3274,11 @@ const folderChip = <M>(
   },
 ) =>
   h.span
-    .key(`folder:${panel}:${model.threadView.threadId}:${model.threadView.start.host}:${model.threadView.folderSet}`)
+    .key(`folder:${panel}:${place}:${model.threadView.threadId}:${model.threadView.start.host}:${model.threadView.folderSet}`)
     .class(seat)
     .children(
       ProjectPicker(h, {
-        key: `folder:${panel}:${model.threadView.threadId}:${model.threadView.start.host}:${model.threadView.folderSet}`,
+        key: `folder:${panel}:${place}:${model.threadView.threadId}:${model.threadView.start.host}:${model.threadView.folderSet}`,
         props: {
           id: scopedId('thread-folder'),
           openInitially: model.threadView.addProject === 'folder',
@@ -3202,6 +3316,7 @@ const startBar = <M>(h: Html.H<M>, model: ThreadPanelModel, panel: string, toThr
         key,
         props: {
           id: scopedId('thread-start'),
+          panel,
           project: model.threadView.project,
           host: start.host,
           mode: start.mode,
@@ -3271,7 +3386,11 @@ const addFlow = <M>(h: Html.H<M>, model: ThreadPanelModel, panel: string, toThre
 }
 
 /** A width the reader chose overrides the column's default measure, for the transcript and the composer alike. */
-const columnStyle = (model: ThreadPanelModel) => (model.columnWidth === null ? {} : { maxWidth: `${model.columnWidth}px` })
+const columnStyle = (model: ThreadPanelModel) => {
+  if (model.columnWidth !== null) return { maxWidth: `${model.columnWidth}px` }
+  // `threads.newPageWidth`: the new page's own measure (t3code's narrower new-thread composer); 0 keeps the column's.
+  return model.threadView.threadId === '' && model.newPageLook.width > 0 ? { maxWidth: `${model.newPageLook.width}px` } : {}
+}
 
 /** DSH's width handle (`@notrecode/web-plugin/column-handle`, lazy): a narrow pane has no room to resize, so it draws none. */
 /** The panel's drop mask: what a drop does here, or why it would attach nothing. */

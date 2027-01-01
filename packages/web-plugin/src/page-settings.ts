@@ -20,6 +20,8 @@ export interface PageSettings {
   readonly unsetThread: (options: { readonly thread: string; readonly key: string }) => Effect.Effect<void, unknown, KernelClient>
   /** Writes one installation-scoped setting (`config.set`). */
   readonly setInstallation: (options: { readonly key: string; readonly value: Schema.Json }) => Effect.Effect<void, unknown, KernelClient>
+  /** Takes one installation-scoped setting back out (`config.unset`), so the installation reads the default again. */
+  readonly unsetInstallation: (options: { readonly key: string }) => Effect.Effect<void, unknown, KernelClient>
 }
 
 const empty: PageSettings = {
@@ -29,6 +31,7 @@ const empty: PageSettings = {
   setThread: () => Effect.void,
   unsetThread: () => Effect.void,
   setInstallation: () => Effect.void,
+  unsetInstallation: () => Effect.void,
 }
 
 let view: PageSettings = empty

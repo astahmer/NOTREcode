@@ -150,6 +150,7 @@ const rangeOptions = [
   { value: 'today', label: 'Today' },
   { value: '7d', label: '7 d' },
   { value: '30d', label: '30 d' },
+  { value: '90d', label: '90 d' },
   { value: '1y', label: '1 y' },
   { value: 'custom', label: 'Custom' },
 ] as const

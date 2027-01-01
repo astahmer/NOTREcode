@@ -85,7 +85,10 @@ annotations.send
 annotations.sent
 annotations.update
 annotations.watch
+approvals.cycleMode
+approvals.cycleSteps
 approvals.getMode
+approvals.retryDenied
 approvals.setMode
 assist.deliver
 assist.list
@@ -267,6 +270,7 @@ installation.update
 installation.updates
 installation.version
 installation.watch
+instructions.init
 instructions.list
 instructions.resolve
 integrations.cancel

@@ -2,6 +2,7 @@ import { Command, Component, UiSchema, type View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { Effect, Schema } from 'effect'
 import type { LayoutAction } from '@notrecode/runtime-contracts/layout'
+import type { SettingsNav } from '@notrecode/runtime-contracts/settings-category'
 import { iconMasks, isMask } from './icons.ts'
 import type { PageRegistry } from './page-registry.ts'
 import type { PaletteCommand } from './palette-command.ts'
@@ -120,6 +121,16 @@ export interface SettingsSectionsInputs<M, R> {
   readonly layout: (message: LayoutAction) => M
   /** Each plugin's name, by id: the sections' `Open …` rows name their plugin's views with it. */
   readonly pluginTitle?: ((plugin: string) => string | undefined) | undefined
+  /**
+   * What Settings draws around a section (`web.settingsChrome`): `full` (the default) its big heading, search and
+   * Modified; `crumb` one line naming Settings and the section with Restore defaults and close, the search in the list,
+   * and on a phone an icon list beside the section instead of a list a person pushes past.
+   */
+  readonly chrome?: 'full' | 'crumb' | undefined
+  /** The list arranged by hand (`web.settingsNav`); empty or absent: the built-in headings. */
+  readonly nav?: SettingsNav | undefined
+  /** The crumb's close: the dialog closes, or the Settings tab. */
+  readonly close?: M | undefined
 }
 
 /** What the plugin owning the Settings part provides to the shell. */

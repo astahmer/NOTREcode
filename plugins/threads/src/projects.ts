@@ -18,9 +18,11 @@ import {
   ProjectUnavailable,
   projectsAdd,
   byPlacement,
+  projectsArchive,
   projectsBrowse,
   projectsList,
   projectsMove,
+  projectsPin,
   projectsRemove,
   projectsDetectedImage,
   projectsSetImage,
@@ -49,6 +51,15 @@ export const projectsMigrations: ReadonlyArray<Migration> = [
     id: '013-project-image',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE projects ADD COLUMN image TEXT`)),
   },
+  {
+    // When a person pinned (`projects.pin`) or archived (`projects.archive`) the project; NULL until then.
+    id: '038-project-pin-archive',
+    run: Effect.gen(function* () {
+      const sql = yield* Effect.service(SqlClient.SqlClient)
+      yield* sql`ALTER TABLE projects ADD COLUMN pinned_at INTEGER`
+      yield* sql`ALTER TABLE projects ADD COLUMN archived_at INTEGER`
+    }),
+  },
 ]
 
 const ProjectRow = Schema.Struct({
@@ -57,6 +68,8 @@ const ProjectRow = Schema.Struct({
   removed_at: Schema.NullOr(Schema.Number),
   position: Schema.NullOr(Schema.Number),
   image: Schema.NullOr(Schema.String),
+  pinned_at: Schema.NullOr(Schema.Number),
+  archived_at: Schema.NullOr(Schema.Number),
 })
 const UsageRow = Schema.Struct({ path: Schema.String, last_used: Schema.Number, open: Schema.Number })
 const ThreadRow = Schema.Struct({ id: Schema.String, path: Schema.String, updated_at: Schema.Number, archived_at: Schema.NullOr(Schema.Number) })
@@ -103,7 +116,9 @@ const listProjects = <E extends { readonly message: string }, R>(
   usageOf: (sql: SqlClient.SqlClient) => Effect.Effect<ReadonlyArray<typeof UsageRow.Type>, E, R>,
 ) =>
   Effect.gen(function* () {
-    const rows = yield* sql`SELECT path, added_at, removed_at, position, image FROM projects`.pipe(Effect.flatMap(decodeProjectRows))
+    const rows = yield* sql`SELECT path, added_at, removed_at, position, image, pinned_at, archived_at FROM projects`.pipe(
+      Effect.flatMap(decodeProjectRows),
+    )
     const usage = yield* usageOf(sql)
 
     const used = new Map(usage.map(row => [row.path, row]))
@@ -125,9 +140,16 @@ const listProjects = <E extends { readonly message: string }, R>(
         position: row?.position ?? null,
         image,
         imageSource: image === null ? null : 'set',
+        pinnedAt: row?.pinned_at ?? null,
+        archivedAt: row?.archived_at ?? null,
       })
     }
-    return projects.sort((left, right) => right.lastUsedAt - left.lastUsedAt || left.path.localeCompare(right.path))
+    return projects.sort(
+      (left, right) =>
+        (left.pinnedAt === null ? 1 : 0) - (right.pinnedAt === null ? 1 : 0) ||
+        right.lastUsedAt - left.lastUsedAt ||
+        left.path.localeCompare(right.path),
+    )
   }).pipe(Effect.mapError(storageFailure))
 
 /** What every `projects.*` call needs: the database, whether this runtime has folders, and who the installation is. */
@@ -303,12 +325,23 @@ const add = Effect.fn('projects add')(function* (context: ProjectsContext, typed
   yield* refuseOutsideProjects(context, files.value, directory.real)
   const at = yield* Clock.currentTimeMillis
   yield* context.sql`INSERT INTO projects (path, added_at, removed_at) VALUES (${directory.named}, ${at}, NULL)
-      ON CONFLICT (path) DO UPDATE SET added_at = ${at}, removed_at = NULL`.pipe(Effect.mapError(storageFailure))
+      ON CONFLICT (path) DO UPDATE SET added_at = ${at}, removed_at = NULL, archived_at = NULL`.pipe(Effect.mapError(storageFailure))
   const known = yield* listProjects(context.sql, usageOfAll)
 
   const project = known.find(each => each.path === directory.named)
   return (
-    project ?? { path: directory.named, name: nameOf(directory.named), addedAt: at, lastUsedAt: at, threads: 0, position: null, image: null, imageSource: null }
+    project ?? {
+      path: directory.named,
+      name: nameOf(directory.named),
+      addedAt: at,
+      lastUsedAt: at,
+      threads: 0,
+      position: null,
+      image: null,
+      imageSource: null,
+      pinnedAt: null,
+      archivedAt: null,
+    }
   )
 })
 
@@ -351,6 +384,38 @@ const move = Effect.fn('projects move')(function* (context: ProjectsContext, pat
     .pipe(Effect.mapError(storageFailure))
 
   return { path, order }
+})
+
+/** The known project's normalized path, or `ProjectUnavailable` when no known project names it. */
+const knownPath = Effect.fn('projects known path')(function* (context: ProjectsContext, typed: string) {
+  const files = yield* filesOf(context.localFolders)
+  const path = Option.match(files, { onNone: () => typed.trim(), onSome: each => each.path.normalize(expand(each, typed.trim())) })
+  const known = yield* listProjects(context.sql, usageOfAll)
+  const project = known.find(each => each.path === path)
+  if (project === undefined)
+    return yield* new ProjectUnavailable({
+      path,
+      message: `${path} is not a known project`,
+      hint: 'Pick a path `notre projects list` prints, or add the folder first (`notre projects add <dir>`).',
+    })
+
+  return { path, project }
+})
+
+/** Keeps the first time a pin or archive was set, and clears it when the flag is false. */
+const organize = Effect.fn('projects organize')(function* (
+  context: ProjectsContext,
+  typed: string,
+  change: { readonly pinned: boolean } | { readonly archived: boolean },
+) {
+  const { path, project } = yield* knownPath(context, typed)
+  const at = yield* Clock.currentTimeMillis
+  const pinnedAt = 'pinned' in change ? (change.pinned ? (project.pinnedAt ?? at) : null) : project.pinnedAt
+  const archivedAt = 'archived' in change ? (change.archived ? (project.archivedAt ?? at) : null) : project.archivedAt
+  yield* context.sql`INSERT INTO projects (path, added_at, removed_at, pinned_at, archived_at) VALUES (${path}, NULL, NULL, ${pinnedAt}, ${archivedAt})
+      ON CONFLICT (path) DO UPDATE SET pinned_at = ${pinnedAt}, archived_at = ${archivedAt}`.pipe(Effect.mapError(storageFailure))
+
+  return (yield* listProjects(context.sql, usageOfAll)).find(each => each.path === path) ?? { ...project, pinnedAt, archivedAt }
 })
 
 /**
@@ -510,11 +575,16 @@ export const projectContributions = (context: ProjectsContext) => [
   contribute(projectsList).impl({
     name: 'sqlite',
     strength: 'default',
-    run: input => Effect.map(input.images === false ? listWithoutImages(context) : listWithImages(context), projects => ({ projects })),
+    run: input =>
+      Effect.map(input.images === false ? listWithoutImages(context) : listWithImages(context), projects => ({
+        projects: input.includeArchived === true ? projects : projects.filter(project => project.archivedAt === null),
+      })),
   }),
   contribute(projectsAdd).impl({ name: 'sqlite', strength: 'default', run: input => add(context, input.path) }),
   contribute(projectsRemove).impl({ name: 'sqlite', strength: 'default', run: input => remove(context, input.path) }),
   contribute(projectsMove).impl({ name: 'sqlite', strength: 'default', run: input => move(context, input.path, input.before) }),
+  contribute(projectsPin).impl({ name: 'sqlite', strength: 'default', run: input => organize(context, input.path, { pinned: input.pinned }) }),
+  contribute(projectsArchive).impl({ name: 'sqlite', strength: 'default', run: input => organize(context, input.path, { archived: input.archived }) }),
   contribute(projectsSetImage).impl({ name: 'sqlite', strength: 'default', run: input => setImage(context, input.path, input.image) }),
   contribute(projectsDetectedImage).impl({ name: 'file-system', strength: 'default', run: input => detectedImageOf(context, input.path) }),
   contribute(projectsBrowse).impl({ name: 'file-system', strength: 'default', run: input => browse(context, input.path ?? '~') }),

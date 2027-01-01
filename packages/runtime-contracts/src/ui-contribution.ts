@@ -437,9 +437,41 @@ const ThemeSchemeColors = Schema.Struct({
   ),
 })
 
+/** A length a theme gives a token: whole or decimal pixels or rems, nothing a stylesheet could read as more. */
+const ThemeLength = Schema.String.check(Schema.isPattern(/^\d{1,3}(\.\d{1,3})?(px|rem)$/u))
+/** A font stack: family names, quotes, commas and spaces only, so it cannot close the rule it is written into. */
+const ThemeFontStack = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9 ,'"-]{1,240}$/u))
+
+/**
+ * A theme's shape (both schemes): the corner radii and the type it gives the design tokens of the same names
+ * (`@notrecode/design` `radii`, `fonts`, `fontSizes`). A token it leaves out keeps the house value, so a theme that
+ * gives none keeps the flat scale.
+ */
+const ThemeShape = Schema.Struct({
+  radii: Schema.optionalKey(
+    Schema.Struct({
+      xs: Schema.optionalKey(ThemeLength),
+      sm: Schema.optionalKey(ThemeLength),
+      md: Schema.optionalKey(ThemeLength),
+      lg: Schema.optionalKey(ThemeLength),
+      xl: Schema.optionalKey(ThemeLength),
+    }),
+  ),
+  fonts: Schema.optionalKey(Schema.Struct({ sans: Schema.optionalKey(ThemeFontStack), mono: Schema.optionalKey(ThemeFontStack) })),
+  fontSizes: Schema.optionalKey(
+    Schema.Struct({
+      xs: Schema.optionalKey(ThemeLength),
+      sm: Schema.optionalKey(ThemeLength),
+      md: Schema.optionalKey(ThemeLength),
+      base: Schema.optionalKey(ThemeLength),
+    }),
+  ),
+})
+
 /**
  * A theme the web UI offers in Settings › Appearance (dshfiles' gallery): its id is the `web.theme` name that picks it
- * and the `data-theme` the page paints. A scheme it leaves out keeps the default palette there.
+ * and the `data-theme` the page paints. A scheme it leaves out keeps the default palette there; `shape` gives the radii
+ * and type it wears in both.
  */
 const ThemeEntry = Schema.TaggedStruct('Theme', {
   plugin: Schema.NonEmptyString,
@@ -448,6 +480,9 @@ const ThemeEntry = Schema.TaggedStruct('Theme', {
   description: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(200))),
   light: Schema.optionalKey(ThemeSchemeColors),
   dark: Schema.optionalKey(ThemeSchemeColors),
+  shape: Schema.optionalKey(ThemeShape),
+  /** Optional terminal and code syntax colours by token name, kept for renderers that read a theme's syntax. */
+  syntax: Schema.optionalKey(Schema.Record(Schema.String, ThemeColor)),
 }).check(Schema.makeFilter(theme => (theme.light === undefined && theme.dark === undefined ? 'a theme paints light, dark or both' : undefined)))
 
 /**

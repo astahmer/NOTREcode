@@ -1446,7 +1446,14 @@ const styles = {
   }),
   notice: css.class({ margin: 0, color: 'fg-subtle', fontSize: 'xs', textAlign: 'center' }),
   // ChatGPT's and Claude's model line under an answer: one quiet line, aligned with the prose it describes.
-  receipt: css.class({ margin: 0, color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
+  // `web.replyMeta: hidden` takes the quiet lines under a reply away (t3code's replies end with their words).
+  receipt: css.class({
+    margin: 0,
+    color: 'fg-subtle',
+    fontSize: 'xs',
+    fontVariantNumeric: 'tabular-nums',
+    '[data-reply-meta="hidden"] &': { display: 'none' },
+  }),
   // DSH's process list (ReasoningRow, ToolRow; owner round 52): a turn's Thought, tool and group rows are one tight list
   // of 24 px lines 2 px apart (a 26 px pitch, DSH's "›_ Bash · Check stuck process 2s") on every width; prose keeps the
   // timeline's own gap from them.
@@ -1464,7 +1471,7 @@ const styles = {
     fontSize: 'xs',
     fontVariantNumeric: 'tabular-nums',
   }),
-  turnFooter: css.class({ color: 'fg-subtle', fontSize: 'xs' }),
+  turnFooter: css.class({ color: 'fg-subtle', fontSize: 'xs', '[data-reply-meta="hidden"] &': { display: 'none' } }),
   toolHead: css.class({
     display: 'flex',
     // The trigger is the row's target, not its label's width: a short call still opens from anywhere the row has room,
@@ -1972,6 +1979,8 @@ const styles = {
     fontSize: 'xs',
     fontVariantNumeric: 'tabular-nums',
     '&::before, &::after': { content: '""', flex: 1, height: '1px', backgroundColor: 'border' },
+    // `web.timeDividers: hidden` (t3code's thread): no day-and-time line between the messages.
+    '[data-time-dividers="hidden"] &': { '&[data-part="divider"]': { display: 'none' } },
   }),
   /** The one rule that parts two threads, not two times: it reads before the quiet ones around it. */
   sideStart: css.class({ color: 'fg', fontWeight: 'medium', '&::before, &::after': { backgroundColor: 'border-strong' } }),
@@ -2081,7 +2090,43 @@ const styles = {
     '& > [data-part="fold-chevron"]': { transform: 'rotate(-90deg)' },
     phone: { minHeight: 'tap' },
   }),
-  foldHead: css.class({ ...foldLine, alignSelf: 'flex-start', backgroundColor: 'transparent' }),
+  foldHead: css.class({
+    ...foldLine,
+    alignSelf: 'flex-start',
+    backgroundColor: 'transparent',
+    // t3code's head: "Worked for 0s ⌄", the chevron after the words.
+    '[data-work-summary="actions"] &': { '& > [data-part="fold-chevron"]': { order: 1, transform: 'rotate(90deg)' } },
+    // The `ruled` work row (`web.workRow`): across the column, its end time at the end and a line under it, t3code's.
+    '[data-work-row="ruled"] &': {
+      alignSelf: 'stretch',
+      marginLeft: 0,
+      paddingInline: 0,
+      borderRadius: 0,
+      borderBottomWidth: '1px',
+      borderBottomStyle: 'solid',
+      borderBottomColor: 'border',
+      _hover: { backgroundColor: 'transparent' },
+      '& > [data-part="fold-end"]': { order: 2 },
+    },
+  }),
+  /** The turn's end time, shown only by the `ruled` work row (`web.workRow`), at the row's end. */
+  foldEnd: css.class({ display: 'none', marginLeft: 'auto', paddingLeft: 2, color: 'fg-subtle', fontSize: 'xs', '[data-work-row="ruled"] &': { display: 'inline' } }),
+  /** The head's call count; the `actions` work summary says it on the line under the head instead. */
+  foldCalls: css.class({ whiteSpace: 'pre', '[data-work-summary="actions"] &': { display: 'none' } }),
+  /** The closed turn's "Read 1 file and ran 1 command" line (t3code), shown only with the `actions` work summary. */
+  foldSummary: css.class({
+    display: 'none',
+    alignItems: 'center',
+    gap: 1,
+    minWidth: 0,
+    maxWidth: '100%',
+    ...processLine,
+    paddingInline: 1,
+    color: 'fg-muted',
+    fontSize: 'sm',
+    '& > [aria-hidden]': { flex: 'none', width: '14px', height: '14px', color: 'fg-subtle' },
+    '[data-work-summary="actions"] &': { display: 'flex' },
+  }),
   /** A Thought row is a process line like a tool row: its glyph, "Thought", and the thinking's first line. */
   thoughtHead: css.class({
     display: 'flex',
@@ -4460,12 +4505,20 @@ export const Timeline = TimelineDef.make({
                 .on('click', TimelineMessage.ToggledTool({ callId: item.key }))
                 .children(
                   h.span.class(iconMasks.chevron).attr('data-part', 'fold-chevron').attr('aria-hidden', 'true'),
-                  [
-                    `Worked for ${TextKit.duration({ millis: item.ms })}`,
-                    ...(item.count === 0 ? [] : [TextKit.plural({ count: item.count, one: 'tool call' })]),
-                  ].join(' · '),
+                  `Worked for ${TextKit.duration({ millis: item.ms })}`,
+                  // The `actions` work summary (`web.workSummary`) leaves the count to the line under the head.
+                  ...(item.count === 0
+                    ? []
+                    : [
+                        h.span
+                          .class(styles.foldCalls)
+                          .attr('data-part', 'fold-calls')
+                          .children(` · ${TextKit.plural({ count: item.count, one: 'tool call' })}`),
+                      ]),
                   ...(item.refused === 0 ? [] : [h.span.class(styles.foldRefused).attr('data-part', 'fold-refused').children(`${item.refused} refused`)]),
                   ...(item.failed === 0 ? [] : [h.span.class(styles.foldFailed).attr('data-part', 'fold-failed').children(`${item.failed} failed`)]),
+                  // The `ruled` work row (`web.workRow`, t3code's) ends with the time the turn ended.
+                  ...(item.end === 0 ? [] : [h.span.class(styles.foldEnd).attr('data-part', 'fold-end').children(TextKit.clock({ at: item.end, now: model.now }))]),
                 ),
               h.button
                 .attr('type', 'button')
@@ -4475,6 +4528,25 @@ export const Timeline = TimelineDef.make({
                 .on('click', TimelineMessage.SetWorkFolds({ open: !item.open }))
                 .children(item.open ? 'Collapse all' : 'Expand all'),
             ),
+          // t3code's closed turn: "Read 1 file and ran 1 command" under its head, drawn only with `web.workSummary` set to actions.
+          ...(item.open || item.tools.length === 0
+            ? []
+            : [
+                h.div
+                  .key(`${item.key}:actions`)
+                  .class(styles.foldSummary)
+                  .attr('data-part', 'fold-actions')
+                  .children(
+                    h.span.class(iconMasks.wrench).attr('aria-hidden', 'true'),
+                    h.span.class(truncate).children(
+                      ToolViews.groupLabel({
+                        tools: item.tools,
+                        viewOf: tool => pageRegistry.of().toolView(TimelineRead.kernelTool(tool)),
+                        join: 'and',
+                      }),
+                    ),
+                  ),
+              ]),
         ],
         Thought: item => [
           h.div

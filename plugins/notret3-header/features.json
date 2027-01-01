@@ -1,0 +1,21 @@
+{
+  "plugin": "notret3-header",
+  "features": [
+    {
+      "id": "header-toggles",
+      "title": "Three toggles at the end of the thread header open the thread details, the terminal drawer and the right panel",
+      "summary": "The NOTREt3 pack turns on three ghost icon buttons at the end of the thread header, as t3code draws them: Toggle thread details panel runs page.context.toggle, Toggle terminal drawer runs page.layout.bottom.toggle and Toggle right panel runs page.sidebar.collapse on the right side. They hide on a phone, where the header has no room. Off until the pack turns it on.",
+      "surfaces": [],
+      "operations": [],
+      "settings": ["notret3-header.enabled"],
+      "vision": ["16.130"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/notret3-header/test/toggles.effect.test.ts",
+          "test": "each toggle runs its page command: thread details, the terminal drawer, the right panel"
+        }
+      ]
+    }
+  ]
+}

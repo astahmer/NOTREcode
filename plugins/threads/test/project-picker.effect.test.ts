@@ -93,6 +93,8 @@ describe('the folder picker', () => {
         position: null,
         image: null,
         imageSource: null,
+        pinnedAt: null,
+        archivedAt: null,
       })
       const s = yield* HtmlScene.make(ProjectPickerNoDeps, {
         id: 'view-add',
@@ -122,7 +124,18 @@ describe('the folder picker', () => {
   it.effect('the folder chip: a known project or no folder (a plain chat) is chosen at once; a refused add says why and stays open', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(ProjectPickerNoDeps, { id: 'thread-folder', mode: 'choose', project: '', threadId: '' })
-      const known = { path: `${home}/dev/acme-app`, name: 'acme-app', addedAt: 1, lastUsedAt: 1, threads: 0, position: null, image: null, imageSource: null }
+      const known = {
+        path: `${home}/dev/acme-app`,
+        name: 'acme-app',
+        addedAt: 1,
+        lastUsedAt: 1,
+        threads: 0,
+        position: null,
+        image: null,
+        imageSource: null,
+        pinnedAt: null,
+        archivedAt: null,
+      }
       s.resolve(LoadProjects, PickerMessage.Loaded({ projects: [known], server: `${home}/srv`, home, icons: {} }))
       s.send(PickerMessage.Toggled({ open: true }))
         .expectExact(LoadProjects.make({ host: '' }))
@@ -145,7 +158,18 @@ describe('the folder picker', () => {
   it.effect('Clone a repository…: the new-thread chip offers it beside Browse, and a pasted URL offers to clone it, beside the latest project', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(ProjectPickerNoDeps, { id: 'thread-folder', mode: 'choose', project: '', threadId: '' })
-      const known = { path: `${home}/dev/acme-app`, name: 'acme-app', addedAt: 1, lastUsedAt: 1, threads: 0, position: null, image: null, imageSource: null }
+      const known = {
+        path: `${home}/dev/acme-app`,
+        name: 'acme-app',
+        addedAt: 1,
+        lastUsedAt: 1,
+        threads: 0,
+        position: null,
+        image: null,
+        imageSource: null,
+        pinnedAt: null,
+        archivedAt: null,
+      }
       s.resolve(LoadProjects, PickerMessage.Loaded({ projects: [known], server: '', home, icons: {} }))
       s.send(PickerMessage.Toggled({ open: true }))
         .expectExact(LoadProjects.make({ host: '' }))
@@ -171,6 +195,8 @@ describe('the folder picker', () => {
     position: null,
     image,
     imageSource: image === null ? null : ('set' as const),
+    pinnedAt: null,
+    archivedAt: null,
   })
 
   const openedNewPage = (

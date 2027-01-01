@@ -44,6 +44,8 @@ export const SettingsSectionsMessage = UiSchema.TaggedEnum({
   Filtered: { value: Schema.String },
   /** A group's heading was pressed on a phone: its sections show or fold away. */
   GroupToggled: { title: Schema.String, open: Schema.Boolean },
+  /** `/` on a row: the focus goes to the list's search, as `/` does on a page with one search field. */
+  SearchAsked: {},
 })
 
 /** What the list asks the shell. */
@@ -85,6 +87,8 @@ const sectionRef = (value: string) => Html.ref(`SettingsSection-${value}`, 'butt
 
 const moreRef = (value: string) => Html.ref(`SettingsMore-${value}`, 'button')
 
+const filterRef = Html.ref('SettingsSectionsFilter', 'input')
+
 /** The focused row after an arrow, Home or End: the list wraps, as a vertical tablist does. */
 const targetIndex = (length: number, index: number, key: string): number => {
   if (key === 'ArrowDown') return (index + 1) % length
@@ -104,6 +108,8 @@ const styles = {
     minHeight: 0,
     overflow: 'hidden',
   }),
+  // `web.settingsFrame: wide` shows the section list alone, without the All / notrecode / Plugins switch.
+  origins: css.class({ display: 'contents', '[data-settings-frame="wide"] &': { display: 'none' } }),
   // A small field at the column's top (DSH's 28 px controls), its icon inside; 44 px on a phone.
   filterBox: css.class({ position: 'relative', display: 'flex', alignItems: 'center', flex: '0 0 auto' }),
   filterIcon: css.class({ position: 'absolute', left: '8px', width: '14px', height: '14px', color: 'fg-subtle', pointerEvents: 'none' }),
@@ -163,7 +169,7 @@ const styles = {
     width: '100%',
     minHeight: '32px',
     paddingLeft: 1.5,
-    paddingRight: 1,
+    paddingRight: 4,
     borderWidth: 0,
     borderRadius: 'md',
     backgroundColor: 'transparent',
@@ -176,7 +182,44 @@ const styles = {
     '&[aria-selected="true"]': { backgroundColor: 'bg-active', fontWeight: 'medium' },
     phone: { minHeight: 'tap', fontSize: 'md' },
   }),
-  rowIcon: css.class({ flex: 'none', width: '16px', height: '16px' }),
+  rowIcon: css.class({ flex: 'none', width: '16px', height: '16px', '[data-settings-chrome="crumb"] &': { color: 'fg-muted' } }),
+  // The `/` a crumb Settings' search answers to, at the field's right end (Linear's and GitHub's search hint).
+  filterKey: css.class({
+    position: 'absolute',
+    right: '6px',
+    paddingInline: 0.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'sm',
+    color: 'fg-subtle',
+    fontSize: 'xs',
+    lineHeight: 'normal',
+    pointerEvents: 'none',
+  }),
+  // A crumb Settings on a phone: the list is a column of icons, a quiet rule between its groups.
+  railList: css.class({
+    gap: 1,
+    '& > [data-settings-group] + [data-settings-group]': { paddingTop: 1, borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
+  }),
+  railRow: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 1,
+    width: '100%',
+    minHeight: 'tap',
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 'md',
+    backgroundColor: 'transparent',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'md',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover' },
+    '&[aria-selected="true"]': { backgroundColor: 'bg-active', fontWeight: 'medium' },
+  }),
   rowLabel: css.class({ flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   kept: css.class({ flex: 'none', width: '12px', height: '12px', color: 'fg-subtle' }),
   opens: css.class({ flex: 'none', width: '14px', height: '14px', color: 'fg-muted', transform: 'rotate(-45deg)' }),
@@ -185,7 +228,7 @@ const styles = {
     position: 'relative',
     display: 'flex',
     alignItems: 'center',
-    '& > [data-settings-section]': { paddingRight: 4 },
+    // A phone's icon rail has no ⋯ beside its rows: its own railRow style fills the width and centres the glyph.
     _hover: { '& > [data-settings-more]': { opacity: 1 } },
     '&:focus-within > [data-settings-more], &[data-menu-open="true"] > [data-settings-more]': { opacity: 1 },
   }),
@@ -429,7 +472,7 @@ export const SettingsSections = SettingsSectionsDef.make({
       $.evolve({ facts: { ...$.model.facts, focused: value } })
         .run(HtmlCommand.focus(sectionRef(value), () => SettingsSectionsMessage.FocusMoved()))
         .emit(SettingsSectionsEvents.Focused({ value })),
-    Chose: ($, { value }) => $.emit(SettingsSectionsEvents.Opened({ value, push: $.model.facts.phone })),
+    Chose: ($, { value }) => $.emit(SettingsSectionsEvents.Opened({ value, push: $.model.facts.phone && $.model.facts.chrome !== 'crumb' })),
     BackPressed: $ => $.evolve({ returning: true }).emit(SettingsSectionsEvents.Back()),
     FocusMoved: $ => $,
     MenuToggled: ($, { value }) =>
@@ -444,6 +487,7 @@ export const SettingsSections = SettingsSectionsDef.make({
     Closed: ($, { panel }) => $.evolve({ menu: '', folders: false }).emit(SettingsSectionsEvents.ClosedPanel({ panel })),
     Filtered: ($, { value }) => $.evolve({ filter: value }),
     GroupToggled: ($, { title, open }) => $.evolve({ opened: { ...$.model.opened, [title]: open } }),
+    SearchAsked: $ => $.run(HtmlCommand.focus(filterRef, () => SettingsSectionsMessage.FocusMoved())),
   },
   view: (h, model) => {
     const facts = model.facts
@@ -456,13 +500,16 @@ export const SettingsSections = SettingsSectionsDef.make({
           .on('click', () => SettingsSectionsMessage.BackPressed())
           .children(h.span.class(classes(iconMasks.chevron, styles.backIcon)).attr('aria-hidden', 'true'), 'Back'),
       )
+    // `web.settingsChrome: crumb` (t3code's settings): the list holds the page's one search; a phone draws it as an icon rail.
+    const crumb = facts.chrome === 'crumb'
+    const rail = crumb && facts.phone
     const words = facts.phone ? '' : model.filter.trim().toLowerCase()
     const groups = facts.groups.flatMap(group => {
       const sections = words === '' ? group.sections : group.sections.filter(section => section.label.toLowerCase().includes(words))
       return sections.length === 0 ? [] : [{ ...group, sections }]
     })
     // A search says where its matches are, so nothing it found stays folded.
-    const foldable = facts.phone && facts.query.trim() === '' && !facts.modified
+    const foldable = facts.phone && !crumb && facts.query.trim() === '' && !facts.modified
     const isOpen = (group: (typeof groups)[number]) =>
       !foldable || (model.opened[group.title] ?? group.sections.some(section => section.value === facts.focused))
     const flat = groups.filter(isOpen).flatMap(group => group.sections)
@@ -478,7 +525,9 @@ export const SettingsSections = SettingsSectionsDef.make({
           .attr('tabindex', section.value === facts.focused ? '0' : '-1')
           .attr('aria-controls', shown ? 'settings-section-panel' : undefined)
           .attr('data-settings-section', section.value)
-          .class(styles.section)
+          .attr('aria-label', rail ? section.label : undefined)
+          .attr('data-tip', rail ? section.label : undefined)
+          .class(rail ? styles.railRow : styles.section)
           .on('click', () => choose(section))
           .on('pointerdown', pointer =>
             pointer.button === 0 && pointer.pointerType !== 'touch'
@@ -496,6 +545,7 @@ export const SettingsSections = SettingsSectionsDef.make({
             ({ key }) => {
               if (key === 'Enter' || key === ' ') return choose(section)
               if (key === 'ContextMenu') return SettingsSectionsMessage.MenuToggled({ value: section.value })
+              if (key === '/' && crumb && !rail) return SettingsSectionsMessage.SearchAsked()
               // Escape closes this row's menu and leaves the dialog, as Escape with the menu's focus does.
               if (key === 'Escape' && model.menu === section.value) return SettingsSectionsMessage.MenuDismissed({ value: section.value })
               // The position among the rows on show: the filter may have left some out.
@@ -508,11 +558,13 @@ export const SettingsSections = SettingsSectionsDef.make({
           )
           .children(
             h.span.class(classes(section.icon, styles.rowIcon, rowTone(group.category, section.plugin))).attr('aria-hidden', 'true'),
-            h.span.class(styles.rowLabel).children(section.label),
-            keptOf(facts, section) !== undefined &&
+            !rail && h.span.class(styles.rowLabel).children(section.label),
+            !rail &&
+              keptOf(facts, section) !== undefined &&
               h.span.class(classes(iconMasks.pin, styles.kept)).attr('data-tip', 'In the sidebar').attr('aria-hidden', 'true'),
-            // DSH's ↗: the row opens its page in the layout, not a section here.
-            section.opens !== '' &&
+            // DSH's ↗: the row opens its page in the layout, not a section here; a phone's icon rail carries the glyph alone.
+            !rail &&
+              section.opens !== '' &&
               h.span.class(classes(iconMasks.arrowRight, styles.opens)).attr('data-settings-opens', section.opens).attr('aria-hidden', 'true'),
           )
         const open = model.menu === section.value
@@ -523,22 +575,23 @@ export const SettingsSections = SettingsSectionsDef.make({
           .attr('data-menu-open', String(open))
           .children(
             tab,
-            // DSH's row ⋯ (Keep in sidebar, Move to folder…, Remove from folder); the context-menu key on the row opens it too.
-            MenuTrigger(h, {
-              element: h.button
-                .ref(moreRef(section.value))
-                .attr('type', 'button')
-                .attr('id', moreId(section))
-                .attr('tabindex', '-1')
-                .attr('aria-label', `More for ${section.label}`)
-                .attr('data-settings-more', section.value)
-                // The kit's final-focus mark: the trigger loses its open state as the menu closes, so the ⋯
-                // that opened it says where the focus goes back.
-                .attr('data-final-focus', model.trigger === section.value ? menuId : undefined)
-                .class(styles.more),
-              props: { open, popupId: menuId },
-              onPress: SettingsSectionsMessage.MenuToggled({ value: section.value }),
-            }).children(h.span.class(iconMasks.dots).attr('aria-hidden', 'true')),
+            !rail &&
+              // DSH's row ⋯ (Keep in sidebar, Move to folder…, Remove from folder); the context-menu key on the row opens it too.
+              MenuTrigger(h, {
+                element: h.button
+                  .ref(moreRef(section.value))
+                  .attr('type', 'button')
+                  .attr('id', moreId(section))
+                  .attr('tabindex', '-1')
+                  .attr('aria-label', `More for ${section.label}`)
+                  .attr('data-settings-more', section.value)
+                  // The kit's final-focus mark: the trigger loses its open state as the menu closes, so the ⋯
+                  // that opened it says where the focus goes back.
+                  .attr('data-final-focus', model.trigger === section.value ? menuId : undefined)
+                  .class(styles.more),
+                props: { open, popupId: menuId },
+                onPress: SettingsSectionsMessage.MenuToggled({ value: section.value }),
+              }).children(h.span.class(iconMasks.dots).attr('aria-hidden', 'true')),
           )
       })
     const origins = PanelParts.segmented(h, {
@@ -553,7 +606,7 @@ export const SettingsSections = SettingsSectionsDef.make({
       onPick: origin => SettingsSectionsMessage.ChoseOrigin({ origin }),
     })
     return h.div.class(styles.nav).children(
-      !facts.phone && origins,
+      !facts.phone && !crumb && h.div.class(styles.origins).attr('data-part', 'settings-origins').children(origins),
       // A phone has one search, under this list (VS Code's settings search): it narrows the sections by their names and
       // by the settings they hold, so a second field over the list would only repeat it.
       !facts.phone &&
@@ -562,14 +615,17 @@ export const SettingsSections = SettingsSectionsDef.make({
           h.input
             .attr('id', 'settings-sections-filter')
             .attr('type', 'search')
-            .attr('aria-label', 'Filter sections')
-            .attr('placeholder', 'Filter sections')
+            .ref(filterRef)
+            .attr('aria-label', crumb ? 'Search' : 'Filter sections')
+            .attr('placeholder', crumb ? 'Search' : 'Filter sections')
+            .attr('aria-keyshortcuts', crumb ? '/' : undefined)
             .attr('autocomplete', 'off')
             .attr('spellcheck', 'false')
             .class(styles.filter)
             .value(model.filter)
             .on('input', ({ value }) => SettingsSectionsMessage.Filtered({ value }))
             .on('keydown', ({ key }) => (key === 'Escape' && model.filter !== '' ? SettingsSectionsMessage.Filtered({ value: '' }) : undefined)),
+          crumb && model.filter === '' && h.kbd.class(styles.filterKey).attr('aria-hidden', 'true').children('/'),
         ),
       // Modified with nothing modified is not a search that missed: it says nothing differs (dogfood 2026-12-04 #16).
       groups.length === 0 &&
@@ -586,7 +642,7 @@ export const SettingsSections = SettingsSectionsDef.make({
             .attr('aria-label', 'Settings sections')
             .attr('aria-orientation', foldable ? undefined : 'vertical')
             .attr('data-foldable', foldable ? '' : undefined)
-            .class(styles.tablist)
+            .class(classes(styles.tablist, rail && styles.railList))
             .children(
               ...groups.map(group =>
                 h.div
@@ -607,7 +663,7 @@ export const SettingsSections = SettingsSectionsDef.make({
                             h.span.class(styles.groupCount).children(String(group.sections.length)),
                             h.span.class(iconMasks.chevron).attr('aria-hidden', 'true'),
                           )
-                      : h.h3.class(styles.groupTitle).attr('aria-hidden', 'true').children(group.title),
+                      : !rail && group.title !== '' && h.h3.class(styles.groupTitle).attr('aria-hidden', 'true').children(group.title),
                     foldable
                       ? isOpen(group) &&
                           h.div
@@ -621,7 +677,7 @@ export const SettingsSections = SettingsSectionsDef.make({
               ),
             ),
         ),
-      facts.phone && origins,
+      facts.phone && !crumb && origins,
       menuView(h, model, flat),
     )
   },

@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { accountsSettingsSection, harnessesSettingsSection } from '@notrecode/ai-accounts/ui-metadata'
 import { agentsSettingsLink } from '@notrecode/agents/ui-metadata'
-import { portableSettingsSection, profileSettingsSection } from '@notrecode/config/ui-metadata'
+import { keybindingsSettingsSection, portableSettingsSection, profileSettingsSection } from '@notrecode/config/ui-metadata'
 import { createRegistry } from '@notrecode/docklayout/ui/body'
 import { forkSettingsSection } from '@notrecode/fork-sync/ui-metadata'
 import { mcpServersSettingsSection } from '@notrecode/mcp/ui-metadata'
@@ -16,6 +16,7 @@ import { devicesSettingsSection } from '@notrecode/relay/ui-metadata'
 import { secretsSettingsLink } from '@notrecode/secret-stores/ui-metadata'
 import { browsersSettingsSection, signOutTimerSettingsSection } from '@notrecode/web-auth/ui-metadata'
 import { SettingsFilters } from '@notrecode/web-plugin/settings-filter'
+import { iconMasks } from '@notrecode/web-plugin/icons'
 import { SettingsSectionsPart } from '@notrecode/config/web/settings-sections-part'
 import type { ShellBodyRequirements } from '../src/web/shell/shell-layout.ts'
 
@@ -44,6 +45,7 @@ const declared = [
   secretsSettingsLink,
   portableSettingsSection,
   mcpServersSettingsSection,
+  keybindingsSettingsSection,
   profileSettingsSection,
   harnessesSettingsSection,
   modelsSettingsSection,
@@ -67,7 +69,7 @@ const headings = () => SettingsFilters.group(listed()).map(group => [group.title
 describe('Settings’ left list order', () => {
   it('puts people and sharing under one heading right after General, You first and the sign-out timer last', () => {
     assert.deepStrictEqual(headings(), [
-      ['General', ['General', 'Plugins', 'Notification rules', 'Fork', 'Setup']],
+      ['General', ['General', 'Keybindings', 'Plugins', 'Notification rules', 'Fork', 'Setup']],
       ['People & sharing', ['You', 'Members', 'Sharing', 'Multiplayer', 'Presence', 'Signed-in browsers', 'Devices', 'Sign-out timer']],
       ['Agents & models', ['Accounts', 'Models', 'Agent list', 'Agent CLIs', 'MCP servers', 'Secrets', 'Profiles', 'Export and import']],
     ])
@@ -97,5 +99,39 @@ describe('Settings’ left list order', () => {
         `searching “${section.label}” finds it`,
       )
     }
+  })
+})
+
+describe('Settings’ list arranged by `web.settingsNav`', () => {
+  const values = () => new Map(listed().map(section => [section.label, section.value]))
+
+  it('draws the named headings in order, under their labels, and gathers the rest under one trailing heading', () => {
+    const byLabel = values()
+    const at = (label: string) => byLabel.get(label) ?? ''
+    const nav = [
+      { title: '', sections: [{ section: 'general' }, { section: at('Keybindings') }] },
+      { title: 'Agents', sections: [{ section: at('Accounts'), label: 'Providers' }, { section: 'plugin:nowhere' }] },
+    ]
+    const arranged = SettingsFilters.arrange(listed(), nav)
+    assert.deepStrictEqual(
+      arranged.slice(0, 2).map(group => [group.title, group.sections.map(section => section.label)]),
+      [
+        ['', ['General', 'Keybindings']],
+        ['Agents', ['Providers']],
+      ],
+    )
+    const rest = arranged[2]
+    assert.strictEqual(rest?.title, 'Plugins')
+    assert.strictEqual(arranged.length, 3)
+    assert.strictEqual(rest?.sections.length, listed().length - 3, 'every section the headings leave out, once')
+  })
+
+  it('gives a named section the icon the arrangement maps it to', () => {
+    const arranged = SettingsFilters.arrange(listed(), [{ title: '', sections: [{ section: 'general', icon: 'palette' }] }])
+    assert.strictEqual(arranged[0]?.sections[0]?.icon, iconMasks.palette)
+  })
+
+  it('keeps the built-in headings while nothing is arranged', () => {
+    assert.deepStrictEqual(SettingsFilters.arrange(listed(), []), SettingsFilters.group(listed()))
   })
 })

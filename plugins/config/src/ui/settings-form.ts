@@ -635,7 +635,14 @@ const styles = {
   }),
   // DSH's settings rows: no box around them, a hairline between, the words left and the control right.
   // The rows measure the list, not the window: a Settings dialog, tab or docked half each has its own width.
-  list: css.class({ margin: 0, padding: 0, listStyle: 'none', containerType: 'inline-size' }),
+  list: css.class({
+    margin: 0,
+    padding: 0,
+    listStyle: 'none',
+    containerType: 'inline-size',
+    // `web.settingsChrome: crumb` (t3code's settings): each group's rows sit in one bordered list under its heading.
+    '[data-settings-chrome="crumb"] &': { borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', backgroundColor: 'bg-raised' },
+  }),
   row: css.class({
     display: 'grid',
     gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 260px)',
@@ -647,6 +654,8 @@ const styles = {
     '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
     // DSH's override mark: a thin accent rule at the row's start while it differs from the default.
     '&[data-modified="true"]': { paddingLeft: 1.5, borderLeftWidth: '2px', borderLeftStyle: 'solid', borderLeftColor: 'accent' },
+    // Inside the crumb chrome's bordered list the rows keep off its edge, and a changed row carries no accent rule.
+    '[data-settings-chrome="crumb"] &': { paddingInline: 2, '&[data-modified="true"]': { paddingLeft: 2, borderLeftWidth: 0 } },
     // A group, list or JSON value takes its own line under the text.
     '&[data-wide="true"]': { gridTemplateColumns: 'minmax(0, 1fr)' },
     phone: { gridTemplateColumns: 'minmax(0, 1fr)' },
@@ -661,6 +670,8 @@ const styles = {
   // A line a person reads in one sweep however wide the content is dragged (VS Code keeps its descriptions short).
   description: css.class({ maxWidth: '72ch', color: 'fg-muted', fontSize: 'sm', lineHeight: 'normal' }),
   source: css.class({ color: 'fg-subtle', fontSize: 'xs' }),
+  // `web.settingsRows: bare`: where a value comes from stays out of the row (its name's tip still says it).
+  sourced: css.class({ '[data-settings-rows="bare"] &': { display: 'none' } }),
   // Beside the words, the controls end on the row's right edge, one column down the page (VS Code's and DSH's settings);
   // a field still fills its column, a segmented choice keeps its own width at that edge.
   control: css.class({
@@ -999,7 +1010,7 @@ const sourceView = ConfigDef.fragment((h, setting: EffectiveSetting) => {
       ? ` · default ${setting.default === '' ? '""' : show(setting.default)}`
       : ''
   return h.span
-    .class(styles.source)
+    .class(classes(styles.source, styles.sourced))
     .attr('data-setting-source', setting.key)
     .children(source, fallback, setting.apply === 'restart' ? ' · applies after a restart' : '')
 })
@@ -1090,7 +1101,7 @@ const rowView = ConfigDef.fragment((h, model: ConfigModel, info: SettingInfo, se
           ? Button(h, { props: { type: 'button' }, onPress: ConfigMessage.Reset({ key: info.key }) })
               .attr('id', `reset-${fieldId(info.key)}`)
               .attr('aria-label', `Reset ${info.key} to default`)
-              .class(buttonClasses.secondarySm)
+              .class(classes(buttonClasses.secondarySm, styles.sourced))
               .children('Reset')
           : [],
       ),

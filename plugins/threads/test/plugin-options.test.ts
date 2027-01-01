@@ -9,6 +9,7 @@ import { threadsBuiltin } from '../src/builtin.ts'
 import { threadsFactsChanges, threadsFactsNotify } from '../src/facts-contracts.ts'
 import { makeThreadsPlugin } from '../src/index.ts'
 import { ThreadsConfig, threadsOptionsOf } from '../src/settings.ts'
+import { DEFAULT_SNOOZE_PRESETS } from '../src/snooze.ts'
 import { database } from './harness.ts'
 
 /**
@@ -95,6 +96,35 @@ describe('threads’ listDisplay option', () => {
     assert.include(document, 'The defaults of the thread list’s Display menu')
     assert.include(document, 'Does nothing while Compact rows is on')
     assert.include(document, 'On a phone, draw a quiet head')
+  })
+})
+
+describe('threads’ snoozePresets option', () => {
+  it('describes snoozePresets as the Snooze menu’s ordered presets, defaulting to an hour and tomorrow 09:00', () => {
+    assert.deepStrictEqual(Schema.decodeUnknownSync(ThreadsConfig)({}), {})
+    assert.deepStrictEqual(Schema.decodeUnknownSync(ThreadsConfig)({ snoozePresets: DEFAULT_SNOOZE_PRESETS }), {
+      snoozePresets: DEFAULT_SNOOZE_PRESETS,
+    })
+    assert.deepStrictEqual(
+      Schema.decodeUnknownSync(ThreadsConfig)({
+        snoozePresets: [
+          { kind: 'after', minutes: 180 },
+          { kind: 'at', day: 'today', time: '18:00' },
+          { kind: 'at', day: 'monday', time: '09:00' },
+        ],
+      }),
+      {
+        snoozePresets: [
+          { kind: 'after', minutes: 180 },
+          { kind: 'at', day: 'today', time: '18:00' },
+          { kind: 'at', day: 'monday', time: '09:00' },
+        ],
+      },
+    )
+    assert.throws(() => Schema.decodeUnknownSync(ThreadsConfig)({ snoozePresets: [{ kind: 'after', minutes: 0 }] }))
+    const document = JSON.stringify(Schema.toJsonSchemaDocument(ThreadsConfig))
+    assert.include(document, 'The Snooze submenu’s presets, in order')
+    assert.include(document, '"default":[{"kind":"after","minutes":60}')
   })
 })
 

@@ -20,6 +20,7 @@ import { textShimmerInk } from '@notrecode/web-plugin/text-shimmer'
 
 const facts = (seed: Partial<ComposerFacts> = {}): ComposerFacts => ({
   busyEnter: 'queue',
+  composerHint: '',
   scope: '',
   threadId: 't1',
   opened: 0,
@@ -120,6 +121,20 @@ describe('the composer reports what the person does', () => {
       const s = yield* opened('p-subagent', { subagentWorking: true, draft: 'a reply' })
       s.expect(field).toHaveAttribute('placeholder', 'The subagent is working: a reply starts a turn of its own')
       s.keydown(field, 'Enter').emitted(ComposerEvents.Submitted())
+    }),
+  )
+
+  // `web.composerHint` (a distribution's own words, t3code's "Ask anything. @ files, $ skills, / commands"): the idle hint
+  // on a thread and a new one alike, while a running turn keeps saying what Enter does.
+  it.effect('an idle field says the composer hint when one is set, and a running turn still says what Enter does', () =>
+    Effect.gen(function* () {
+      const hint = 'Ask anything. @ files, $ skills, / commands'
+      const idle = yield* opened('p-hint', { composerHint: hint })
+      idle.expect(field).toHaveAttribute('placeholder', hint)
+      const fresh = yield* opened('p-hint-new', { composerHint: hint, threadId: '' })
+      fresh.expect(field).toHaveAttribute('placeholder', hint)
+      const busy = yield* opened('p-hint-busy', { composerHint: hint, busy: true, runId: 'r1' })
+      busy.expect(field).toHaveAttribute('placeholder', 'Queue a message for after this turn')
     }),
   )
 

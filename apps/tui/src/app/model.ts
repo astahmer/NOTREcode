@@ -5,6 +5,7 @@ import type { DraftSuggestionRow } from '@notrecode/runtime-contracts/draft-sugg
 import type { RenderSpec } from '@notrecode/runtime-contracts/exposure-presentation'
 import type { AgentEvent, AgentInfo } from '@notrecode/agent-loop/contracts'
 import type { StatusItemText } from '@notrecode/runtime-contracts/status-items'
+import type { StatusLineCommandResult, StatusLineSession, StatusLineSetting, TerminalTitleSetting } from '@notrecode/runtime-contracts/status-line'
 import type { ApprovalView } from '@notrecode/runtime-contracts/ui'
 import type { ToolDescriptor } from '@notrecode/runtime-contracts/exposure'
 import type { PendingWait, RunState, RunSummary } from '@notrecode/runs/contracts'
@@ -20,6 +21,7 @@ import type { PaneIntent } from './pane-policy.ts'
 import type { ScreenRow } from './screens/spec.ts'
 import type { PasteBlock } from './pastes.ts'
 import { emptyLive, type LiveStep, type SteerStatus } from './timeline.ts'
+import { initialVim, type VimState } from './vim.ts'
 import { type ViewportState, TranscriptViewport } from './transcript-viewport.ts'
 
 export type Focus = 'sidebar' | 'timeline' | 'composer' | 'card'
@@ -76,6 +78,13 @@ export type Overlay =
             readonly label: string
           }
         | undefined
+    }
+  /** The `/statusline` or `/title` picker: its own selection, unsaved until Enter. */
+  | {
+      readonly _tag: 'StatusLinePicker'
+      readonly target: 'statusLine' | 'terminalTitle'
+      readonly index: number
+      readonly selected: ReadonlyArray<string>
     }
   /**
    * A request asked as data (`@notrecode/ui-control/dialog`): the question, and which button holds the keys (`0` is always
@@ -259,6 +268,11 @@ export interface Model {
   readonly questionPick: ReadonlyArray<string>
   readonly focus: Focus
   readonly composer: Field
+  /**
+   * Vim editing in the composer (`tui.composer.vim`, `/vim`): its mode, pending operator, counts, register, search,
+   * undo/redo and dot-repeat history, all as plain data so an update, a test and the TUI MCP drive the same state.
+   */
+  readonly vim: VimState
   /** The slash completion list under a composer holding `/word`: its selection, and whether Esc dismissed it. */
   readonly slash: { readonly index: number; readonly dismissed: boolean }
   /**
@@ -322,6 +336,20 @@ export interface Model {
    * status line's numbers (the budget, the context share).
    */
   readonly statusItems: ReadonlyArray<StatusItemText>
+  /** The project folder this terminal acts on, when known: the `folder` status line item reads it. */
+  readonly project: string | null
+  /** `tui.statusLine`: null when unset (the default items and every plugin status item). */
+  readonly statusLine: StatusLineSetting | null
+  /** `tui.terminalTitle`: null when unset (off); an empty item list is off too. */
+  readonly terminalTitle: TerminalTitleSetting | null
+  /** The last outcome of `tui.statusLine.command`, for the frame it draws. */
+  readonly statusLineResult: StatusLineCommandResult | null
+  /** Facts read through operations for the status line items (approval, effort, branch). */
+  readonly statusFacts: {
+    readonly effort: string | null
+    readonly approval: string | null
+    readonly branch: string | null
+  }
   /**
    * Whether this installation is solo, shared or shared with the team profile (`sharing.status`), read once connected and
    * after every plugin generation; `null` until read, or where the server does not say. A solo home offers Share.
@@ -345,6 +373,8 @@ const initialModel = (options: {
   readonly channel: 'local' | 'remote'
   /** Defaults to the channel: only an attach to this installation's own daemon tells them apart. */
   readonly place?: 'local' | 'remote' | undefined
+  /** `tui.composer.vim`: start with modal Vim editing in the composer (default off). */
+  readonly vim?: boolean | undefined
 }): Model => ({
   width: options.width,
   height: options.height,
@@ -375,6 +405,7 @@ const initialModel = (options: {
   questionPick: [],
   focus: 'composer',
   composer: emptyField,
+  vim: initialVim(options.vim ?? false),
   slash: { index: 0, dismissed: false },
   mentions: { index: 0, dismissed: false, query: null, files: [], backlog: [], error: '' },
   timeline: { view: TranscriptViewport.make(), selected: null, expanded: [] },
@@ -397,6 +428,11 @@ const initialModel = (options: {
   suggestions: [],
   suggestionsLoaded: false,
   statusItems: [],
+  project: null,
+  statusLine: null,
+  terminalTitle: null,
+  statusLineResult: null,
+  statusFacts: { effort: null, approval: null, branch: null },
   sharing: null,
   context: null,
   overlay: { _tag: 'None' },
@@ -485,6 +521,10 @@ export type Msg =
   /** The dialog `id` was answered: the box closes, and the overlay it covered comes back. */
   | { readonly _tag: 'DialogSettled'; readonly id: string }
   | { readonly _tag: 'StatusItemsLoaded'; readonly thread: string | null; readonly items: ReadonlyArray<StatusItemText> }
+  | { readonly _tag: 'StatusLineSaved'; readonly setting: StatusLineSetting }
+  | { readonly _tag: 'TerminalTitleSaved'; readonly setting: TerminalTitleSetting }
+  | { readonly _tag: 'StatusLineCommand'; readonly result: StatusLineCommandResult }
+  | { readonly _tag: 'StatusLineFactsLoaded'; readonly facts: Model['statusFacts'] }
   | { readonly _tag: 'SharingRead'; readonly mode: 'solo' | 'shared' | 'team' | null }
   | { readonly _tag: 'ContextLoaded'; readonly thread: string; readonly context: NonNullable<Model['context']> }
   | { readonly _tag: 'QuestionsLoaded'; readonly thread: string; readonly question: QuestionCard | null; readonly feature: string }
@@ -535,6 +575,10 @@ export type Msg =
   /** The editor `ctrl+g` opened answered: its saved file is the whole draft now, paste markers and all. */
   | { readonly _tag: 'DraftEdited'; readonly text: string }
   | { readonly _tag: 'ComposerEdit'; readonly edit: FieldEdit }
+  /** `/vim` or `tui.composer.vim`: switch Vim mode and write `tui.composer.vim` through `config.set`. */
+  | { readonly _tag: 'SetVim'; readonly enabled: boolean }
+  /** The answer or rollback of a `SetVimSetting` command: the model follows what the config operation did. */
+  | { readonly _tag: 'VimSet'; readonly enabled: boolean }
   /** A paired agent ran one palette row by its key, the same as choosing it. */
   | { readonly _tag: 'PaletteRun'; readonly key: string }
   /** A sidebar row's own command, on the row the cursor is on rather than the thread the transcript holds. */
@@ -573,7 +617,15 @@ export type Command =
   /** The workspace paths a composer's `@` menu offers for one query. */
   | { readonly _tag: 'LoadMentions'; readonly thread: string | null; readonly query: string }
   /** Reads the plugins' status items (`ui.contributions`) and each one's query, `{threadId}` filled with `thread`. */
-  | { readonly _tag: 'LoadStatusItems'; readonly thread: string | null }
+  | { readonly _tag: 'LoadStatusItems'; readonly thread: string | null; readonly hidden?: ReadonlyArray<string> | undefined }
+  /** Reads the approval mode, reasoning effort and workspace branch the status line items show. */
+  | { readonly _tag: 'LoadStatusLineFacts'; readonly thread: string | null }
+  /** Runs `tui.statusLine.command` with the session JSON on stdin. */
+  | { readonly _tag: 'RunStatusLine'; readonly setting: StatusLineSetting; readonly session: StatusLineSession; readonly cwd?: string | undefined }
+  /** Writes `tui.statusLine` through `config.set`. */
+  | { readonly _tag: 'SaveStatusLine'; readonly setting: StatusLineSetting }
+  /** Writes `tui.terminalTitle` through `config.set`. */
+  | { readonly _tag: 'SaveTerminalTitle'; readonly setting: TerminalTitleSetting }
   /** Reads whether the installation is solo, shared or team (`sharing.status`). */
   | { readonly _tag: 'LoadSharing' }
   /** Reads the thread's context cards (`ui.contributions`) and each one's query. */
@@ -648,6 +700,8 @@ export type Command =
    * answers with `DraftEdited`. A person's key only — a paired agent never opens someone's editor.
    */
   | { readonly _tag: 'EditDraft'; readonly text: string }
+  /** Writes `tui.composer.vim`; a refused write rolls the model back through `VimSet`. */
+  | { readonly _tag: 'SetVimSetting'; readonly enabled: boolean; readonly previous: boolean }
 
 /** A long-lived kernel stream the model wants open; the runtime diffs the set by key after every update. */
 export type Subscription =

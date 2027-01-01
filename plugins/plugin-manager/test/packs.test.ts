@@ -823,6 +823,42 @@ describe('packs schema 2', () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
+  it.live('a built-in on only through a plugin the same pack turns off stays on when the pack names it on', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      // `needed` is off by default and on only because `needing` requires it.
+      const needed = builtin({ id: 'needed', description: 'Required (config only).', enabledByDefault: false, config: Schema.Struct({}), plugins: () => [] })
+      const needing = builtin({
+        id: 'needing',
+        description: 'Requires needed (config only).',
+        enabledByDefault: true,
+        config: Schema.Struct({}),
+        manifest: { requires: { plugins: ['needed'] } },
+        plugins: () => [],
+      })
+      yield* session({
+        home: dirs.home,
+        profile: { builtins: () => [...managerBuiltins, agentLoop, needed, needing] },
+        use: Effect.gen(function* () {
+          const kernel = yield* Kernel
+          assert.notStrictEqual((yield* kernel.invoke(pluginsInfo, { id: 'needed' })).status, 'disabled')
+          const pack: PackDocument = {
+            format: 'notrecode.pack',
+            schema: 2,
+            name: 'swap',
+            description: 'Keeps needed, turns needing off.',
+            plugins: [{ id: 'needed' }, { id: 'needing', enabled: false }],
+          }
+          const plan = yield* kernel.invoke(packsPreview, { pack })
+          assert.deepStrictEqual(actions(plan), ['change plugin needed', 'change plugin needing'])
+          yield* kernel.invoke(packsInstall, { pack, confirm: true })
+          assert.notStrictEqual((yield* kernel.invoke(pluginsInfo, { id: 'needed' })).status, 'disabled', 'the pack wrote its switch')
+          assert.strictEqual((yield* kernel.invoke(pluginsInfo, { id: 'needing' })).status, 'disabled')
+        }),
+      })
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
   it.live.skipIf(!realPlugins.present)('real Claude Code plugins: agents, skills and MCP map; session hooks and host-loaded hook modules are reported', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch

@@ -44,13 +44,18 @@ Other plugins and apps import `contracts` only; they never import the implementa
 | `threads.counts`       | query        | each section's count for the caller over every thread: all, archived, pinned, done, unread, working (agent-loop fills `working`); with no `project`, also the rows paired-servers and federation add to the list, unless `localOnly`                                                                                                    |
 | `threads.countsWatch`  | subscription | `threads.counts` pushed again when a change can move it. A message counts at once when it can turn its thread unread (the first by someone else since the caller's last mark); the ones after it share one count at most every 10 s                                                                                                     |
 | `threads.mark`         | mutation     | the caller's own pin, done, snooze (`snoozedUntil`, null wakes) or unread; another reader's list is untouched                                                                                                                                                                                                                           |
+| `projects.pin`         | mutation     | `pinned`: pinned projects lead the project lists and pickers; repeating keeps the first time                                                                                                                                                                                                                                             |
+| `projects.archive`     | mutation     | `archived`: archived projects leave project pickers and new-thread choices while threads, files and settings stay; `includeArchived` on `projects.list` restores them                                                                                                                                                                  |
 
 ## The thread list
 
 The web thread list is DSH's, at DSH's density: groups **Needs you**, **Pinned**, **Running**, **Waiting**, **Earlier**
 (with **Done** inside) and **Archived**, each collapsible with its count and its open state in the address bar. A pinned thread marked done stays in
 Pinned with a check, so a pin is never lost to a fold; a done mark clears when someone else posts in the thread; snooze
-offers an hour and until tomorrow 09:00. A thread that only waits
+offers the presets of `threads.snoozePresets` (default: an hour and until tomorrow 09:00; the NOTREt3 pack sets t3code's
+five: in an hour, in 3 hours, later today, tomorrow and next week). A project header grouped by project pins, archives and
+restores its project (`projects.pin`, `projects.archive`); pinned projects lead the groups and archived ones follow the
+active ones. A thread that only waits
 (background jobs, a wake, its subagents) leaves Running for Waiting after `threads.waitingAfterMinutes` (default 2), and one
 whose wake can no longer come stands under Needs you. Pin, done and snooze are the reader's own marks (`threads.mark`), never another
 person's, and a row is drawn from one batched `threads.facts` read per page. The list's remaining DSH tail (row menu

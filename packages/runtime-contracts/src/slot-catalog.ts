@@ -45,6 +45,16 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
     what: 'Beside the left rail (a second 60 px column): the apps of the scoped project. Desktop only: a phone draws no second column. Nothing is drawn while no item fills it.',
   },
   { name: 'shell.phone-lead', params: [], what: "A strip over the phone's shown panel (the scoped project's chip); nothing is drawn while no item fills it." },
+  {
+    name: 'shell.sidebar-top',
+    params: [],
+    what: "The left area's top bar after the sidebar toggle: Back, Forward and the places walked, New thread and the command palette.",
+    items: [
+      { id: 'core:history', title: 'Back, Forward and Recent places', rank: 100 },
+      { id: 'core:new-thread', title: 'New thread', rank: 200 },
+      { id: 'core:palette', title: 'Command palette', rank: 300 },
+    ],
+  },
   { name: 'shell.phone-nav', params: [], what: "The row of the phone's bottom bar, with the page's toast over it." },
   {
     name: 'shell.phone-bar',
@@ -129,8 +139,8 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
   },
   {
     name: 'thread.composer.lead',
-    params: ['threadId', 'project', 'host'],
-    what: 'The composer card, above its field: what an item asks or says about the words being typed. `project` and `host` are set on a new thread only: the folder picked for it and the paired server it will run on.',
+    params: ['threadId', 'project', 'host', 'panel'],
+    what: 'The composer card, above its field: what an item asks or says about the words being typed. `project` and `host` are set on a new thread only: the folder picked for it and the paired server it will run on; `panel` is the tab the composer belongs to.',
   },
   {
     name: 'thread.composer.start',

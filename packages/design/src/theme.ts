@@ -283,10 +283,50 @@ const rule = (id: string, scheme: ThemeScheme, roles: ThemeRoles) => {
   return `:root[data-theme="${id}"][data-scheme="${scheme}"]{${declarations}color-scheme:${scheme};}`
 }
 
-/** The stylesheet that paints a theme: one rule per scheme it gives; a scheme it leaves out keeps the default. */
-const css = (theme: { readonly id: string; readonly light?: ThemeRoles | undefined; readonly dark?: ThemeRoles | undefined }): string => {
+/**
+ * A theme's shape: the radii and type it gives the design tokens of the same names, in both schemes. The contract
+ * (`ThemeShape` in `@notrecode/runtime-contracts`) has already refused a value that is not a plain length or font stack.
+ */
+interface ThemeShape {
+  readonly radii?: Readonly<Partial<Record<'xs' | 'sm' | 'md' | 'lg' | 'xl', string>>> | undefined
+  readonly fonts?: Readonly<Partial<Record<'sans' | 'mono', string>>> | undefined
+  readonly fontSizes?: Readonly<Partial<Record<'xs' | 'sm' | 'md' | 'base', string>>> | undefined
+}
+
+/** A shape value that could leave its declaration: anything but a length or a family list. */
+const shapeValue = /^[A-Za-z0-9 .,'"-]+$/u
+
+const shapeRule = (id: string, shape: ThemeShape | undefined) => {
+  if (shape === undefined) return ''
+  const groups = [
+    ['notre-radius', shape.radii],
+    ['notre-font', shape.fonts],
+    ['notre-text', shape.fontSizes],
+  ] as const
+  const declarations = groups
+    .flatMap(([prefix, values]) => Object.entries(values ?? {}).filter((entry): entry is [string, string] => entry[1] !== undefined).map(([name, value]) => {
+      if (!shapeValue.test(value)) throw new Error(`theme ${id} gives ${prefix}-${name} a value that is not a length or a font stack`)
+      return `--${prefix}-${name}:${value};`
+    }))
+    .join('')
+  return declarations === '' ? '' : `:root[data-theme="${id}"]{${declarations}}`
+}
+
+/** The stylesheet that paints a theme: one rule per scheme it gives (a scheme it leaves out keeps the default), and its shape. */
+const css = (theme: {
+  readonly id: string
+  readonly light?: ThemeRoles | undefined
+  readonly dark?: ThemeRoles | undefined
+  readonly shape?: ThemeShape | undefined
+}): string => {
   if (!idPattern.test(theme.id)) throw new Error(`theme id ${theme.id} is not lowercase letters, digits and hyphens`)
-  return [theme.light === undefined ? '' : rule(theme.id, 'light', theme.light), theme.dark === undefined ? '' : rule(theme.id, 'dark', theme.dark)].join('\n')
+  return [
+    theme.light === undefined ? '' : rule(theme.id, 'light', theme.light),
+    theme.dark === undefined ? '' : rule(theme.id, 'dark', theme.dark),
+    shapeRule(theme.id, theme.shape),
+  ]
+    .filter(part => part !== '')
+    .join('\n')
 }
 
 export class ThemeColors {
