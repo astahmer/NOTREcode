@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Deferred, Effect, Fiber, Queue } from 'effect'
 import { TestClock } from 'effect/testing'
-import { makeKnownAnswer } from '../src/known-answer.ts'
+import { makeKeptRead, makeKnownAnswer } from '../src/known-answer.ts'
 import { PullRequestRefused } from '../src/pull-request-contracts.ts'
 
 /** A read the test answers by hand: `started` gives each read as it starts, and is empty while none did. */
@@ -59,6 +59,31 @@ describe('a repository read that starts git or jj', () => {
       assert.strictEqual(yield* Effect.flip(known('/repo')), refusal)
       refuses = false
       assert.strictEqual(yield* known('/repo'), 'there now')
+    }),
+  )
+
+  it.effect('a kept read answers not known yet on a first open, then the last answer with the time it was read', () =>
+    Effect.gen(function* () {
+      const started = yield* Queue.unbounded<Deferred.Deferred<number>>()
+      const kept = makeKeptRead((_root: string) =>
+        Effect.gen(function* () {
+          const answer = yield* Deferred.make<number>()
+          yield* Queue.offer(started, answer)
+
+          return yield* Deferred.await(answer)
+        }),
+      )
+      const first = yield* Effect.forkChild(kept('/project'))
+      const read = yield* Queue.take(started)
+      yield* TestClock.adjust('1 second')
+      assert.strictEqual(yield* Fiber.join(first), null)
+
+      yield* TestClock.adjust('4 seconds')
+      yield* Deferred.succeed(read, 3)
+      // Whether it joins the read that just ended or starts the next one, it gets that answer and its time.
+      const later = yield* Effect.forkChild(kept('/project'))
+      yield* TestClock.adjust('1 second')
+      assert.deepStrictEqual(yield* Fiber.join(later), { value: 3, at: 5000 })
     }),
   )
 })

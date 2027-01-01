@@ -8,6 +8,7 @@ import {
   WorkspaceStorageFailure,
   workspacesChanges,
 } from '@notrecode/runtime-contracts/workspace-operations'
+import { ThreadOrProjectInvalid } from '@notrecode/runtime-contracts/registered-project'
 import { Schema } from 'effect'
 import { threadPullRequestList, threadPullRequestOpen } from './pull-request-contracts.ts'
 import { repositoryPullRequestOperations } from './repository-pull-request-contracts.ts'
@@ -457,6 +458,35 @@ export const workspacesBranch = defineOperation({
   input: Schema.Struct({ thread: ThreadId }),
   output: Schema.Struct({ branch: Schema.NullOr(Schema.String) }),
   error: CommandError,
+})
+
+export const workspacesProjectChanges = defineOperation({
+  id: 'workspaces.projectChanges',
+  kind: 'query',
+  exposure: ['default'],
+  description:
+    "A registered project's own checkout, in figures, as the New page's details card shows it before any thread exists: its branch (null when none, several, or a project of several repositories), the base it is measured against, the files it changed against that base and the lines added and removed. It answers within a second with what is known: `known` with the figures and when git or jj gave them (`checkedAt`), or `unknown` (not known yet) on a first read the programs have not answered; the read goes on behind the answer, so asking again shortly gets it. Only a project `notre projects list` names. Read-only: it records no working copy and changes nothing; no workspace action takes a project folder.",
+  input: Schema.Struct({
+    project: Schema.String.annotate({ description: 'A registered project folder, as `notre projects list` prints it.' }),
+  }),
+  output: Schema.Struct({
+    /** The registered folder, as the server knows it. */
+    project: Schema.String,
+    /** `unknown` until git or jj first answered for this folder; `changes` is null then. */
+    state: Schema.Literals(['known', 'unknown']),
+    /** When git or jj gave these figures (epoch milliseconds); null while unknown. */
+    checkedAt: Schema.NullOr(Schema.Int),
+    changes: Schema.NullOr(
+      Schema.Struct({
+        branch: Schema.NullOr(Schema.String),
+        base: Schema.String,
+        files: Schema.Int,
+        added: Schema.Int,
+        removed: Schema.Int,
+      }),
+    ),
+  }),
+  error: Schema.Union([ThreadOrProjectInvalid, WorkspaceProjectNotFound, JjCommandFailed, GitCommandFailed]),
 })
 
 /** One repository's revision inside a workspace. */
@@ -1116,6 +1146,7 @@ export const workspaceOperations = [
   workspacesRepairBase,
   workspacesBranch,
   workspacesChanges,
+  workspacesProjectChanges,
   workspacesForgeInspection,
   workspacesRevision,
   workspacesDiff,

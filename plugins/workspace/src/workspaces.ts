@@ -8,6 +8,7 @@ import { agentRun } from '@notrecode/agent-loop/contracts'
 import { runsList } from '@notrecode/runs/contracts'
 import { orNoFolder, WorkspaceRootMissing, workspaceReadRoots, workspaceRoot } from '@notrecode/tools-core/contracts'
 import { Clock, Config, type Duration, Effect, Exit, FileSystem, Match, Option, Path } from 'effect'
+import { threadOrProject } from '@notrecode/runtime-contracts/registered-project'
 import type { HttpClient } from 'effect/http'
 import { ChildProcessSpawner } from 'effect/process'
 import { removeFolder } from './folder-removal.ts'
@@ -39,6 +40,7 @@ import {
   workspacesBase,
   workspacesBranch,
   workspacesChanges,
+  workspacesProjectChanges,
   workspacesCreate,
   workspacesDiff,
   workspacesGet,
@@ -66,6 +68,7 @@ import {
   workspaceRepos,
 } from './contracts.ts'
 import { JjBase } from './base.ts'
+import { makeKeptRead } from './known-answer.ts'
 import { forgetBookmarks } from './bookmark-removal.ts'
 import { FolderProcesses } from './folder-processes.ts'
 import { workspaceLeftovers } from './leftovers.ts'
@@ -251,6 +254,40 @@ export const workspaceContributions = ({
     Effect.flatMap(checkoutExists(workspace), exists => (exists ? Effect.void : Effect.fail(missingDirectory(workspace))))
 
   const resolve = (project: string): Effect.Effect<ResolvedProject, WorkspaceProjectNotFound> => resolveProject({ fs, path }, project)
+
+  /**
+   * A registered project's own checkout in figures (`workspaces.projectChanges`), kept per folder: git or jj answer behind
+   * the page, which gets the last figures or "not known yet" within a second. Read-only on the person's own checkout: jj
+   * reads the working copy as last recorded, never snapshots it.
+   */
+  const projectFigures = makeKeptRead((folder: string) =>
+    Effect.gen(function* () {
+      const project = yield* resolve(folder)
+      // A submodule's work is the superproject's gitlink: counting both would count it twice.
+      const repos = project.repos.filter(repo => repo.role !== 'submodule')
+      const reads = yield* Effect.forEach(
+        repos,
+        repo =>
+          Effect.all({
+            files: vcsOf(repo.vcs).changedFiles({ cwd: repo.project, base: repo.base ?? base }, { ignoreWorkingCopy: true }),
+            log: vcsOf(repo.vcs).log({ cwd: repo.project, base: repo.base ?? base }, { ignoreWorkingCopy: true }),
+          }),
+        { concurrency: 1 },
+      )
+      // The lines are each revision's own, summed, as a thread's details card counts its workspace.
+      const revisions = reads.flatMap(read => read.log.revisions)
+      const [only] = repos
+      const branch = project.kind === 'single' && only !== undefined ? yield* branchOf({ jj, git }, { vcs: only.vcs, path: only.project, repos: [] }) : null
+
+      return {
+        branch,
+        base: only?.base ?? base,
+        files: reads.reduce((sum, read) => sum + read.files.length, 0),
+        added: revisions.reduce((sum, revision) => sum + (revision.stats?.additions ?? 0), 0),
+        removed: revisions.reduce((sum, revision) => sum + (revision.stats?.deletions ?? 0), 0),
+      }
+    }).pipe(Effect.withSpan('project figures read')),
+  )
 
   /**
    * Which project a call acts on, read on the installation that runs it:
@@ -1442,6 +1479,22 @@ export const workspaceContributions = ({
 
           return { branch: yield* branchOf({ jj, git }, workspace) }
         }),
+    }),
+
+    contribute(workspacesProjectChanges).impl({
+      name: 'workspace',
+      strength: 'default',
+      run: input =>
+        Effect.gen(function* () {
+          // A registered project only, resolved here; the folder answered is the server's, never the caller's spelling.
+          const target = yield* threadOrProject({ project: input.project }).pipe(Effect.provideService(FileSystem.FileSystem, fs))
+          const folder = target.kind === 'project' ? target.folder : input.project
+          const last = yield* projectFigures(folder)
+
+          return last === null
+            ? { project: folder, state: 'unknown' as const, checkedAt: null, changes: null }
+            : { project: folder, state: 'known' as const, checkedAt: last.at, changes: last.value }
+        }).pipe(Effect.withSpan('project changes')),
     }),
 
     contribute(workspacesChanges).impl({

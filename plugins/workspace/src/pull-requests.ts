@@ -34,9 +34,13 @@ const originPattern = /^(?:https:\/\/github\.com\/|git@github\.com:)([A-Za-z0-9_
 
 /**
  * The branch a workspace publishes: the single bookmark of its parent revision, or git's checked-out branch. Null when
- * there is none, several, or one per repository. It records nothing, so it never waits for the repository's lock.
+ * there is none, several, or one per repository. It records nothing, so it never waits for the repository's lock. A
+ * project's own checkout is read the same way, as a workspace of one repository at its folder.
  */
-export const branchOf = Effect.fn('workspace branch')(function* (deps: Pick<ForgeInspectionDependencies, 'jj' | 'git'>, workspace: Workspace) {
+export const branchOf = Effect.fn('workspace branch')(function* (
+  deps: Pick<ForgeInspectionDependencies, 'jj' | 'git'>,
+  workspace: Pick<Workspace, 'vcs' | 'path' | 'repos'>,
+) {
   if (workspace.vcs === 'multi' || workspace.repos.length > 0) return null
   const cwd = workspace.path
   if (workspace.vcs !== 'jj') {
