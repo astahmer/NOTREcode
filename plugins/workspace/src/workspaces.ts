@@ -83,7 +83,7 @@ import type { PoolStore } from './pool-store.ts'
 import { projectValue, resolveProject, type ResolvedProject, type ResolvedRepo } from './project.ts'
 import { WorkspaceRecipes, type RecipeDefinition, type RecipeRefusal } from './recipe.ts'
 import { runSetupCommands } from './provision.ts'
-import { branchOf, type ForgeSettings, makeForgeInspection, pullRequestContributions } from './pull-requests.ts'
+import { ForgeReads, type ForgeSettings, pullRequestContributions } from './pull-requests.ts'
 import type { RecipeStore, WorkspaceStore } from './store.ts'
 import { withTrailers } from './trailers.ts'
 import type { VcsBackend } from './vcs-backend.ts'
@@ -277,7 +277,7 @@ export const workspaceContributions = ({
       // The lines are each revision's own, summed, as a thread's details card counts its workspace.
       const revisions = reads.flatMap(read => read.log.revisions)
       const [only] = repos
-      const branch = project.kind === 'single' && only !== undefined ? yield* branchOf({ jj, git }, { vcs: only.vcs, path: only.project, repos: [] }) : null
+      const branch = project.kind === 'single' && only !== undefined ? yield* ForgeReads.branch({ jj, git }, { vcs: only.vcs, path: only.project, repos: [] }) : null
 
       return {
         branch,
@@ -389,7 +389,7 @@ export const workspaceContributions = ({
     })
 
   /** The forge read of one workspace: its GitHub origin, current bookmark and empty working copy. */
-  const inspectForge = makeForgeInspection({
+  const inspectForge = ForgeReads.inspection({
     load,
     requireDirectory,
     jj,
@@ -1477,7 +1477,7 @@ export const workspaceContributions = ({
           const workspace = yield* load(input.thread)
           yield* requireDirectory(workspace)
 
-          return { branch: yield* branchOf({ jj, git }, workspace) }
+          return { branch: yield* ForgeReads.branch({ jj, git }, workspace) }
         }),
     }),
 
@@ -1538,7 +1538,7 @@ export const workspaceContributions = ({
                     each => each.flat().length,
                   ),
               // A bookmark is a forge's notion: a multi-repo workspace or one with several has none to name.
-              branch: branchKept ? Effect.succeed(knownBranch.branch) : Effect.map(branchOf({ jj, git }, workspace).pipe(Effect.option), Option.getOrNull),
+              branch: branchKept ? Effect.succeed(knownBranch.branch) : Effect.map(ForgeReads.branch({ jj, git }, workspace).pipe(Effect.option), Option.getOrNull),
             },
             { concurrency: 'unbounded' },
           )

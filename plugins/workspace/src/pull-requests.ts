@@ -37,7 +37,7 @@ const originPattern = /^(?:https:\/\/github\.com\/|git@github\.com:)([A-Za-z0-9_
  * there is none, several, or one per repository. It records nothing, so it never waits for the repository's lock. A
  * project's own checkout is read the same way, as a workspace of one repository at its folder.
  */
-export const branchOf = Effect.fn('workspace branch')(function* (
+const branchOf = Effect.fn('workspace branch')(function* (
   deps: Pick<ForgeInspectionDependencies, 'jj' | 'git'>,
   workspace: Pick<Workspace, 'vcs' | 'path' | 'repos'>,
 ) {
@@ -60,7 +60,7 @@ export const branchOf = Effect.fn('workspace branch')(function* (
   return names.length === 1 ? (names[0] ?? null) : null
 })
 
-const originOf = Effect.fn('workspace origin')(function* (deps: ForgeInspectionDependencies, workspace: Workspace) {
+const originOf = Effect.fn('workspace origin')(function* (deps: Pick<ForgeInspectionDependencies, 'jj' | 'git'>, workspace: Workspace) {
   const cwd = workspace.path
   if (workspace.vcs !== 'jj') {
     const config = yield* deps.git.raw(['config', '--get', 'remote.origin.url'], { cwd })
@@ -81,7 +81,7 @@ const cleanOf = (deps: ForgeInspectionDependencies, { path: cwd, vcs }: Workspac
  * working copy is empty. A multi-repository workspace has one branch per repository, so it reports `supported: false`
  * rather than picking one.
  */
-export const makeForgeInspection =
+const makeForgeInspection =
   (deps: ForgeInspectionDependencies) =>
   (thread: string): Effect.Effect<ForgeInspection, ForgeError> =>
     Effect.gen(function* () {
@@ -112,6 +112,12 @@ interface Forge {
 }
 
 /** One forge as the installation configures it: its own token reference and API origin, never shared with another forge. */
+/** What a forge reads from a workspace: its single branch, and everything the pull request panel needs. */
+export class ForgeReads {
+  static readonly branch = branchOf
+  static readonly inspection = makeForgeInspection
+}
+
 export interface ForgeSetting {
   /** A `secret:ALIAS` reference; `undefined` keeps this forge off. */
   readonly secret?: string | undefined
@@ -206,7 +212,7 @@ const templatePaths = {
  */
 const templateOf = Effect.fn('pull request template read')(
   function* (input: {
-    readonly deps: ForgeInspectionDependencies
+    readonly deps: Pick<ForgeInspectionDependencies, 'jj' | 'git'>
     readonly workspace: Workspace
     readonly head: string
     readonly forge: ForgeTarget['forge']
@@ -238,10 +244,74 @@ const templateOf = Effect.fn('pull request template read')(
   ),
 )
 
-export interface PullRequestDependencies extends ForgeInspectionDependencies {
+/** What opening a pull request on one repository needs: its git and jj, the forge settings and the HTTP client. */
+export interface PullRequestPublisherDependencies extends Pick<ForgeInspectionDependencies, 'jj' | 'git'> {
   /** The token reference and API origin of each forge; a forge without a token reference stays off. */
   readonly forges: ForgeSettings
   readonly http: HttpClient.HttpClient | undefined
+}
+
+export interface PullRequestDependencies extends ForgeInspectionDependencies, PullRequestPublisherDependencies {}
+
+const publishingOff = (forge: ForgeTarget['forge']) => {
+  const off = ForgeSelection.off(forge)
+  return refused(`Pull request publishing is off: this installation configures no ${off.name} token reference.`, off.hint)
+}
+
+/**
+ * The forge of one repository and the pull request it opens there. A thread's workspace and a project folder a thread
+ * works in directly publish through the same code, so both refuse the same way and never open a second pull request for
+ * one branch.
+ */
+export const makePullRequestPublisher = (deps: PullRequestPublisherDependencies) => {
+  const secretOf = (forge: ForgeTarget['forge']) => {
+    const secret = deps.forges[forge]?.secret
+    return secret === undefined || secret.length === 0 ? undefined : secret
+  }
+
+  /** Whether any forge can publish at all: with none, the setting is the first step, whatever else is missing. */
+  const anyForge = deps.http !== undefined && (secretOf('github') !== undefined || secretOf('gitlab') !== undefined)
+
+  /** The forge a remote publishes to, or the refusal that names the setting turning it on. */
+  const forgeOf = (remote: string | undefined) =>
+    Effect.gen(function* () {
+      const target = yield* ForgeSelection.of({ remote, settings: deps.forges })
+      const secret = secretOf(target.forge)
+      const http = deps.http
+      if (secret === undefined || http === undefined) return yield* Effect.fail(publishingOff(target.forge))
+      const forge: Forge =
+        target.forge === 'github'
+          ? makeGitHubForge({ owner: target.owner, repo: target.repo, secret, client: http, apiBase: target.apiBase })
+          : makeGitLabForge({ project: target.project, secret, client: http, apiBase: target.apiBase })
+
+      return { forge, target: target.forge }
+    })
+
+  /** Opens the pull request of `head` unless the branch already has an open one; the body defaults to the template. */
+  const open = (input: {
+    readonly forge: Forge
+    readonly target: ForgeTarget['forge']
+    readonly workspace: Workspace
+    readonly head: string
+    readonly base: string
+    readonly title: string
+    readonly body: string | undefined
+  }) =>
+    Effect.gen(function* () {
+      const existing = yield* input.forge.list({ head: input.head, state: 'open' })
+      const open = existing.find(pullRequest => pullRequest.state === 'open')
+      if (open !== undefined)
+        return yield* Effect.fail(
+          refused(
+            `This branch already has an open pull request (${open.url}).`,
+            'Open it, or push more commits to it: this operation never opens a second pull request for one branch.',
+          ),
+        )
+      const body = input.body ?? (yield* templateOf({ deps, workspace: input.workspace, head: input.head, forge: input.target }))
+      return yield* input.forge.create({ title: input.title, body, head: input.head, base: input.base })
+    })
+
+  return { anyForge, originOf: (workspace: Workspace) => originOf(deps, workspace), forgeOf, open }
 }
 
 /**
@@ -250,7 +320,7 @@ export interface PullRequestDependencies extends ForgeInspectionDependencies {
  * fetches.
  */
 export const pullRequestContributions = (deps: PullRequestDependencies): ReadonlyArray<Contribution> => {
-  const http = deps.http
+  const publisher = makePullRequestPublisher(deps)
 
   /** A workspace read failure as a refusal naming one next step. */
   const refusalOf = (thread: string) => (error: ForgeError) =>
@@ -267,21 +337,11 @@ export const pullRequestContributions = (deps: PullRequestDependencies): Readonl
       return yield* originOf(deps, workspace)
     }).pipe(Effect.mapError(refusalOf(thread)))
 
-  const publishingOff = (forge: ForgeTarget['forge']) => {
-    const off = ForgeSelection.off(forge)
-    return refused(`Pull request publishing is off: this installation configures no ${off.name} token reference.`, off.hint)
-  }
-
-  const secretOf = (forge: ForgeTarget['forge']) => {
-    const secret = deps.forges[forge]?.secret
-    return secret === undefined || secret.length === 0 ? undefined : secret
-  }
-
   /** Listing needs only the origin. Leave the working copy untouched until publication. */
   const prepare = (thread: string, repository?: string, title?: string) =>
     Effect.gen(function* () {
       // With no token at all the setting is the first step, whatever the thread still misses: a workspace or an origin.
-      if (http === undefined || (secretOf('github') === undefined && secretOf('gitlab') === undefined)) {
+      if (!publisher.anyForge) {
         const target = yield* deps.load(thread).pipe(
           Effect.flatMap(workspace => remoteOf(thread, workspace)),
           Effect.flatMap(remote => ForgeSelection.of({ remote, settings: deps.forges })),
@@ -306,21 +366,9 @@ export const pullRequestContributions = (deps: PullRequestDependencies): Readonl
         )
       }
       const selected = member === undefined ? workspace : { ...workspace, path: member.path, vcs: member.vcs, base: member.base, repos: [] }
-      const target = yield* ForgeSelection.of({ remote: yield* remoteOf(thread, selected), settings: deps.forges })
-      const secret = secretOf(target.forge)
-      if (secret === undefined) return yield* Effect.fail(publishingOff(target.forge))
+      const { forge, target } = yield* publisher.forgeOf(yield* remoteOf(thread, selected))
 
-      const forge: Forge =
-        target.forge === 'github'
-          ? makeGitHubForge({
-              owner: target.owner,
-              repo: target.repo,
-              secret,
-              client: http,
-              apiBase: target.apiBase,
-            })
-          : makeGitLabForge({ project: target.project, secret, client: http, apiBase: target.apiBase })
-      return { forge, workspace: selected, target: target.forge }
+      return { forge, workspace: selected, target }
     })
 
   return [
@@ -354,18 +402,7 @@ export const pullRequestContributions = (deps: PullRequestDependencies): Readonl
             return yield* Effect.fail(
               refused('The workspace has no single current bookmark to publish.', 'Create one in the workspace (`jj bookmark create <name>`), then retry.'),
             )
-          const base = input.base ?? workspace.base
-          const existing = yield* forge.list({ head, state: 'open' })
-          const open = existing.find(pullRequest => pullRequest.state === 'open')
-          if (open !== undefined)
-            return yield* Effect.fail(
-              refused(
-                `This branch already has an open pull request (${open.url}).`,
-                'Open it, or push more commits to it: this operation never opens a second pull request for one branch.',
-              ),
-            )
-          const body = input.body ?? (yield* templateOf({ deps, workspace, head, forge: target }))
-          return yield* forge.create({ title: input.title, body, head, base })
+          return yield* publisher.open({ forge, target, workspace, head, base: input.base ?? workspace.base, title: input.title, body: input.body })
         }).pipe(Effect.withSpan('pull request open', { attributes: { thread: input.thread } })),
     }),
   ]

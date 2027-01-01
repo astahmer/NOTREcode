@@ -65,6 +65,8 @@ import type { ForgeSetting } from './pull-requests.ts'
 import { repositoryPullRequestContributions, repositoryPullRequestExposures } from './repository-pull-requests.ts'
 import { pullRequestLedger } from './pull-request-fetch.ts'
 import { vcsHistoryContributions } from './vcs-history.ts'
+import { folderVcsContributions } from './folder-vcs.ts'
+import { makePullRequestPublisher } from './pull-requests.ts'
 import { type AutoWorkspace, workspaceContributions } from './workspaces.ts'
 
 export interface WorkspaceOptions {
@@ -354,6 +356,16 @@ export const workspacePlugin = (options: WorkspaceOptions = {}) =>
           landedVerdicts,
           pullRequests,
           pullRequestLedgerFile: yield* pullRequestLedger,
+        }),
+        // A thread with no workspace of its own: its project folder's status, commit, push and pull request.
+        ...folderVcsContributions({
+          jj,
+          git,
+          fs,
+          path,
+          jjBackend: options.vcsJj ?? true,
+          load: store.get,
+          publisher: makePullRequestPublisher({ jj, git, forges: pullRequests?.forges ?? {}, http: pullRequests?.http }),
         }),
         // Its panels, chips and card, added by id: workspace never depends on the layout package.
         contributeUi({

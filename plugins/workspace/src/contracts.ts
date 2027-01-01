@@ -12,6 +12,7 @@ import { ThreadOrProjectInvalid } from '@notrecode/runtime-contracts/registered-
 import { Schema } from 'effect'
 import { threadPullRequestList, threadPullRequestOpen } from './pull-request-contracts.ts'
 import { repositoryPullRequestOperations } from './repository-pull-request-contracts.ts'
+import { folderOperations } from './folder-vcs-contracts.ts'
 import { Trailer } from './trailers.ts'
 import { cloneOperations } from './clone-contracts.ts'
 import { VcsFileChange, vcsOperations } from './vcs-contracts.ts'
@@ -1161,6 +1162,7 @@ export const workspaceOperations = [
   workspacesStartOptions,
   workspacesStartDefault,
   workspacesStartThread,
+  ...folderOperations,
   ...repositoryPullRequestOperations,
   ...cloneOperations,
   ...vcsOperations,
