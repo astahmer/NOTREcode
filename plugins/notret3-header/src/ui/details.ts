@@ -104,14 +104,24 @@ export class LoadDetails extends Command.Service<LoadDetails>()('notret3-details
 const Model = Schema.Struct({ threadId: Schema.String, facts: DetailsFacts })
 
 const styles = {
-  card: css.class({ display: 'flex', flexDirection: 'column', paddingBlock: 1.5, paddingInline: 1, color: 'fg', fontSize: 'sm' }),
+  // t3code's card: 8 px in, 32 px rows of 13 px medium text, the glyph 11 px into its row and 10 px before the words.
+  card: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    paddingBlock: 1,
+    paddingInline: 1,
+    color: 'fg',
+    fontSize: '13px',
+    fontWeight: 'medium',
+    lineHeight: '19.5px',
+  }),
   row: css.class({
     display: 'flex',
     alignItems: 'center',
-    gap: 1.5,
+    gap: '10px',
     minWidth: 0,
     height: '32px',
-    paddingInline: 1,
+    paddingInline: '11px',
     border: 0,
     borderRadius: 'md',
     backgroundColor: 'transparent',
@@ -126,7 +136,7 @@ const styles = {
   icon: css.class({ flex: 'none', width: '16px', height: '16px', color: 'fg-muted' }),
   chevron: css.class({ flex: 'none', width: '14px', height: '14px', marginLeft: 'auto', color: 'fg-muted' }),
   label: css.class({ flex: '1', minWidth: 0 }),
-  divider: css.class({ height: '1px', marginBlock: 1, marginInline: -1, backgroundColor: 'border' }),
+  divider: css.class({ height: '1px', marginTop: '10px', marginBottom: '9px', marginInline: -1, backgroundColor: 'border' }),
   added: css.class({ marginLeft: 'auto', color: 'success-ink', fontVariantNumeric: 'tabular-nums' }),
   removed: css.class({ color: 'danger-ink', fontVariantNumeric: 'tabular-nums' }),
 }

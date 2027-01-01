@@ -1456,6 +1456,7 @@ const styles = {
       position: 'absolute',
       top: '12px',
       right: '12px',
+      boxSizing: 'border-box',
       width: '280px !important',
       maxWidth: 'none !important',
       zIndex: 2,
