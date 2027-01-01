@@ -2342,14 +2342,6 @@ export const ReviewNoDeps = ReviewDef.make({
                         .children(h.span.class(classes(styles.toolIcon, iconMasks.expand)).attr('aria-hidden', 'true')),
                       h.button
                         .attr('type', 'button')
-                        .attr('data-review-panel-toggle', 'details')
-                        .attr('aria-label', 'Toggle thread details panel')
-                        .attr('data-tip', 'Toggle thread details panel')
-                        .class(styles.toolButton)
-                        .on('click', () => ReviewMessage.RanCommand({ command: 'context.toggle', input: {} }))
-                        .children(h.span.class(classes(styles.toolIcon, iconMasks.squareMenu)).attr('aria-hidden', 'true')),
-                      h.button
-                        .attr('type', 'button')
                         .attr('data-review-panel-toggle', 'terminal')
                         .attr('aria-label', 'Toggle terminal drawer')
                         .attr('data-tip', 'Toggle terminal drawer')

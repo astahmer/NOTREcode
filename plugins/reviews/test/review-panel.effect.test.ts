@@ -598,6 +598,8 @@ describe('Viewed files in the Review panel', () => {
         .toExist()
         .expect(Locator.attr('data-review-panel-toggle', 'terminal'))
         .toExist()
+        .expect(Locator.attr('data-review-panel-toggle', 'details'))
+        .toBeAbsent()
         .expect(Locator.inside(Locator.attr('data-review-file', 'a.ts'), Locator.attr('data-file-status')))
         .toExist()
         .expect(Locator.inside(Locator.attr('data-review-file', 'a.ts'), Locator.attr('data-file-status')))
