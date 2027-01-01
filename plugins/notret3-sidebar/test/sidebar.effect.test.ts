@@ -5,7 +5,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
 import { type ListedThread, type RowFacts, SidebarRows } from '../src/rows.ts'
-import { sidebarPanel } from '../src/ui-metadata.ts'
+import { pullRequestsFoot, sidebarPanel, usageFoot } from '../src/ui-metadata.ts'
 import SidebarIsland, { LoadSidebar, PlaceThread, Sidebar, SidebarMessage, SidebarNoDeps, sidebarUrl } from '../src/ui/sidebar.ts'
 
 /** t3code's sidebar: two-line rows, a search and filter row, Snoozed and Settled folds at the foot. */
@@ -63,6 +63,14 @@ describe('the NOTREt3 sidebar', () => {
     assert.deepInclude(sidebarPanel, { _tag: 'PanelKind', id: 'notret3-sidebar.threads', multiple: false })
     assert.strictEqual(sidebarPanel.source.module, '@notrecode/notret3-sidebar/ui/sidebar')
     assert.strictEqual(SidebarIsland.component, Sidebar)
+  })
+
+  it('adds Pull requests and Usage to the wide sidebar foot, each opening its page, as t3code’s icon foot', () => {
+    assert.deepInclude(pullRequestsFoot, { _tag: 'SlotItem', slot: 'shell.rail-foot', id: 'pull-requests', icon: 'pullRequest' })
+    assert.deepStrictEqual(pullRequestsFoot.source.input, { kind: 'pull-requests' })
+    assert.deepInclude(usageFoot, { _tag: 'SlotItem', slot: 'shell.rail-foot', id: 'usage', icon: 'chart' })
+    assert.deepStrictEqual(usageFoot.source.input, { kind: 'usage' })
+    assert.isTrue(pullRequestsFoot.rank < usageFoot.rank)
   })
 
   it('places each thread: a snoozed one and a quiet settled one fold away, a done one stays with its Done', () => {

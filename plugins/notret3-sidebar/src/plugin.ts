@@ -1,7 +1,7 @@
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { Effect } from 'effect'
-import { sidebarPanel } from './ui-metadata.ts'
+import { pullRequestsFoot, sidebarPanel, usageFoot } from './ui-metadata.ts'
 
 /**
  * t3code's thread sidebar as one panel kind the NOTREt3 layout preset puts in the left dock. It reads `threads.list` and
@@ -11,5 +11,5 @@ export const sidebarPlugin = () =>
   definePlugin({
     id: 'notret3-sidebar',
     version: '0.1.0',
-    setup: Effect.sync(() => [contributeUi({ plugin: 'notret3-sidebar', entries: [sidebarPanel] })]),
+    setup: Effect.sync(() => [contributeUi({ plugin: 'notret3-sidebar', entries: [sidebarPanel, pullRequestsFoot, usageFoot] })]),
   })
