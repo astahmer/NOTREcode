@@ -1284,6 +1284,8 @@ const columnBase = {
   marginInline: 'auto',
   paddingInline: 3,
   '@container (inline-size < 768px)': { paddingInline: 2 },
+  // `threads.phoneHeader: crumb` (t3code's phone): the page's 12 px edge.
+  '[data-phone] [data-phone-header="crumb"] &': { paddingInline: 1.5 },
 } as const
 
 /** The folder chip's seat once folded into ⋯: laid out at the card's start, unseen, the picker's anchor. */
@@ -1421,6 +1423,8 @@ const styles = {
         paddingInlineEnd: '276px',
         '& [data-part="thread-column"]': { paddingInline: '48px' },
         '@container (inline-size < 56rem)': { paddingInlineEnd: 0, '& [data-part="thread-column"]': { paddingInline: 2 } },
+        // `threads.phoneHeader: crumb` (t3code's phone) keeps its 12 px edge with the card there too (`columnBase`).
+        '[data-phone] [data-phone-header="crumb"] & [data-part="thread-column"]': { paddingInline: 1.5 },
       },
     },
     // `web.startHeading: regular` on a phone (t3code's hero): the heading and message box stand centred in the page.
