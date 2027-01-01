@@ -41,7 +41,7 @@ describe('the pinned plan step retry', () => {
     Effect.gen(function* () {
       const scene = yield* HtmlScene.make(PlanStepNoDeps, {})
       scene
-        .resolve(LoadPlan, PlanStepMessage.Failed({ message: 'The plan could not be read (connection lost). Click to retry.' }))
+        .resolve(LoadPlan, PlanStepMessage.Failed({ message: 'The plan could not be read (connection lost). Press to retry.' }))
         .click(retry)
         .expectHas(LoadPlan.make())
       // The retry opened nothing, so a second failure is still a retry, not a press that closes an empty list.

@@ -263,7 +263,7 @@ export const LabelPicker = (
                         h.p
                           .class(styles.note)
                           .attr('data-pr-labels-more', '')
-                          .children('This repository has more labels than are listed here. Apply the rest on the host.'),
+                          .children('This repository has more labels than are listed here. Apply the rest on the forge.'),
                     ),
                 ),
             ),

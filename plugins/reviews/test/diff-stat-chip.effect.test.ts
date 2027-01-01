@@ -69,9 +69,9 @@ describe('the diff stat in the top bar', () => {
 
   it.effect('a failed read is a retry that says why', () =>
     Effect.gen(function* () {
-      const scene = yield* loaded(Message.Failed({ message: 'The changes could not be read (connection lost). Click to retry.' }))
+      const scene = yield* loaded(Message.Failed({ message: 'The changes could not be read (connection lost). Press to retry.' }))
       const retry = Locator.attr('data-diff-stat', 'failed')
-      scene.expect(retry).toHaveAttribute('data-tip', 'The changes could not be read (connection lost). Click to retry.')
+      scene.expect(retry).toHaveAttribute('data-tip', 'The changes could not be read (connection lost). Press to retry.')
       scene.click(retry).expectHas(Load.make())
       scene.resolve(Load, Message.Loaded({ thread: 't1', stat: { files: 1, additions: 2, deletions: 1, base: 'main', truncated: false } }))
       scene.expect(retry).toBeAbsent()

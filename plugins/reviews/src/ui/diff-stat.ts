@@ -62,7 +62,7 @@ export class Load extends Command.Service<Load>()('diff-stat/Load', { args: {}, 
                             truncated: diff.truncated,
                           },
                   }),
-                onFailure: error => Message.Failed({ message: `The changes could not be read (${describeError(error)}). Click to retry.` }),
+                onFailure: error => Message.Failed({ message: `The changes could not be read (${describeError(error)}). Press to retry.` }),
               }),
             )
     }),

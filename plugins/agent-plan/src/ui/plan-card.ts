@@ -121,7 +121,7 @@ export class LoadCard extends Command.Service<LoadCard>()('plan-card/Load', {
             : client.invoke(todosGet, { threadId }).pipe(
                 Effect.match({
                   onSuccess: plan => PlanCardMessage.Loaded({ plan, snapshot: false }),
-                  onFailure: error => PlanCardMessage.Failed({ message: `The plan could not be read (${describeError(error)}). Click to retry.` }),
+                  onFailure: error => PlanCardMessage.Failed({ message: `The plan could not be read (${describeError(error)}). Press to retry.` }),
                 }),
               )
           : Effect.succeed(PlanCardMessage.Loaded({ plan: snapshot, snapshot: true }))

@@ -379,7 +379,7 @@ export const ModelsNoDeps = ModelsDef.make({
         h.p
           .attr('data-models-hint', '')
           .class(settingsNote)
-          .children('This section reads models and refreshes the catalog; a thread runs on the model picked in its composer.'),
+          .children('A thread runs on the model picked in its composer.'),
       ),
 })
 

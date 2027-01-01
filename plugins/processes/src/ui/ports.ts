@@ -48,7 +48,7 @@ export class Load extends Command.Service<Load>()('ports/Load', { args: {}, succ
                       .flatMap(process => Object.entries(process.ports).map(([name, port]) => ({ process: process.name, name, port })))
                       .toSorted((left, right) => left.port - right.port),
                   }),
-                onFailure: error => Message.Failed({ message: `The ports could not be read (${describeError(error)}). Click to retry.` }),
+                onFailure: error => Message.Failed({ message: `The ports could not be read (${describeError(error)}). Press to retry.` }),
               }),
             )
     }),

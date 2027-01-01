@@ -159,7 +159,7 @@ describe('labels picker scene', () => {
 
       const truncated = yield* sceneOf()
       openPicker(truncated, found(candidates, true))
-        .expect(Locator.inside(popover, Locator.text('This repository has more labels than are listed here. Apply the rest on the host.')))
+        .expect(Locator.inside(popover, Locator.text('This repository has more labels than are listed here. Apply the rest on the forge.')))
         .toExist()
     }),
   )

@@ -48,7 +48,7 @@ Resume here: bookmark `ux-writing/rewrite`; the next open line below, top to bot
 - [x] b. Empty, loading and error states, toasts, notifications, confirm dialogs: 33 strings; rewritten, not verified yet ^d5sg93sa
 - [x] c. Settings: titles and descriptions: 26 of the longest descriptions (every default, limit, unit and warning kept); rewritten, not verified yet. The other ~930 setting strings were read in the dump and left as they are ^sf3gqaqy
 - [x] d. Onboarding, accounts, plugins page: 5 strings (the rest already read well after the terminology sweep); rewritten, not verified yet ^w971msss
-- [ ] e. Every other plugin panel ^tz8vkvkf
+- [x] e. Every other plugin panel: 16 strings here, plus the panel empty states and confirms counted under b; rewritten, not verified yet ^tz8vkvkf
 - [ ] f. CLI help, output and errors; TUI ^d8abbvcd
 - [ ] g. Operation and field descriptions (agents pay tokens: trim hard, keep every constraint) ^zdde8rne
 - [ ] h. READMEs and docs/ ^xktr33dq

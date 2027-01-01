@@ -1139,7 +1139,7 @@ export const BrowserPanelNoDeps = Def.make({
     const more = () => {
       const items = [
         { value: 'new-tab', label: 'New tab' },
-        { value: 'forget', label: 'Forget visited pages…' },
+        { value: 'forget', label: 'Remove visited pages…' },
         { value: 'close', label: 'Close the browser…' },
       ]
       return Menu(h, {
@@ -1364,8 +1364,8 @@ export const BrowserPanelNoDeps = Def.make({
         no: 'Keep it open',
       },
       forget: {
-        label: 'Forget visited pages',
-        text: 'Forget the pages you saw in this panel, in every thread? The address bar no longer offers them.',
+        label: 'Remove visited pages',
+        text: 'Remove the pages you saw in this panel, in every thread? The address bar no longer offers them.',
         yes: BrowserPanelMessage.ConfirmedForget(),
         no: 'Keep them',
       },

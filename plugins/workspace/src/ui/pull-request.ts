@@ -422,7 +422,7 @@ export const PullRequestNoDeps = PullRequestDef.make({
           ? h.p
               .attr('data-pull-request-no-thread', '')
               .class(panelClasses.note)
-              .children('Open a thread to see its pull request: this panel shows one thread workspace, named by its thread.')
+              .children('Open a thread to see its pull request.')
           : [],
         model.error === '' ? h.p.attr('id', 'pull-request-error') : PanelParts.error(h, { message: model.error, id: 'pull-request-error' }),
         refusal === null

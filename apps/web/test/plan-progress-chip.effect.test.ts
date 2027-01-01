@@ -93,9 +93,9 @@ describe("the plan's progress in the top bar", () => {
 
   it.effect('a failed read is a retry that says why', () =>
     Effect.gen(function* () {
-      const scene = yield* loaded(Message.Failed({ message: 'The plan could not be read (connection lost). Click to retry.' }))
+      const scene = yield* loaded(Message.Failed({ message: 'The plan could not be read (connection lost). Press to retry.' }))
       const retry = Locator.attr('data-plan-progress', 'failed')
-      scene.expect(retry).toHaveAttribute('data-tip', 'The plan could not be read (connection lost). Click to retry.')
+      scene.expect(retry).toHaveAttribute('data-tip', 'The plan could not be read (connection lost). Press to retry.')
       scene.click(retry).expectHas(Load.make())
       scene.resolve(Load, Message.Loaded({ plan }))
       scene.expect(retry).toBeAbsent()

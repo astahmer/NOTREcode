@@ -46,5 +46,5 @@ export const setupNotice = <M>(h: Html.H<M>, props: { readonly title: string; re
     .children(
       h.p.class(styles.title).children(h.span.class(styles.mark).attr('aria-hidden', 'true'), props.title),
       h.p.class(styles.hint).children(props.hint),
-      h.p.class(styles.hint).children('On the host, run ', h.code.class(styles.command).children(props.command)),
+      h.p.class(styles.hint).children('On the machine, run ', h.code.class(styles.command).children(props.command)),
     )

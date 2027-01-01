@@ -113,9 +113,9 @@ describe('the pinned plan step', () => {
 
   it.effect('a failed read is a retry that says why, and a retry re-reads the plan', () =>
     Effect.gen(function* () {
-      const scene = yield* opened(PlanStepMessage.Failed({ message: 'The plan could not be read (connection lost). Click to retry.' }))
+      const scene = yield* opened(PlanStepMessage.Failed({ message: 'The plan could not be read (connection lost). Press to retry.' }))
       scene.expect(retry).toHaveText('Plan unavailable — retry')
-      scene.expect(retry).toHaveAttribute('data-tip', 'The plan could not be read (connection lost). Click to retry.')
+      scene.expect(retry).toHaveAttribute('data-tip', 'The plan could not be read (connection lost). Press to retry.')
       scene.click(retry).expectHas(LoadPlan.make())
       scene.resolve(LoadPlan, PlanStepMessage.Loaded({ plan }))
       scene.expect(retry).toBeAbsent()

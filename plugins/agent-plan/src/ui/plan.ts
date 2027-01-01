@@ -53,7 +53,7 @@ export class LoadPlan extends Command.Service<LoadPlan>()('plan-step/LoadPlan', 
           : client.invoke(todosGet, { threadId }).pipe(
               Effect.match({
                 onSuccess: plan => PlanStepMessage.Loaded({ plan }),
-                onFailure: error => PlanStepMessage.Failed({ message: `The plan could not be read (${describeError(error)}). Click to retry.` }),
+                onFailure: error => PlanStepMessage.Failed({ message: `The plan could not be read (${describeError(error)}). Press to retry.` }),
               }),
             )
     }),

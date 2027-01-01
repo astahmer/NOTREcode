@@ -63,9 +63,9 @@ describe('the ports in the top bar', () => {
 
   it.effect('a failed read is a retry that says why', () =>
     Effect.gen(function* () {
-      const scene = yield* loaded(Message.Failed({ message: 'The ports could not be read (supervisor down). Click to retry.' }))
+      const scene = yield* loaded(Message.Failed({ message: 'The ports could not be read (supervisor down). Press to retry.' }))
       const retry = Locator.attr('data-ports', 'failed')
-      scene.expect(retry).toHaveAttribute('data-tip', 'The ports could not be read (supervisor down). Click to retry.')
+      scene.expect(retry).toHaveAttribute('data-tip', 'The ports could not be read (supervisor down). Press to retry.')
       scene.click(retry).expectHas(Load.make())
       scene.resolve(Load, Message.Loaded({ ports }))
       scene.expect(chip).toHaveText('2 ports')

@@ -451,7 +451,7 @@ const startForm = ProcessesDef.fragment((h, model: ProcessesModel) =>
             .on('input', ({ value }) => ProcessesMessage.TypedCommand({ value })),
         ),
       ),
-      h.p.class(panelClasses.note).children('Runs under this installation’s supervisor, so it outlives a page reload and a harness restart.'),
+      h.p.class(panelClasses.note).children('Outlives a page reload and a server restart.'),
       h.div.class(styles.actions).children(
         h.button
           .attr('type', 'button')

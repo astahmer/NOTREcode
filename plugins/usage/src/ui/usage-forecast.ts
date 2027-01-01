@@ -418,7 +418,7 @@ const serviceSection = (h: Html.H<UsageMsg>, plan: ServicePlan, accounts: Readon
 export const quotaForecastView = (h: Html.H<UsageMsg>, forecast: QuotaForecast) => {
   const { accounts, now, services } = forecast
   if (accounts === null)
-    return h.p.class(panelClasses.note).children('The AI accounts plugin does not answer; turn it on in Settings › Plugins to see a forecast.')
+    return h.p.class(panelClasses.note).children('The AI accounts plugin does not answer; enable it in Settings › Plugins to see a forecast.')
   const action = { label: 'Open AI accounts', onPress: UsageMessage.ClickedOpenAccounts() }
   if (accounts.length === 0)
     return PanelParts.empty(h, {
@@ -430,7 +430,7 @@ export const quotaForecastView = (h: Html.H<UsageMsg>, forecast: QuotaForecast) 
   if (read.length === 0)
     return PanelParts.empty(h, {
       title: 'No quota reading yet',
-      text: 'A forecast needs one reading of an account. Check its sign-in in AI accounts; some CLIs report no quota.',
+      text: 'A forecast needs one reading of an account. Check its sign-in in Settings › Accounts; some CLIs report no quota.',
       action,
     })
   const silent = services.filter(plan => plan.accounts.length === 0).flatMap(plan => accounts.filter(account => account.kind === plan.kind))

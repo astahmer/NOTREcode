@@ -111,7 +111,7 @@ describe('the quota forecast', () => {
   it.effect('without the accounts plugin it says so, instead of showing no accounts', () =>
     Effect.gen(function* () {
       const s = yield* opened('&p.usage.quotaView=forecast', { ...severalAccounts, accounts: null, services: [] })
-      s.expect(Locator.text('The AI accounts plugin does not answer; turn it on in Settings › Plugins to see a forecast.')).toExist()
+      s.expect(Locator.text('The AI accounts plugin does not answer; enable it in Settings › Plugins to see a forecast.')).toExist()
     }),
   )
 

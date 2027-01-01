@@ -112,9 +112,9 @@ describe('the plan card in the transcript', () => {
 
   it.effect('a failed read is a retry that says why, and the rows come back once it answers', () =>
     Effect.gen(function* () {
-      const scene = yield* loaded(Message.Failed({ message: 'The plan could not be read (connection lost). Click to retry.' }))
+      const scene = yield* loaded(Message.Failed({ message: 'The plan could not be read (connection lost). Press to retry.' }))
       const retry = Locator.attr('data-agent-plan-action', 'retry')
-      scene.expect(retry).toHaveAttribute('data-tip', 'The plan could not be read (connection lost). Click to retry.')
+      scene.expect(retry).toHaveAttribute('data-tip', 'The plan could not be read (connection lost). Press to retry.')
       scene.click(retry).expectHas(LoadCard.make())
       scene.resolve(LoadCard, Message.Loaded({ plan, snapshot: false }))
       scene.expect(retry).toBeAbsent()
