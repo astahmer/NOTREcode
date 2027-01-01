@@ -654,6 +654,8 @@ const styles = {
     fontSize: 'sm',
     fontWeight: 'medium',
     cursor: 'pointer',
+    // t3code's `Changes ▾` keeps its chevron down, open or not: it reads as a menu, not a fold.
+    '&[aria-expanded] > span[aria-hidden]': { transform: 'none' },
   }),
   summaryEnd: css.class({ display: 'flex', alignItems: 'center', gap: 1, marginLeft: 'auto' }),
   count: css.class({ color: 'fg', fontWeight: 'medium', '@container review-pane (max-width: 720px)': { display: 'none' } }),
@@ -774,7 +776,8 @@ const styles = {
   status: css.class({ flex: 'none', width: '12px', fontFamily: 'mono', fontSize: 'xs', fontWeight: 'semibold', textAlign: 'center' }),
   statusIcon: css.class({ flex: 'none', width: '14px', height: '14px' }),
   statusAdded: css.class({ color: 'success-ink' }),
-  statusModified: css.class({ color: 'warning-ink' }),
+  // t3code's list marks a modified file in blue, as VS Code's Changes view does; the GitHub toolbar keeps its amber.
+  statusModified: css.class({ color: 'warning-ink', '[data-review-toolbar="source"] &': { color: 'info-ink' } }),
   statusDeleted: css.class({ color: 'danger-ink' }),
   statusRenamed: css.class({ color: 'accent-ink' }),
   check: css.class({ flex: 'none', width: '12px', height: '12px', color: 'success-ink' }),
@@ -826,6 +829,9 @@ const styles = {
   headPath: css.class({ display: 'flex', flex: '1 1 auto', minWidth: 0, overflow: 'hidden', fontFamily: 'mono', fontSize: 'xs', whiteSpace: 'nowrap' }),
   /** The source list's paths: sans, like t3code's file rows and VS Code's Changes view. */
   headPathSans: css.class({ fontFamily: 'sans' }),
+  // t3code reads the whole path in one ink and weight, folder and name alike.
+  headDirSource: css.class({ '[data-review-toolbar="source"] &': { color: 'fg' } }),
+  headNameSource: css.class({ '[data-review-toolbar="source"] &': { fontWeight: 'normal' } }),
   headDir: css.class({ flex: '0 100 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', color: 'fg-muted' }),
   headName: css.class({ flex: '0 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', color: 'fg', fontWeight: 'semibold' }),
   /** The source toolbar's row: fold, status, path, then the counts at the end, on one line at every width. */
@@ -1722,7 +1728,10 @@ const compactFileView = ReviewDef.fragment((h, model: ReviewModel, file: FileRow
             .attr('data-tip', pathText(file))
             .attr('data-tip-when', 'cut')
             .class(classes(styles.headPath, styles.headPathSans))
-            .children(h.span.class(styles.headDir).children(dirOf(file.path)), h.span.class(styles.headName).children(nameOf(file.path))),
+            .children(
+              h.span.class(classes(styles.headDir, styles.headDirSource)).children(dirOf(file.path)),
+              h.span.class(classes(styles.headName, styles.headNameSource)).children(nameOf(file.path)),
+            ),
           h.span
             .attr('data-head-counts', '')
             .class(styles.headCounts)
