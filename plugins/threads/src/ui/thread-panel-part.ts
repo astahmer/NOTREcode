@@ -1405,12 +1405,14 @@ const styles = {
       // composer column 32 px over the header (run 31 probe: column offsetTop -32, height 358).
       '&:has([data-question-batch]) [data-part="thread-scroll"]': { flex: '0 1 0px', marginBottom: 0 },
     },
-    // `web.contextPlacement: card`: while the card shows, the reading column and the composer keep clear of it (its 320 px
-    // and the 16 px around it), as t3code's thread sits left of its details card; a scrolled message no longer runs under it.
+    // `web.contextPlacement: card`: while the card shows, the reading column and the composer keep clear of it, as
+    // t3code's thread sits left of its details card (the card's 280 px and its 12 px margin, less the column's own 16 px
+    // of padding past 24) and reads 48 px in from either side; a scrolled message no longer runs under it.
     '[data-context-placement="card"] &': {
       '&:has(~ [data-context-slot="column"] [data-ui-item] > *)': {
-        paddingInlineEnd: '336px',
-        '@container (inline-size < 56rem)': { paddingInlineEnd: 0 },
+        paddingInlineEnd: '276px',
+        '& [data-part="thread-column"]': { paddingInline: '48px' },
+        '@container (inline-size < 56rem)': { paddingInlineEnd: 0, '& [data-part="thread-column"]': { paddingInline: 2 } },
       },
     },
     // `web.startHeading: regular` on a phone (t3code's hero): the heading and message box stand centred in the page.
@@ -1448,17 +1450,21 @@ const styles = {
     '@container (inline-size < 56rem)': { display: 'none' },
     // `web.contextPlacement: card`: the same box floats over the conversation's top right and takes none of its width;
     // folded, it is gone, and the header's thread details toggle brings it back (t3code's thread details card).
+    // t3code's card: 280 px, 12 px from the top and the edge, a 16 px corner. The column's dragged width is an inline
+    // style, and a card is never dragged, so its own width wins over it.
     '[data-context-placement="card"] &': {
       position: 'absolute',
-      top: '8px',
-      right: '8px',
+      top: '12px',
+      right: '12px',
+      width: '280px !important',
+      maxWidth: 'none !important',
       zIndex: 2,
       maxHeight: 'calc(100% - 16px)',
       overflowY: 'auto',
       borderWidth: '1px',
       borderStyle: 'solid',
       borderColor: 'border',
-      borderRadius: 'lg',
+      borderRadius: '16px',
       backgroundColor: 'bg-raised',
       boxShadow: 'popover',
       '&[data-context-slot="folded"]': { display: 'none' },
@@ -2817,6 +2823,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                         .key('composer-column')
                         .class(styles.composerColumn)
                         .style(columnStyle(model))
+                        .attr('data-part', 'thread-column')
                         .attr('data-replay-at', scrub.at)
                         .children(
                           inputs.region(ThreadRegions.replay, {
@@ -2827,6 +2834,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                         .key('composer-column')
                         .class(styles.composerColumn)
                         .style(columnStyle(model))
+                        .attr('data-part', 'thread-column')
                         .children(
                           // Always there, its buttons inside it: one coming or going with a scroll must not shift the composer and the
                           // meter line after it, which remounted them and blanked the line under the card (owner round 13).
@@ -3198,6 +3206,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                         .key('timeline-column')
                         .class(classes(styles.timelineColumn, scrub === null && styles.clearOfJumps, restoring && styles.restoringIsland))
                         .attr('data-reload-column', '')
+                        .attr('data-part', 'thread-column')
                         .style({ ...columnStyle(model), ...(restoring ? { '--reload-height': `${height}px` } : {}) })
                         .children(
                           inputs.region(ThreadRegions.body, {
