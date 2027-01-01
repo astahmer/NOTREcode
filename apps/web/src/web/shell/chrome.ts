@@ -598,12 +598,36 @@ const topStyles = {
   lead: css.class({ display: 'flex', alignItems: 'center', flex: '0 0 auto', gap: 0.25, marginRight: 1 }),
   spacer: css.class({ flex: 1 }),
   items: css.class({ display: 'contents' }),
+  // The app's name right after the toggle, whatever rank its region gives it (t3code's sidebar head: toggle, then the
+  // name in 14 px medium, its second half muted). The toggle stands first, the name second, the spacer then pushes the
+  // group's buttons to the right.
+  toggle: css.class({ order: -2 }),
+  name: css.class({
+    order: -1,
+    display: 'inline-flex',
+    alignItems: 'baseline',
+    minWidth: 0,
+    paddingInline: 0.5,
+    fontSize: 'sm',
+    fontWeight: 'medium',
+    letterSpacing: '-0.01em',
+    color: 'fg',
+    whiteSpace: 'nowrap',
+  }),
+  nameRest: css.class({ color: 'fg-muted' }),
 }
 
 /** One of the sidebar head's icon buttons: its words are its accessible name and DSH's tip under it. */
 const topButton = <M>(
   h: Html.H<M>,
-  options: { readonly id: string; readonly label: string; readonly icon: keyof typeof iconMasks; readonly onClick: M; readonly command?: string },
+  options: {
+    readonly id: string
+    readonly label: string
+    readonly icon: keyof typeof iconMasks
+    readonly onClick: M
+    readonly command?: string
+    readonly extra?: string
+  },
 ) => {
   const keys = keyed(options.label, options.command)
   return h.button
@@ -614,7 +638,7 @@ const topButton = <M>(
     .attr('aria-keyshortcuts', keys.aria)
     .attr('data-tip', keys.tip)
     .attr('data-tip-side', 'bottom')
-    .class(buttonClasses.iconHeader)
+    .class(options.extra === undefined ? buttonClasses.iconHeader : classes(buttonClasses.iconHeader, options.extra))
     .on('click', options.onClick)
     .children(h.span.class(iconMasks[options.icon]).attr('aria-hidden', 'true'))
 }
@@ -629,6 +653,7 @@ const topButton = <M>(
  */
 const sidebarTopItems = (h: Html.H<ShellMessage>, options: { readonly historyMenu: boolean }) =>
   ({
+    'core:name': () => h.span.key('sidebar-name').class(topStyles.name).attr('data-sidebar-name', '').children('NOTRE', h.span.class(topStyles.nameRest).children('code')),
     'core:history': () =>
       h.span.class(topStyles.items).children(
         topButton(h, {
@@ -692,6 +717,7 @@ const sidebarTop = (
     label: options.collapsed ? 'Show the sidebar' : 'Hide the sidebar',
     icon: 'sidebar',
     onClick: options.toggle,
+    extra: topStyles.toggle,
   }).attr('aria-expanded', String(!options.collapsed))
   const group = [options.actions, options.menu]
   return options.collapsed

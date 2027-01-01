@@ -53,8 +53,9 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
   {
     name: 'shell.sidebar-top',
     params: [],
-    what: "The left area's top bar after the sidebar toggle: Back, Forward and the places walked, New thread and the command palette.",
+    what: "The left area's top bar after the sidebar toggle: the app's name (offered hidden), Back, Forward and the places walked, New thread and the command palette.",
     items: [
+      { id: 'core:name', title: "The app's name", rank: 50 },
       { id: 'core:history', title: 'Back, Forward and Recent places', rank: 100 },
       { id: 'core:new-thread', title: 'New thread', rank: 200 },
       { id: 'core:palette', title: 'Command palette', rank: 300 },

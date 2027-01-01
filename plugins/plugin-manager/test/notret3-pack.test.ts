@@ -146,7 +146,7 @@ describe('the NOTREt3 pack', () => {
             'thread.rail': { hidden: ['core:rail'] },
             'thread.context': { hidden: ['core:context'] },
             'shell.phone-nav': { hidden: ['core:phone-nav'] },
-            'shell.sidebar-top': { hidden: ['core:history', 'core:new-thread', 'core:palette'] },
+            'shell.sidebar-top': { hidden: ['core:history', 'core:new-thread', 'core:palette'], shown: ['core:name'] },
           },
           'threads.phoneHeader': 'crumb',
           'web.contextPlacement': 'card',

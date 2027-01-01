@@ -47,7 +47,7 @@ const regions = {
   // The threads plugin's list of what runs or needs the person is a folded rail's only item there (`ui-metadata.ts`).
   'shell.rail-threads': [],
   // The left area's top bar after its toggle; the NOTREt3 pack hides all three (t3code's head is the toggle alone).
-  'shell.sidebar-top': ['core:history', 'core:new-thread', 'core:palette'],
+  'shell.sidebar-top': ['core:name', 'core:history', 'core:new-thread', 'core:palette'],
   // The bubblify plugin's apps column (VP8): a second 60 px column beside the rail, its only item.
   'shell.rail-project-apps': [],
   // The bubblify plugin's chip (VP11) is the phone lead's only item; the shell has none of its own there.

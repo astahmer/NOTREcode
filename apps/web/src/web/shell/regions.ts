@@ -275,6 +275,8 @@ export const coreRegionItems: ReadonlyArray<ShellSlotItem> = [
   // being typed; a desktop's is fixed, so its region draws it wherever the page is (r6 round 5).
   coreItem(ShellRegions.phoneNav, 'core:toast', 50),
   coreItem(ShellRegions.emptyMain, 'core:new-thread', 100),
+  // The app's name beside the sidebar toggle, offered hidden: a layout or a pack that draws a named sidebar head shows it.
+  coreItem(ShellRegions.sidebarTop, 'core:name', 50, { hiddenByDefault: true }),
   coreItem(ShellRegions.sidebarTop, 'core:history', 100),
   coreItem(ShellRegions.sidebarTop, 'core:new-thread', 200),
   coreItem(ShellRegions.sidebarTop, 'core:palette', 300),
