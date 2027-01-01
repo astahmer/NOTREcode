@@ -303,6 +303,8 @@ export const shellStyles = {
     borderTopWidth: '1px',
     borderTopStyle: 'solid',
     borderTopColor: 'border',
+    // `web.sidebarLines: edge` moves the sidebar's line to its edge, as t3code draws it.
+    '[data-sidebar-lines="edge"] &': { borderTopWidth: 0 },
   }),
   // Discord's server column at the rail's top (VP8, B8): the projects' tiles, then a hairline over the launchers. Many
   // projects scroll inside it, as Discord's servers do, and it never takes more than half the rail: the launchers and the

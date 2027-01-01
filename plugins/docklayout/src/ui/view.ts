@@ -703,7 +703,8 @@ const styles = {
   railDivider: css.class({ flex: '0 0 1px', marginBlock: 0.5, marginInline: 1.5, backgroundColor: 'border' }),
   dockSplitter: css.class(dockSplitterBase, { backgroundColor: 'border' }),
   // The left sidebar's edge is its fill, as DSH's (owner round 11): the grip shows only under the pointer or the keyboard.
-  dockSplitterLeft: css.class(dockSplitterBase, { backgroundColor: 'bg-sidebar' }),
+  // `web.sidebarLines: edge` draws t3code's line there instead.
+  dockSplitterLeft: css.class(dockSplitterBase, { backgroundColor: 'bg-sidebar', '[data-sidebar-lines="edge"] &:not(:hover, :focus-visible, [data-active="true"])': { backgroundColor: 'border' } }),
   // An empty side's rail while something is dragged: as wide as a rail, so it is as easy to hit as the other side's.
   dockDrop: css.class({
     position: 'absolute',

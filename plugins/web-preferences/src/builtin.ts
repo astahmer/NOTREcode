@@ -202,6 +202,13 @@ const WebConfig = Schema.Struct({
       default: 'stacked',
     }),
   ),
+  sidebarLines: Schema.optionalKey(
+    Schema.Literals(['foot',  'edge']).annotate({
+      description:
+        'Where the left sidebar draws its line: `foot` over the sidebar\'s foot of controls, its edge the sidebar\'s own fill; `edge` a line between the sidebar and the page and none over the foot. Every open page follows a change.',
+      default: 'foot',
+    }),
+  ),
   startRow: Schema.optionalKey(
     Schema.Literals(['packed', 'spread']).annotate({
       description:
@@ -495,6 +502,7 @@ export const webBuiltin = {
     'composerFocus',
     'composerPadding',
     'phoneComposer',
+    'sidebarLines',
     'startRow',
     'modelNames',
     'topBars',
