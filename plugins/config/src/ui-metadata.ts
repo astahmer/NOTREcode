@@ -32,6 +32,48 @@ export const portableSettingsSection = {
 } satisfies UiContribution
 
 /**
+ * The settings Settings › Code lists, in order; a pack may reorder or trim them. A key the loaded plugins do not have
+ * (`workspace.branchPrefix`, `threads.archiveAfterMerge` before their plugins ship them) and a key whose plugin is off
+ * are left out by the section.
+ */
+export const codeSettingKeys: ReadonlyArray<string> = [
+  'workspace.workspacesDirectory',
+  'workspace.branchPrefix',
+  'workspace.autoWorkspace',
+  'agent-loop.rememberModePerFolder',
+  'threads.autoArchive',
+  'threads.archiveAfterMerge',
+]
+
+/** One loaded setting as the Code section reads its availability: its key and whether its plugin is off. */
+export interface CodeSettingAvailability {
+  readonly key: string
+  readonly off: boolean
+}
+
+/** The keys of `keys` the Code section shows, in order: keys no loaded plugin has and off plugins' keys are left out. */
+export const codeSettingKeysShown = (keys: ReadonlyArray<string>, available: ReadonlyArray<CodeSettingAvailability>): ReadonlyArray<string> =>
+  keys.filter(key => available.some(entry => entry.key === key && !entry.off))
+
+/**
+ * Settings › Code: the settings a coding session needs (where workspaces go, whether a thread gets its own workspace,
+ * whether the permission mode is remembered per folder, auto-archiving), gathered from the plugins that own them and
+ * drawn by the one settings renderer. Rank 9 keeps Profiles the first config section, whose settings form stays there.
+ */
+export const codeSettingsSection = {
+  _tag: 'SettingsSection',
+  plugin: 'config',
+  id: 'config.code',
+  title: 'Code',
+  group: 'harness',
+  category: 'general',
+  rank: 9,
+  keywords: 'worktree workspace branch prefix permission mode folder archive merge',
+  description: 'Where sessions work and what they remember.',
+  source: { _tag: 'Island', module: '@notrecode/config/ui/code-section' },
+} satisfies UiContribution
+
+/**
  * The History panel: every remembered settings change, who made it, before and after, and Revert as a new change. A log
  * a person reads and acts on, so a rail panel (`opensIn: 'main'`) rather than a Settings section; Settings keeps
  * Profiles and Export and import.

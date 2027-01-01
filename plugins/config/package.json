@@ -12,6 +12,7 @@
     "./tui/config": "./src/tui/config.ts",
     "./tui/profiles": "./src/tui/profiles.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/code-section": "./src/ui/code-section.ts",
     "./ui/history": "./src/ui/history.ts",
     "./ui/portable": "./src/ui/portable.ts",
     "./ui/profiles": "./src/ui/profiles.ts",

@@ -38,6 +38,7 @@ import { ThemeCard, ThemeCards } from '@notrecode/themes/theme-cards'
 import { FrameRate, ThemePicker } from '@notrecode/themes/theme-picker'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { ProfileTarget, SaveTarget, SaveTargets } from './save-target.ts'
+import { codeSettingKeysShown } from '../ui-metadata.ts'
 
 const { applyAt, invalidText, isWide, omitIn, parseText, problemOf, at: shapeAt, of: shapeOf } = SettingShape
 
@@ -1608,6 +1609,31 @@ export const ConfigNoDeps = ConfigDef.make({
     const props = h.props
     const locked = lockedSwitches(model.plugins)
     const byKey = new Map(model.plugins.flatMap(plugin => plugin.settings).map(info => [info.key, info] as const))
+    // Settings › Code: the listed keys, in order, as the same rows every settings form draws. A key no loaded plugin has
+    // or whose plugin is off is left out, so the section stays useful with a plugin turned off (degraded, not broken).
+    if (props.keys !== undefined) {
+      const off = (plugin: string) => model.settings.some(setting => setting.key === `${plugin}.enabled` && setting.value === false)
+      const rows = codeSettingKeysShown(
+        props.keys,
+        model.settings.map(setting => ({ key: setting.key, off: off(setting.plugin) })),
+      ).flatMap(key => {
+        const setting = model.settings.find(entry => entry.key === key)
+        const info = byKey.get(key)
+        return setting === undefined || info === undefined || !matches(props, setting, info) ? [] : [rowView(h, model, info, setting)]
+      })
+      return h.section
+        .attr('id', 'config-code')
+        .attr('data-config-plugin', 'code')
+        .class(settingsPanel)
+        .children(
+          targetView(h, model),
+          noticeView(h, model),
+          rows.length === 0
+            ? h.p.attr('id', 'config-code-empty').class(settingsNote).children('No setting applies here yet.')
+            : h.ul.class(styles.list).children(rows),
+          model.error === '' ? [] : errorView(h, model),
+        )
+    }
     const visible = model.settings.filter(setting => !locked.has(setting.key) && matches(props, setting, byKey.get(setting.key)))
     const groups = model.plugins
       .map(plugin => ({ plugin, rows: visible.filter(setting => setting.plugin === plugin.id) }))
