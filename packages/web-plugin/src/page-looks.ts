@@ -28,6 +28,8 @@ export const pageLooks = [
   { key: 'web.phoneComposer', attribute: 'data-phone-composer', values: ['stacked', 'inline'] },
   /** Where the left sidebar draws its line (`web.sidebarLines`): over its foot, or at its edge beside the page. */
   { key: 'web.sidebarLines', attribute: 'data-sidebar-lines', values: ['foot', 'edge'] },
+  /** A project without a picture (`web.projectBadge`): tinted initials, or a plain folder glyph. */
+  { key: 'web.projectBadge', attribute: 'data-project-badge', values: ['initials', 'folder'] },
   /** The new-thread page's row under the message box (`web.startRow`): every chip at the start, or the folder at the start and the rest at the end. */
   { key: 'web.startRow', attribute: 'data-start-row', values: ['packed', 'spread'] },
   /** The model chip's name (`web.modelNames`): the whole id, or its last part alone. */

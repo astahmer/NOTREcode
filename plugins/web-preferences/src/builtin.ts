@@ -209,6 +209,13 @@ const WebConfig = Schema.Struct({
       default: 'foot',
     }),
   ),
+  projectBadge: Schema.optionalKey(
+    Schema.Literals(['initials',  'folder']).annotate({
+      description:
+        'What stands for a project that has no picture: `initials` its first two letters on a tint its name picks; `folder` a plain folder glyph. A project with a picture shows its picture either way. Every open page follows a change.',
+      default: 'initials',
+    }),
+  ),
   startRow: Schema.optionalKey(
     Schema.Literals(['packed', 'spread']).annotate({
       description:
@@ -503,6 +510,7 @@ export const webBuiltin = {
     'composerPadding',
     'phoneComposer',
     'sidebarLines',
+    'projectBadge',
     'startRow',
     'modelNames',
     'topBars',

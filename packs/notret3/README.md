@@ -119,6 +119,8 @@ NOTREcode scripts, and these settings that match t3code:
   <project>?" over a 652 px message box (`composer.md`)
 - `web.sidebarLines`: a line between the sidebar and the thread, and none over the
   sidebar's icon foot
+- `web.projectBadge`: a project without a picture shows a plain folder glyph in the
+  thread header instead of tinted initials
 - `web.startRow`: under it, the folder on the left, where it runs on the right
 - `reviews.filesStartCollapsed` and `reviews.toolbar`: the diff panel lists
   its files folded, under a Diff tab and a "Changes vs main" row

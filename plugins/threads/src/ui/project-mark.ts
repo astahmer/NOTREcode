@@ -1,6 +1,7 @@
 import type { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { classes } from '@notrecode/web-plugin/design'
+import { iconMasks } from '@notrecode/web-plugin/icons'
 
 /**
  * A project's mark, the same wherever a project is named (the thread list's group header, its Project filter and the
@@ -53,6 +54,11 @@ const styles = {
     },
   }),
   image: css.class({ display: 'block', width: '100%', height: '100%', objectFit: 'contain' }),
+  // `web.projectBadge: folder`: a plain folder glyph in the badge's place, as t3code marks a project without an icon.
+  folderBadge: css.class({ '[data-project-badge="folder"] &': { $raw: { color: 'var(--notre-color-fg-muted)', backgroundColor: 'transparent' } } }),
+  initials: css.class({ '[data-project-badge="folder"] &': { display: 'none' } }),
+  // The mask's own size and display are atomic classes too: the page attribute outranks them instead of racing them.
+  folder: css.class({ 'html:not([data-project-badge="folder"]) &': { display: 'none' }, '[data-project-badge="folder"] &': { width: '85%', height: '85%' } }),
 }
 
 const sizeOf = (size: 'small' | 'large' | 'list' | undefined) =>
@@ -70,11 +76,11 @@ const draw = <M>(h: Html.H<M>, input: { readonly name: string; readonly icon: st
         .attr('aria-hidden', 'true')
         .children(h.img.class(styles.image).attr('src', input.icon).attr('alt', '').attr('draggable', 'false'))
     : h.span
-        .class(classes(styles.mark, sizeOf(input.size), styles.badge))
+        .class(classes(styles.mark, sizeOf(input.size), styles.badge, styles.folderBadge))
         .attr('data-project-mark', 'badge')
         .attr('aria-hidden', 'true')
         .style({ '--project-hue': String(hueOf(input.name)) })
-        .children(initialsOf(input.name))
+        .children(h.span.class(styles.initials).children(initialsOf(input.name)), h.span.class(classes(iconMasks.folder, styles.folder)))
 
 export class ProjectMark {
   static readonly draw = draw
