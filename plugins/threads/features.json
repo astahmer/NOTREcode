@@ -759,7 +759,7 @@
       "operations": ["threads.mark"],
       "evidence": {
         "web": {
-          "scenes": [],
+          "scenes": ["threads-populated"],
           "screenshots": [
             "plugins/threads/artifacts/sidebar-actions/snooze-desktop.webp",
             "plugins/threads/artifacts/sidebar-actions/snooze-phone.webp"
