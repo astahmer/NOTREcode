@@ -483,8 +483,13 @@ export const Composer = ComposerDef.make({
     // The card's choices step back while the field holds words; the field, where the eyes are, says why.
     const typedNote = held !== '' && typing ? held : typing && question !== null && question.options > 0 ? 'Your typed reply will be sent instead' : ''
     const id = (base: string) => (facts.scope === '' ? base : `${base}--${facts.scope}`)
+    // A hint the person set (`web.composerHint`) wins over the quiet line too.
     const quietPlaceholder =
-      facts.preparing === 0 && as === '' && !facts.subagentWorking && !facts.busy ? (facts.threadId === '' ? 'Describe it in your words' : 'Reply') : undefined
+      facts.preparing === 0 && as === '' && !facts.subagentWorking && !facts.busy && facts.composerHint === ''
+        ? facts.threadId === ''
+          ? 'Describe it in your words'
+          : 'Reply'
+        : undefined
     return h.div.children(
       ...(as === ''
         ? []

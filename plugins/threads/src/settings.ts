@@ -81,7 +81,7 @@ export const ThreadsConfig = Schema.Struct({
     default: 'recent',
   }),
   newPageHeading: Schema.optionalKey(Schema.Boolean).annotate({
-    description: 'Draw the project heading (its mark and “What should change in <project>?”) above a new page’s composer, and name the page “<project> / New thread” in its header on a wide screen. Default false.',
+    description: 'Draw the project heading (its mark and “What should change in <project>?”) above a new page’s composer, and name the page “<project> / New thread” in its header on a wide screen, and on a phone whose header is the crumb. Default false.',
     default: false,
   }),
   newPageQuestion: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty())).annotate({

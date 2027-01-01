@@ -1660,6 +1660,8 @@ const styles = {
   crumb: css.class({
     display: 'none',
     stripless: { display: 'inline-flex', alignItems: 'center', gap: 2, flex: 'none', maxWidth: '40%', color: 'fg-muted', fontWeight: 'normal' },
+    // `threads.phoneHeader: crumb`: a phone draws the crumb whatever its layout's tab strips are (t3code's phone header).
+    '[data-phone-header="crumb"] &': { display: 'inline-flex', alignItems: 'center', gap: 1, flex: 'none', maxWidth: '40%', color: 'fg-muted', fontWeight: 'normal' },
     '& > [data-project-mark]': { width: '16px', height: '16px', flex: 'none', borderRadius: 'sm', fontSize: 'xs' },
   }),
   crumbSeparator: css.class({ color: 'fg-subtle', marginLeft: 1 }),
@@ -2609,8 +2611,8 @@ const headerView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thread
                   )
               // A layout with no tab strip (t3code's) names the thread in its header as a breadcrumb: the project, then the title.
               // The new page with its heading on (`threads.newPageHeading`, t3code's) reads "project / New thread" once a project
-              // is chosen.
-              const newPage = threadView.threadId === '' && model.newPageHeading && !inputs.phone
+              // is chosen, on a phone too under `threads.phoneHeader: crumb`.
+              const newPage = threadView.threadId === '' && model.newPageHeading && (!inputs.phone || model.phoneHeader === 'crumb')
               const project = newPage
                 ? projectLabelOf(threadView.project)
                 : model.phoneProject.thread === threadView.threadId
