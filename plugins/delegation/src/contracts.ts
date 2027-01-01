@@ -558,6 +558,51 @@ export const agentTimeLimit = defineOperation({
   error: DelegationError,
 })
 
+/** The kind of the Extension part a suggested task card stands for. */
+export const suggestedTasksPartKind = 'delegation.suggestedTasks'
+
+/** One task an agent suggests to a person: a title, the whole prompt and where it works when it names a folder. */
+export const SuggestedTaskInput = Schema.Struct({
+  title: Schema.NonEmptyString.check(Schema.isMaxLength(120)).annotate({ description: 'The task title, at most 120 characters.' }),
+  prompt: Schema.NonEmptyString.check(Schema.isMaxLength(8000)).annotate({ description: 'The prompt sent when a person starts the task, at most 8000 characters.' }),
+  folder: Schema.optionalKey(Schema.String.check(Schema.isStartingWith('/'))).annotate({
+    description: 'Absolute path of the folder the task works in; omitted uses the thread’s folder.',
+  }),
+})
+export type SuggestedTaskInput = typeof SuggestedTaskInput.Type
+
+/** One suggested task as the card stores and draws it, with the id a person’s press names it by. */
+export const SuggestedTask = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  prompt: Schema.String,
+  folder: Schema.optionalKey(Schema.String),
+})
+export type SuggestedTask = typeof SuggestedTask.Type
+
+/** The `delegation.suggestedTasks` part of the card message (`timeline.part:delegation.suggestedTasks`). */
+export const SuggestedTasks = Schema.Struct({ tasks: Schema.Array(SuggestedTask) })
+export type SuggestedTasks = typeof SuggestedTasks.Type
+
+/** What started from one suggested task card: each started task id maps to the thread it started in. */
+export const SuggestedStarted = Schema.Struct({ started: Schema.Record(Schema.String, Schema.String) })
+export type SuggestedStarted = typeof SuggestedStarted.Type
+
+export const delegationSuggestTasks = defineOperation({
+  id: 'delegation.suggestTasks',
+  kind: 'mutation',
+  description:
+    'Posts a card of up to 8 follow-up tasks in a thread for a person to start: one message holding a `delegation.suggestedTasks` part with one id per task, each a title, prompt and optional absolute folder. A person starts one from the card, in its own workspace or in this thread. Starts nothing; a person starts a task from the card.',
+  input: Schema.Struct({
+    thread: Schema.String.annotate({ description: 'The thread the card is posted in.' }),
+    tasks: Schema.NonEmptyArray(SuggestedTaskInput)
+      .check(Schema.isMaxLength(8))
+      .annotate({ description: 'One suggested task per entry; 1 to 8.' }),
+  }),
+  output: Schema.Struct({ messageId: Schema.String, tasks: Schema.Array(SuggestedTask) }),
+  error: DelegationError,
+})
+
 /**
  * The `delegation.results` part of the message `delegation.report` posts to the coordinator: each child that reported
  * (its closing message, cut to 2 000 characters) and each one resumed because it handed its task back. The timeline
@@ -603,6 +648,7 @@ export const delegationSettled = defineOperation({
 
 export const operations = [
   agentDelegate,
+  delegationSuggestTasks,
   agentChildren,
   delegationChildCounts,
   delegationChildThreads,

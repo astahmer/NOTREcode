@@ -63,6 +63,19 @@ const DelegationConfig = Schema.Struct({
     description:
       'After how many minutes a subagent with no live run and nothing due to wake it is reported to its coordinator as stalled, and the coordinator woken. Default 30; 0 turns it off.',
   }),
+  /** Suggested follow-up tasks a person starts from a card. On by default: posting a card starts nothing and spends nothing. */
+  suggestedTasks: Schema.optionalKey(
+    Schema.Struct({
+      /** Offer `delegation.suggestTasks` to agents and every channel. Default true. */
+      enabled: Schema.optionalKey(Schema.Boolean).annotate({
+        description:
+          'Offer delegation.suggestTasks to agents and every channel: it posts one card of follow-up tasks and starts nothing. Default true; off hides the tool.',
+        default: true,
+      }),
+    }),
+  ).annotate({
+    description: 'Suggested follow-up tasks a person starts from a card. On by default: posting a card starts nothing and spends nothing.',
+  }),
   /** What a CLI child goes on with once its CLI has no account with room. Empty by default: it waits, and its coordinator is told. */
   goesOnWith: Schema.optionalKey(Schema.Array(Schema.String.check(Schema.isPattern(/^[^/\s]+\/\S+$/u))).check(Schema.isMaxLength(10))).annotate({
     description:

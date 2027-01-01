@@ -81,6 +81,8 @@ import {
   delegationResolve,
   type DelegationResults,
   delegationRunning,
+  delegationSuggestTasks,
+  suggestedTasksPartKind,
   delegationThreadSubagents,
   delegationSubagentsWatch,
   delegationThreadBackgroundJobs,
@@ -119,6 +121,8 @@ import { HostLifetime, LiveConfig } from '@notrecode/runtime-contracts/services'
 export interface DelegationOptions {
   /** Draw the turn footer's subagent list and the results notice among the messages. Default true. */
   readonly inMessages?: boolean
+  /** Offer `delegation.suggestTasks` as a tool. Default true: posting a suggested task card starts nothing and spends nothing. */
+  readonly suggestedTasks?: { readonly enabled?: boolean }
   /** How deep delegation may nest: a coordinator's children are depth 1, their children depth 2. Default 2. */
   readonly maxDepth?: number
   /** Children one thread may have working or queued at once. Default 8, so a full call of `maxTasksPerCall` fits. */
@@ -708,6 +712,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
       const sql = yield* SqlClient.SqlClient
       const maxDepth = options.maxDepth ?? 2
       const inMessages = options.inMessages !== false
+      const suggestedTasksEnabled = options.suggestedTasks?.enabled !== false
       const loadBelow = options.loadBelow
       const maxTasksPerCall = options.maxTasksPerCall ?? 8
       const stagger = yield* makeStagger(options.stagger)
@@ -4140,11 +4145,37 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         ).pipe(Effect.catchCause(cause => Effect.logWarning('delegation: the automatic pool stopped', { cause: String(cause) }))),
       )
 
+      const suggestTasks = (input: typeof delegationSuggestTasks.input.Type) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const tasks = input.tasks.map((task, index) => ({
+            id: `task-${String(index + 1)}`,
+            title: task.title,
+            prompt: task.prompt,
+            ...(task.folder === undefined ? {} : { folder: task.folder }),
+          }))
+          const message = yield* kernel.invoke(messagesSend, {
+            thread: input.thread,
+            parts: [{ _tag: 'Extension', kind: suggestedTasksPartKind, data: { tasks } }],
+          }).pipe(
+            Effect.mapError(
+              (error): DelegationFailure =>
+                new DelegationFailure({
+                  message: `delegation.suggestTasks could not post the suggested tasks: ${error._tag}${'message' in error && typeof error.message === 'string' ? `: ${error.message}` : ''}`,
+                  hint: 'Check that the thread exists and is not archived, then try again.',
+                }),
+            ),
+          )
+
+          return { messageId: message.id, tasks }
+        })
+
       return [
         whenLoaded(exposeTools({ name: 'delegation-catalog', defaults: true, entries: catalogRows })),
         sharedFolder.root,
         contribute(delegationCallSubagents).impl({ name: 'threads', run: callSubagents }),
         contribute(agentDelegate).impl({ name: 'threads', run: delegate }),
+        contribute(delegationSuggestTasks).impl({ name: 'threads', run: suggestTasks }),
         contribute(delegationFill).impl({ name: 'threads', run: fill }),
         contribute(agentTimeLimit).impl({ name: 'threads', run: timeLimit }),
         contribute(delegationRunning).impl({ name: 'threads', run: running }),
@@ -4271,6 +4302,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             name: 'delegation',
             entries: [
               { _tag: 'Tool', operation: agentDelegate.id },
+              ...(suggestedTasksEnabled ? [{ _tag: 'Tool' as const, operation: delegationSuggestTasks.id }] : []),
               {
                 _tag: 'Tool',
                 operation: agentChildren.id,
