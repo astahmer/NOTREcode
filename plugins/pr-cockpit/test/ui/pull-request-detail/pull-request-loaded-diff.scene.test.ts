@@ -466,7 +466,7 @@ describe('Pull request panel: loading a diff too large to show', () => {
         diffKey: `github.com/octo-org/octo-repo#7|main|all:${FIXTURE_HEAD_SHA}`,
       })
       s.expect(inFile(file.path, Locator.attr('data-diff-loading', file.path))).toHaveAttribute('aria-busy', 'true')
-      s.expect(inFile(file.path, Locator.attr('data-diff-loading', file.path))).toHaveAttribute('aria-label', 'Loading the diff…')
+      s.expect(inFile(file.path, Locator.attr('data-diff-loading', file.path))).toHaveAttribute('aria-label', 'Reading the changes…')
       s.expect(inFile(file.path, Locator.attr('data-load-diff'))).toBeAbsent()
 
       const loaded = yield* answerLoadedEffect(s, args, patch)

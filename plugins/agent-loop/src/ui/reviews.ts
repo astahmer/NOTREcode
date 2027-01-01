@@ -491,7 +491,7 @@ export const ReviewsNoDeps = ReviewsDef.make({
 
     const mainView = () => {
       if (model.loaded || model.thread === '') return current === undefined ? endView() : reviewView(current)
-      return model.error === '' && PanelParts.loading(h, { label: 'Reading the visual reviews of this thread…', marker: 'data-reviews-loading' }).key('reading')
+      return model.error === '' && PanelParts.loading(h, { label: 'Reading the visual reviews…', marker: 'data-reviews-loading' }).key('reading')
     }
 
     return h.section

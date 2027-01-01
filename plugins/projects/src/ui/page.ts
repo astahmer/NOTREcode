@@ -152,7 +152,7 @@ export const projectsPageView = <M>(h: Html.H<M>, input: ProjectsPageInput<M>) =
 
   const body =
     tabs.length === 0
-      ? PanelParts.empty(h, { title: 'No tab is available for this project.' })
+      ? PanelParts.empty(h, { title: 'This project has no tab.' })
       : h.div
           .attr('role', 'tabpanel')
           .attr('id', panelId(input.scope, 'project-tabpanel'))

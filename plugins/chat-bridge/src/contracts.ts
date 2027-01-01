@@ -770,7 +770,7 @@ export const chatBridgeApproveGuest = defineOperation({
   exposure: ['ui'],
   personOnly: {
     step: 'press Approve on the guest’s request in their inbox',
-    undo: 'turn chat guests off for that thread',
+    undo: 'disable chat guests for that thread',
     stays: 'another-person',
   },
   description:

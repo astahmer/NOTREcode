@@ -72,7 +72,7 @@ export const policiesSave = defineOperation({
   id: 'policies.save',
   kind: 'mutation',
   description:
-    'Save a deny policy (a deny policy with the same name is replaced). Only a person can change policies, or the owner’s own agent in full access, which tells the owner; any other agent call is refused. Runs only when a person asked.',
+    'Save a deny policy (a deny policy with the same name is replaced). Only a person can change policies, or the owner’s own agent in full access, which tells the owner; any other agent call is refused. Runs only when the person asked.',
   personOnly: {
     step: 'save it with `notre policies save <name> --tool <operation> --match <regex>`',
     undo: 'remove it with `notre policies remove <name> --confirm`',
@@ -92,7 +92,7 @@ export const policiesRemove = defineOperation({
   id: 'policies.remove',
   kind: 'mutation',
   description:
-    'Delete a saved deny policy. Requires confirm: true. Only a person can change policies, or the owner’s own agent in full access, which tells the owner; deny policies from settings are changed in Settings. Runs only when a person asked.',
+    'Delete a saved deny policy. Requires confirm: true. Only a person can change policies, or the owner’s own agent in full access, which tells the owner; deny policies from settings are changed in Settings. Runs only when the person asked.',
   personOnly: {
     optIn: 'confirm',
     step: 'remove it with `notre policies remove <name> --confirm`',

@@ -160,7 +160,7 @@ the thread's oldest checkpoints, their file lists and the blobs no other checkpo
 
 `pnpm exec vitest run plugins/checkpoints`
 
-Covers blobs, every operation, diffs and rewinds against a real JJ repository and workspace. The generated
+Covers blobs, every operation, changes and rewinds against a real JJ repository and workspace. The generated
 `notre checkpoints diff` session is recorded with `NOTRECODE_SCREENSHOTS=1` in
 [artifacts/checkpoints-diff.txt](artifacts/checkpoints-diff.txt).
 

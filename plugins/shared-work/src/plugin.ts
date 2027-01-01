@@ -130,7 +130,7 @@ const boardRows = Effect.fn('shared board')(function* () {
     })
 
   return yield* kernel.invoke(workstreamBoard, { roots: [root], changelog: false }).pipe(
-    Effect.mapError(() => new SharedWorkFailure({ message: 'Could not read the tasks of this repository.', hint: 'Check the work files, then review again.' })),
+    Effect.mapError(() => new SharedWorkFailure({ message: 'Could not read the tasks of this project.', hint: 'Check the work files, then review again.' })),
     Effect.map(board => board.rows),
   )
 })

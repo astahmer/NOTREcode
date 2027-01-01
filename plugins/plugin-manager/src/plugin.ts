@@ -1081,7 +1081,7 @@ export const makePluginManagerPlugin = (options: {
           name: 'delete-storage',
           guard: input =>
             Effect.map(PersonGate.allows(removeDataStep), allowed =>
-              !allowed && input.confirm === true && input.deleteData === true ? Verdict.ask('Ask the user before deleting stored plugin data.') : Verdict.allow,
+              !allowed && input.confirm === true && input.deleteData === true ? Verdict.ask('Ask the person before deleting stored plugin data.') : Verdict.allow,
             ),
         }),
         contribute(pluginsRemove).impl({

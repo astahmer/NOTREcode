@@ -464,7 +464,7 @@ const chooser = (h: Html.H<typeof SharedMessage.Type>, model: SharedModel) =>
         ? h.p
             .class(styles.hint)
             .attr('data-shared-choose-empty', '')
-            .children(model.candidatesRead ? 'No open task of this repository is left to share.' : 'Reading the open tasks of this repository…')
+            .children(model.candidatesRead ? 'No open task of this project is left to share.' : 'Reading the open tasks of this project…')
         : h.div.class(styles.list).children(
             ...model.candidates.map(candidate =>
               h.label

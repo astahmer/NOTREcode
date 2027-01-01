@@ -2286,7 +2286,7 @@ const eventsView = AgentsDef.fragment((h, model: AgentsModel, agent: AgentInfo) 
   if (model.events.length === 0)
     return PanelParts.empty(h, {
       marker: 'data-agent-events-empty',
-      title: `No history yet: saving @${agent.id}, turning it on or off and its threads are listed here.`,
+      title: `No history yet: saving @${agent.id}, enabling or disabling it and its threads are listed here.`,
     })
   return h.ul
     .attr('aria-label', 'Events')

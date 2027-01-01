@@ -490,7 +490,7 @@ const DrawnPatch = (
       )
     }
     if (loadedDiffEntry._tag === 'Loading') {
-      return h.div.class(styles.missingDiff).children(PanelParts.loading(h, { label: 'Loading the diff…', rows: 4 }).attr('data-diff-loading', file.path))
+      return h.div.class(styles.missingDiff).children(PanelParts.loading(h, { label: 'Reading the changes…', rows: 4 }).attr('data-diff-loading', file.path))
     }
     if (loadedDiffEntry._tag === 'Failed') {
       const sentence =

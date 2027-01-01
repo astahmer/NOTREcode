@@ -98,8 +98,8 @@ hint is `notre plugins enable workstream`, then review the tasks again. The othe
   with its plugin, and a connection that answers no name holding nothing.
 - `test/shared-page.effect.test.ts` also holds the chooser: a maintainer is offered it, a contributor never is, the
   tasks already shared are left out, a refused pick says why, and Share sends exactly the reviewed text.
-- `test/shared-page.effect.test.ts` holds the invitation too: a maintainer types a login, reads the link once in a masked
-  field, unmasks it, and a contributor is never shown the section.
+- `test/shared-page.effect.test.ts` holds the invitation too: a maintainer types a username, reads the link once in a
+  masked field, unmasks it, and a contributor is never shown the section.
 - `test/shared-item.effect.test.ts`: the sheet's item — the public text, Share sending exactly the review, a task already
   shared, a refused share, and nothing at all when there is nothing to say.
 - `apps/work-service/test/worker.system.test.ts`: the take, hand-in and share paths against the Worker fixture.

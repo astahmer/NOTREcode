@@ -35,7 +35,7 @@ export const savedOptions = defineOperation({
 export const automaticStep = {
   operation: 'codexResets.automatic',
   step: 'change automatic use of saved resets in account Usage',
-  undo: 'turn automatic use off again in account Usage',
+  undo: 'disable automatic use again in account Usage',
   stays: 'money',
   guests: 'refused',
 } as const
