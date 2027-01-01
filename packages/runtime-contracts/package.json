@@ -91,6 +91,7 @@
     "./secret-reference": "./src/secret-reference.ts",
     "./secrets": "./src/secrets.ts",
     "./installation-reads": "./src/installation-reads.ts",
+    "./registered-project": "./src/registered-project.ts",
     "./serve-restart": "./src/serve-restart.ts",
     "./server-connections": "./src/server-connections.ts",
     "./server-priority": "./src/server-priority.ts",
