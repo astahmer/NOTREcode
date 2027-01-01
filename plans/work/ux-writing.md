@@ -52,7 +52,18 @@ Resume here: bookmark `ux-writing/rewrite`; the next open line below, top to bot
 - [x] f. CLI help, output and errors; TUI: 17 strings (the longest `serve` help texts, CLI hints, TUI and assist flags); rewritten, not verified yet. Generated copies (`apps/cli/src/contributed-syntax.gen.ts`, `docs/start/quick-start.transcript.txt`, `apps/cli/artifacts/`) wait for regen ^d8abbvcd
 - [x] g. Operation and field descriptions: 28 strings (21 write-consent clauses say "person" as the glossary does, the audit hint with them, doubled "Changes nothing. Read-only." and two lines of `questions.ask`); rewritten, not verified yet. The long descriptions were read and kept: each sentence carries a rule, and the `agents.send` one is quoted by a TUI screen snapshot. `apps/web/src/web/shell-actions.ts` keeps "user" (open PR file) ^zdde8rne
 - [x] h. READMEs and docs/: glossary pass, 19 strings ("message box" → composer, "conversation" → thread or messages, "change set" → changes, "turn on" → enable, the write clause in the plugin guide and hello-plugin); rewritten, not verified yet. Release notes keep their words: they are history ^xktr33dq
-- [ ] h2. A prose trim of docs/guide and the plugin READMEs beyond glossary words (the guides are long; the string areas came first); starts again from this line ^p3wq7k2n
+- [x] h2. A prose trim of docs/guide and the plugin READMEs beyond glossary words: docs/guide already carries no filler; 14 strings in 11 plugin READMEs (turn on/off → enable/disable, an owner-round reference); rewritten, not verified yet. The leftovers README keeps "Turn off" because it quotes the clean-up button ^p3wq7k2n
+
+## Second pass (supervisor, 2027-01-01: "the pass is too light for the ask")
+
+Each line says strings judged / changed / kept. Changed strings are in the before/after table the i18n plan reuses
+(`.tmp/ux-writing/2027-01-01/changes.md` in the main checkout).
+
+- [x] Write-consent clause: one wording, "Runs only when the person asked." and its variants, across 168 descriptions; rewritten, not verified yet
+- [x] a, b, d, e again: everything a person sees without asking. 928 panel strings over the long-text cut and 60 plugin descriptions judged / about 110 changed (60 plugin descriptions say what a person gets, empty states name one action, push, zen mode and public pages say enable and disable) / the rest kept; rewritten, not verified yet
+- [x] c again: setting descriptions. 203 with three or more sentences or over 220 characters judged / 25 changed (two sentences at most, doubled defaults and plan references gone) / 178 kept: each extra sentence carries a default, a limit, a cost or a security consequence; rewritten, not verified yet
+- [x] f again: CLI summaries and flag help. About 139 long ones judged / 1 changed (trust says settings) / the rest kept: already one line with its default; rewritten, not verified yet
+- [x] g again: operation descriptions. 3,316 scanned for plan references and repeated clauses, the 18 longest read / 8 changed (plan 32, D69, D86, D122, owner decision D43 and 2, a doubled read-only) / the rest kept: agents read them as the tool's rules, and "Internal seam" / "Adapter seam" mark operations no person sees
 
 ## Left alone
 
@@ -75,4 +86,7 @@ None found: every string read in areas a–h could be fixed by its words alone.
       change), the unit files that quote a changed string (`vitest related` over the stack), the system tests that
       quote one, `node --run regen` (generated CLI tables, `docs/reference/*`), `node --run proofs:generate`, the boot
       rows and feature map, `apps/cli/build.ts --no-binaries` for the CLI help, and one visual review (desktop and
-      phone) of every changed screen ^83d8jwkg
+      phone) of every changed screen. Known stale copies: the TUI snapshots `flow-plugins-info-80x24.txt` (health
+      description) and `flow-mail-answer-form`, `contributed-help.gen.ts`, `contributed-syntax.gen.ts`,
+      `exposed/builtin-operations.gen.ts`, `marketplace.gen.json`, `docs/start/quick-start.transcript.txt` and the
+      recorded CLI artifacts ^83d8jwkg
