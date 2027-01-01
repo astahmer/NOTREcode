@@ -164,7 +164,20 @@ export const styles = {
   }),
   unit: css.class({ position: 'absolute', right: '8px', color: 'fg-muted', fontSize: 'sm', pointerEvents: 'none' }),
   // A select's host: the field's width, the SelectField inside it as wide.
-  select: css.class({ display: 'flex', minWidth: 0 }),
+  select: css.class({
+    display: 'flex',
+    minWidth: 0,
+    // `web.settingsControls: switches`: t3code's select, a wide outlined field on the card's own fill, the value at the
+    // start and the chevron at the end.
+    '[data-settings-controls="switches"] & button': {
+      minWidth: '200px',
+      justifyContent: 'space-between',
+      backgroundColor: 'transparent',
+      borderWidth: '1px',
+      borderStyle: 'solid',
+      borderColor: 'border',
+    },
+  }),
   // A short choice is drawn twice, as buttons and as a select; `web.settingsControls` shows one (t3code's settings: selects).
   choiceWrap: css.class({ display: 'contents' }),
   segmentedChoice: css.class({ '[data-settings-controls="switches"] &': { display: 'none' } }),

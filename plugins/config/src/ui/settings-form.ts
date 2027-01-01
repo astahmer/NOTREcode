@@ -656,7 +656,7 @@ const styles = {
     // DSH's override mark: a thin accent rule at the row's start while it differs from the default.
     '&[data-modified="true"]': { paddingLeft: 1.5, borderLeftWidth: '2px', borderLeftStyle: 'solid', borderLeftColor: 'accent' },
     // Inside the crumb chrome's bordered list the rows keep off its edge, and a changed row carries no accent rule.
-    '[data-settings-chrome="crumb"] &': { paddingInline: 2, '&[data-modified="true"]': { paddingLeft: 2, borderLeftWidth: 0 } },
+    '[data-settings-chrome="crumb"] &': { paddingInline: 2, paddingBlock: 1.5, '&[data-modified="true"]': { paddingLeft: 2, borderLeftWidth: 0 } },
     // A group, list or JSON value takes its own line under the text.
     '&[data-wide="true"]': { gridTemplateColumns: 'minmax(0, 1fr)' },
     phone: { gridTemplateColumns: 'minmax(0, 1fr)' },
@@ -669,7 +669,14 @@ const styles = {
   text: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0 }),
   label: css.class({ color: 'fg', fontSize: 'md', fontWeight: 'medium', overflowWrap: 'anywhere' }),
   // A line a person reads in one sweep however wide the content is dragged (VS Code keeps its descriptions short).
-  description: css.class({ maxWidth: '72ch', color: 'fg-muted', fontSize: 'sm', lineHeight: 'normal' }),
+  description: css.class({
+    maxWidth: '72ch',
+    color: 'fg-muted',
+    fontSize: 'sm',
+    lineHeight: 'normal',
+    // `web.settingsChrome: crumb`: t3code's descriptions, a step smaller and running the row's width.
+    '[data-settings-chrome="crumb"] &': { maxWidth: '100ch', fontSize: 'xs' },
+  }),
   source: css.class({ color: 'fg-subtle', fontSize: 'xs' }),
   // `web.settingsRows: bare`: where a value comes from stays out of the row (its name's tip still says it).
   sourced: css.class({ '[data-settings-rows="bare"] &': { display: 'none' } }),
@@ -688,6 +695,8 @@ const styles = {
     phone: { justifyContent: 'flex-start' },
     paneNarrow: { justifyContent: 'flex-start' },
     '@container (inline-size < 40rem)': { justifyContent: 'flex-start' },
+    // `web.settingsControls: switches`: t3code's switch stands alone, with no On or Off word beside it.
+    '[data-settings-controls="switches"] & [data-setting-switch]': { fontSize: '0px', gap: 0 },
   }),
   // A font-size row's sample: a card of conversation text across the row, at the size being typed.
   preview: css.class({
