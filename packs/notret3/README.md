@@ -143,6 +143,9 @@ NOTREcode scripts, and these settings that match t3code:
   top right instead of a docked column
 - `web.replyMeta`: no "Answered on" and tool-time lines under a reply, and the
   newest reply's Copy shows on hover
+- `web.answerActions`: under a reply, Copy, Fork from here, Reply and the
+  time as icons, t3code's row; Reply quotes the reply in the next message and
+  never sends
 - `web.workSummary`: a finished turn reads "Worked for 1s", then what it did
   ("Read 1 file and ran 1 command")
 - `web.regions`: no status bar under the page; a thread header with only
