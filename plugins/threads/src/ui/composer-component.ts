@@ -229,6 +229,8 @@ const styles = {
   suggestion: css.class({
     '&[data-suggestion][data-suggestion][data-empty="true"]::before': { content: 'attr(data-suggestion)', maxWidth: 'calc(100% - 64px)' },
     '&[data-suggestion-after]::after': { content: 'attr(data-suggestion-after)', color: 'fg-subtle', pointerEvents: 'none' },
+    // The Tab key (or the arrow) stands at the field's end: the draft and the grey text wrap before it, never under it.
+    '&[data-offered]': { paddingInlineEnd: '44px' },
     '&[aria-expanded="true"]::after': { content: 'none' },
   }),
   // t3code's small Tab key at the field's end: with a finger it is an arrow button with a 44 px target.
@@ -715,6 +717,7 @@ export const Composer = ComposerDef.make({
             .draftCaret(facts.draftCaret ?? null)
             .recalling(facts.recalling && facts.draft === model.draft)
             .suggestion(offer)
+            .attr('data-offered', offer === null ? undefined : '')
             .on(ComposerEditor.dismissedSuggestion, ({ key }) => ComposerMessage.DismissedSuggestion({ key }))
             .on(ComposerEditor.drafted, typed => ComposerMessage.Typed(typed))
             .on(ComposerEditor.recalled, ({ step }) => ComposerMessage.Recalled({ step }))
