@@ -116,6 +116,7 @@
     "./texts": "./src/texts.ts",
     "./texts-check": "./src/texts-check.ts",
     "./texts-contribution": "./src/texts-contribution.ts",
+    "./texts-language": "./src/texts-language.ts",
     "./texts-message": "./src/texts-message.ts",
     "./thread-bands": "./src/thread-bands.ts",
     "./thread-feed": "./src/thread-feed.ts",
