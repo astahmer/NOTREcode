@@ -39,7 +39,7 @@ export const SelfImproveOptions = Schema.Struct({
        */
       queries: Schema.optionalKey(Schema.Boolean).annotate({
         description:
-          "Time and record queries too. Default off: a failing query is mostly a probe (`workspaces.get` asking whether a thread has a workspace, the top signal of the first dogfooding pass), and unwrapped queries keep the kernel's direct path for reads, the hot path.",
+          "Time and record queries too. Default off: a failing query is mostly a probe (`workspaces.get` asking whether a thread has a workspace), and queries left unrecorded keep the fast path for reads.",
         default: false,
       }),
       /** Rejected approvals (`runs.reject`) and retried runs (`runs.retry`). Default on. */

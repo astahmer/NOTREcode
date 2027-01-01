@@ -24,7 +24,7 @@ export const BudgetsConfig = Schema.Struct({
   }),
   askUpTo: Schema.optionalKey(Schema.Record(Schema.String, Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)))).annotate({
     description:
-      "The highest limit agents may ask you for, per budget id, in the budget's own unit. You still answer each time. A budget that is not listed: agents cannot ask. Empty by default; only a person changes it.",
+      "The highest limit agents may ask you for, per budget id, in the budget’s own unit; you still answer each time, and agents cannot ask for a budget not listed. Empty by default; only a person changes it.",
     default: {},
   }),
 })

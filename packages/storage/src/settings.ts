@@ -7,7 +7,7 @@ import { Schema } from 'effect'
  */
 export const SqliteSynchronous = Schema.Literals(['normal', 'full']).annotate({
   description:
-    'normal (default): an app crash loses nothing. The log is forced to the disk at 32 MB or after 30 seconds with new writes, whichever comes first, so an OS crash or power loss can drop about the last 30 seconds. full: syncs every commit, slower on every write.',
+    'normal (default): an app crash loses nothing; an OS crash or power loss can drop about the last 30 seconds, since the log reaches the disk at 32 MB or after 30 seconds of writes. full: syncs every commit, slower on every write.',
 })
 export type SqliteSynchronous = typeof SqliteSynchronous.Type
 
@@ -21,7 +21,7 @@ export type SqliteLogCopy = typeof SqliteLogCopy.Type
 /** How many processes a server keeps for long reads: one, or none. */
 const SqliteReaders = Schema.Literals([0, 1]).annotate({
   description:
-    '1 (default): long reads that allow it, such as the list of traces, run in a process of their own, so the server answers everyone else meanwhile. It starts with the first such read and ends after a minute without one. 0: they run on the server itself.',
+    '1 (default): long reads that allow it, such as the traces list, run in a process of their own, started by the first such read and ended after a minute without one, so the server keeps answering everyone else. 0: they run on the server itself.',
 })
 
 /** A remote libSQL database: `libsql://` (Turso), or the `https`/`wss` (`http`/`ws` for a local sqld) URL of a server. */

@@ -20,7 +20,7 @@ export const HostOpenOptions = Schema.Struct({
   linksInDefaultBrowser: Schema.optionalKey(
     Schema.Boolean.annotate({
       description:
-        'In the installed web app, on the machine notrecode runs on: open a link in the default browser instead of the browser the app was installed from. Default true. An ordinary browser tab keeps its own links.',
+        'In the installed web app on the machine notrecode runs on, open links in the default browser instead of the one the app was installed from. Default true. An ordinary browser tab keeps its own links.',
       default: true,
     }),
   ),

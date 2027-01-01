@@ -118,7 +118,7 @@ export const ArtifactsOptions = Schema.Struct({
    */
   uploadEarly: Schema.optionalKey(Schema.Boolean).annotate({
     description:
-      'Send a file of up to 10 MiB to the server as soon as it is attached in the web composer, so sending the message does not wait for it. The server holds it in memory until the message goes and drops it when the file is taken out. Off: files go with the message. Default true.',
+      'Send a file of up to 10 MiB to the server as soon as it is attached in the web composer, so sending does not wait for it; the server keeps it in memory until the message goes or the file is taken out. Off: files go with the message. Default true.',
     default: true,
   }),
   /** Bytes all artifacts may take together; a put past it fails until `artifacts.prune` or a removal frees room. Default 10 GiB. */

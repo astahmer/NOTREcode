@@ -37,7 +37,7 @@ export const RunsConfig = Schema.Struct({
       }),
       every: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 86_400 }))).annotate({
         description:
-          'Seconds between the automatic pool’s safety decisions, beside the ones an event brings (a turn settled, an item readied). 0 turns the timer and the listener off: nothing starts on its own. Default 300.',
+          'Seconds between the automatic pool’s safety decisions, beside the ones an event brings (a turn settled, an item readied). 0 disables the timer and the listener: nothing starts on its own. Default 300.',
       }),
       retryAfterMinutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1440 }))).annotate({
         description: 'Minutes to wait after a failed start. After a shared fault the pool retries one task before resuming. Default 10.',

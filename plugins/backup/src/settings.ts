@@ -20,7 +20,7 @@ export const BackupConfig = Schema.Struct({
   }),
   compressionLevel: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 9 }))).annotate({
     description:
-      "The archive's gzip level: 1 is the fastest and the largest, 9 the smallest and the slowest. Default 3, which measured 2.9x fewer milliseconds than zlib's default for a 12 % larger archive (`verification/bench/backup/compression.ts`). The container does not change, so archives written at any level restore and verify.",
+      "The archive’s gzip level: 1 is the fastest and largest, 9 the smallest and slowest. Default 3: 2.9x faster than zlib’s default for a 12 % larger archive (`verification/bench/backup/compression.ts`). Archives of any level restore and verify.",
   }),
   retry: Schema.optionalKey(
     Schema.Struct({

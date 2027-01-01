@@ -21,13 +21,13 @@ const BrowserUseConfig = Schema.Struct({
     title: 'NOTREcode pages',
     default: 'look only',
     description:
-      'Browser use only. WebMCP keeps its own rules. Closed blocks access. Look only (default) allows reading and scrolling. Everything lets agents approve, deny, answer and send as you when you ask.',
+      'Browser use only; WebMCP keeps its own rules. Closed blocks access, Look only (default) allows reading and scrolling, and Everything lets agents approve, deny, answer and send as you when you ask.',
   }),
   tailnetAsPublic: Schema.optionalKey(Schema.Boolean).annotate({
     title: 'Tailscale names are websites',
     default: true,
     description:
-      'Agents open a Tailscale name (`*.ts.net`) without asking, like any website. On by default. Any page an agent opens can then reach the devices of your tailnet by name. Switch it off to be asked first, as for this computer and your home network.',
+      'Agents open a Tailscale name (`*.ts.net`) without asking, like any website, so any page an agent opens can reach your tailnet’s devices by name. On by default; disable it to be asked first, as for this computer and your home network.',
   }),
   command: Schema.optionalKey(Schema.NonEmptyString).annotate({
     description: 'The OpenCode Browse command, when it is not `browse` on the PATH.',

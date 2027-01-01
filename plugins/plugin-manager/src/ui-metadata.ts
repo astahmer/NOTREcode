@@ -159,7 +159,7 @@ export const updatePanel = {
   category: 'system',
   icon: 'download',
   multiple: false,
-  description: 'The revisions the NOTREcode checkout is behind its remote branch, Check for updates and Update.',
+  description: 'How far the NOTREcode checkout is behind its remote branch, and updating it.',
   badge: {
     operation: 'installation.updates',
     field: 'behind',

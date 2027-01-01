@@ -20,7 +20,7 @@ export const MembersOptions = Schema.Struct({
    */
   owners: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)).annotate({
     description:
-      "Participant ids that own every organization and every thread on this installation, also before any organization exists. The runtime adds the configured `participant` (default `local`), so the person at the keyboard keeps today's behavior with zero config.",
+      "Participant ids that own every organization and every thread on this installation, also before any organization exists. The runtime adds the configured `participant` (default `local`), so the person at the keyboard owns everything with no setup.",
   }),
   /** What a new thread is when nobody shared or unshared it: `shared` (default, every member of its organization by role) or `private`. */
   defaultVisibility: Schema.optionalKey(Schema.Literals(['shared', 'private'])).annotate({

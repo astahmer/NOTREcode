@@ -9,7 +9,7 @@ const projectsPanel = {
   plugin: 'projects',
   id: 'projects',
   title: 'Projects',
-  description: 'Every project needs-you-first, and one project’s overview of its reviews, working threads, pull requests and history.',
+  description: 'Every project, what needs you first, and each project’s reviews, working threads, pull requests and history.',
   keywords: 'projects repositories workspaces folders overview',
   icon: 'folder',
   category: 'work',

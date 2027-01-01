@@ -28,7 +28,7 @@ export const AgentRuntimesConfig = Schema.Struct({
   }),
   claudeSessions: Schema.Boolean.annotate({
     description:
-      'Answer each thread’s Claude Code turns on one warm CLI kept between turns instead of starting one per turn (faster follow-ups, background agents outlive the turn; the person’s own Claude settings, including its 1 h prompt cache, stay in effect). Set false to start one CLI per turn. Default true.',
+      'Run each thread’s Claude Code turns on one warm CLI kept between turns instead of one per turn: faster follow-ups, and background agents outlive the turn. The person’s own Claude settings, including the 1 h prompt cache, still apply. Default true.',
     default: true,
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
   claudeBuiltinSubagents: Schema.Boolean.annotate({
@@ -38,12 +38,12 @@ export const AgentRuntimesConfig = Schema.Struct({
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
   claudePruneTools: Schema.Boolean.annotate({
     description:
-      "Remove Claude Code's tools that cannot work in a headless notrecode turn (ScheduleWakeup, CronCreate, CronDelete, CronList, ReportFindings), about 1,900 prompt tokens saved per request. Set false to keep them. Default true.",
+      "Remove the Claude Code tools that cannot work in a headless notrecode turn (ScheduleWakeup, CronCreate, CronDelete, CronList, ReportFindings), saving about 1,900 prompt tokens per request. Default true.",
     default: true,
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
   claudeNonessentialTraffic: Schema.Boolean.annotate({
     description:
-      'Let Claude Code send nonessential network traffic (auto-update checks, telemetry, error reporting). Off by default: the CLI starts with CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 and DISABLE_AUTOUPDATER=1. Set true to restore the CLI’s own traffic. Default false.',
+      'Let Claude Code send nonessential network traffic (auto-update checks, telemetry, error reporting). Default false: the CLI starts with CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 and DISABLE_AUTOUPDATER=1.',
     default: false,
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
   claudePassUnmatchedGlobs: Schema.Boolean.annotate({
@@ -53,7 +53,7 @@ export const AgentRuntimesConfig = Schema.Struct({
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
   claudeAiSkillsByName: Schema.Boolean.annotate({
     description:
-      'Claude Code only: list the skills that come from claude.ai (`anthropic-skills:*`) by name, without their descriptions, so every prompt is shorter. Claude Code may then pick one less often by itself; naming a skill still loads it. Our own skills are not changed. A session that is already open keeps the setting it started with. Default true.',
+      'Claude Code only: list the claude.ai skills (`anthropic-skills:*`) by name without their descriptions, so every prompt is shorter; Claude Code may pick one less often by itself, and naming a skill still loads it. Our own skills are unchanged, and an open session keeps the value it started with. Default true.',
     default: true,
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
   claudeCompactWindow: Schema.optionalKey(Schema.Union([Schema.Int.check(Schema.isGreaterThanOrEqualTo(100_000)), Schema.Literal('auto')])).annotate({
@@ -198,7 +198,7 @@ export const AgentRuntimesConfig = Schema.Struct({
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
   waitForSignIn: Schema.Boolean.annotate({
     description:
-      'Park a turn with no usable account as a durable wait for sign-in instead of failing, and resume the same turn once an account is signed in. Off by default. Default false.',
+      'Park a turn with no usable account as a durable wait for sign-in instead of failing, and resume the same turn once an account is signed in. Default false.',
     default: false,
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
   quotaResume: Schema.Boolean.annotate({
