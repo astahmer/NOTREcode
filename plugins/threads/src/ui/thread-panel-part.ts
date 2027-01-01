@@ -1366,6 +1366,8 @@ const styles = {
     paddingBottom: 3,
     textAlign: 'center',
     '& [data-project-mark]': { width: '68px', height: '68px', fontSize: 'xl' },
+    // `web.startHeading: regular` (t3code's hero): the question sits 4 px above the message box, not 12.
+    '[data-start-heading="regular"] &': { paddingBottom: 1 },
   }),
   newPageHeadline: css.class({
     margin: 0,
@@ -1377,7 +1379,9 @@ const styles = {
     textWrap: 'balance',
     $raw: { fontSize: '26px' },
     // `web.startHeading: regular` (t3code's hero): regular weight, the project's name alone in medium.
-    '[data-start-heading="regular"] &': { fontWeight: 'normal' },
+    // t3code's sizes: 30 px on a desktop, 24 px on a phone.
+    '[data-start-heading="regular"] &': { fontWeight: 'normal', $raw: { fontSize: '30px' } },
+    '[data-start-heading="regular"] [data-phone] &': { $raw: { fontSize: '24px' } },
   }),
   /** The project's name inside the new-page question: the heading's weight, or medium under `web.startHeading: regular`. */
   newPageProject: css.class({
