@@ -1619,6 +1619,22 @@ const styles = {
         whiteSpace: 'nowrap',
       },
     },
+    // `threads.phoneHeader: crumb` (t3code's phone bar): 32 px icons 36 px apart, 8 px in from the start and 12 px from the
+    // end. Each button still answers a 44 px tall touch, its extra reach a pseudo-element that stops where the next
+    // button's starts (36 × 44 px), so the targets never overlap.
+    '[data-phone] [data-phone-header="crumb"] &': {
+      paddingLeft: 1,
+      paddingRight: 1.5,
+      gap: 0.5,
+      '& button:not([data-breadcrumb])': {
+        position: 'relative',
+        width: '32px',
+        minWidth: '32px',
+        height: '32px',
+        minHeight: '32px',
+        '&::before': { content: '""', position: 'absolute', inset: '-6px -2px' },
+      },
+    },
   }),
   // The tab names the thread on a wide screen; a phone shows one panel and no strip, so the title is drawn there only.
   title: css.class({
