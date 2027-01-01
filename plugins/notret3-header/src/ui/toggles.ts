@@ -27,6 +27,10 @@ export const TogglesMessage = UiSchema.TaggedEnum({
 const styles = {
   row: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, flex: 'none', marginLeft: 'auto' }),
   icon: css.class({ width: '16px', height: '16px' }),
+  /** t3code draws these at the foreground colour, brighter than a muted header icon. */
+  button: css.class({ '[data-part="notret3-header-toggles"] > &': { color: 'fg' } }),
+  /** With the right dock open, its own header carries the terminal and panel toggles, as t3code's diff panel does. */
+  docked: css.class({ ':root:has([data-wb-dock-splitter="right"]) &': { display: 'none' } }),
 }
 
 export const HeaderToggles = Html.component({
@@ -50,7 +54,7 @@ export const HeaderToggles = Html.component({
         ...toggles.map((toggle, index) =>
           h.button
             .attr('type', 'button')
-            .class(buttonClasses.iconHeader)
+            .class(classes(buttonClasses.iconHeader, styles.button, toggle.part !== 'details' && styles.docked))
             .attr('data-part', `notret3-toggle-${toggle.part}`)
             .attr('aria-label', toggle.label)
             .attr('data-tip', toggle.label)
