@@ -1885,6 +1885,8 @@ const styles = {
     // The open over-page phone bar moves the composer (and its jump row) 24 px up: the timeline keeps 24 px of bottom
     // padding in both bar states, so the newest message is never covered.
     'body:has(#phone-nav[data-phone-bar-over]) [data-phone] &': { paddingBottom: 3 },
+    // `threads.phoneHeader: crumb` (t3code's phone): the first message starts 8 px under the header, not 16.
+    '[data-phone] [data-phone-header="crumb"] &': { paddingTop: 1 },
   }),
   /**
    * What takes the focus scrolls clear of the buttons (`jumps`), wherever they stand. The scroller reaches down behind the
