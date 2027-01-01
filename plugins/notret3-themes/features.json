@@ -5,14 +5,14 @@
       "id": "notret3-themes",
       "title": "Pick a NOTREt3 theme for the web UI",
       "summary": "t3code's default neutral look and its five built-in palettes ported for the NOTREt3 pack: Default, Chat, Grove, Ocean, Ember and Iris, each with a light and a dark scheme and mapped onto NOTREcode's seventeen theme roles. The palettes are plain data, one palette document per theme in `palettes/<id>.json` (`name`, `appearance`, `canvas`, `accent`, `colors`, optional `variants` and optional `syntax`), decoded by `PaletteDocument` and mapped by the generic `loadPaletteThemes` loader (`@notrecode/notret3-themes/palette`) so another pack or plugin can ship its own palettes as data. Each is a `Theme` UI contribution: `@notrecode/design/theme` places its colours on the semantic tokens and fits every text role to WCAG AA. Settings › Appearance offers each as a card with a light | dark preview; picking one paints it at once through `page.theme.choose` (`web.theme.name`). The plugin is off by default until the NOTREt3 pack turns it on; turning it off leaves the built-in themes.",
-      "surfaces": ["web"],
+      "surfaces": [],
       "operations": [],
       "settings": [],
       "proof": [
         {
           "kind": "unit",
           "file": "plugins/notret3-themes/test/catalog.test.ts",
-          "test": "ports t3code's default look and its five palettes under notret3- ids, each with a light and a dark scheme"
+          "test": "ports t3code\\'s default look and its five palettes under notret3- ids, each with a light and a dark scheme"
         },
         {
           "kind": "unit",
