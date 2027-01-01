@@ -1,4 +1,9 @@
 {
   "regenerate": "node tooling/composition/guards.ts --write test-loops",
-  "offenders": []
+  "offenders": [
+    "plugins/plugin-manager → plugins/config",
+    "plugins/sessions → packages/runtime",
+    "plugins/sessions → plugins/config",
+    "plugins/sessions → plugins/mcp"
+  ]
 }

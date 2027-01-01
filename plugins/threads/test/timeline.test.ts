@@ -842,6 +842,13 @@ describe('timeline model changes', () => {
       rows(input({ messages, foldsOpen: true, expanded: ['fold:r1'] })).map(item => (item._tag === 'Fold' ? `fold:${item.open}` : item._tag)),
       ['User', 'fold:false', 'Prose', 'TurnEnd'],
     )
+    // Under it the group of calls starts open too, and its own key folds it, as the fold's does.
+    const groupOpen = (expanded: ReadonlyArray<string>, foldsOpen: boolean) =>
+      rows(input({ messages, foldsOpen, expanded })).flatMap(item => (item._tag === 'Calls' ? [item.open] : []))
+    assert.deepStrictEqual(groupOpen([], true), [true])
+    assert.deepStrictEqual(groupOpen(['fold:r1'], false), [false])
+    const groupKey = open.flatMap(item => (item._tag === 'Calls' ? [item.key] : []))
+    assert.deepStrictEqual(groupOpen(groupKey, true), [false])
     // A run still going folds nothing: its calls are the work the person is watching.
     assert.notInclude(
       rows(input({ messages, busy: true, live: { runId: 'r1', step: 10, text: '', calls: [] } })).map(item => item._tag),

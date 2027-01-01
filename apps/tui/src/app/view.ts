@@ -1,13 +1,13 @@
 import { dialogBodyText } from '@notrecode/ui-control/dialog'
 import type { ScreenRow } from './screens/spec.ts'
 import { Match } from 'effect'
-import { ModelChanges } from '@notrecode/threads/contracts'
 import { type Cursor } from '../render/paint.ts'
 import { Canvas, type Rect, type Screen } from '../render/screen.ts'
 import type { Style } from '../render/style.ts'
 import { Text } from '../render/text.ts'
 import { Fuzzy } from './fuzzy.ts'
 import { Layout } from './layout.ts'
+import { Look } from './look.ts'
 import { Pastes } from './pastes.ts'
 import { Selection } from './selection.ts'
 import { Lists, type Row } from './lists.ts'
@@ -20,13 +20,13 @@ import { ScreenSpecs } from './screens/spec.ts'
 import { MentionsMenu } from './mentions.ts'
 import { coreItemOf, type FrameRegion, type TuiRegion } from './regions.ts'
 import { Slash } from './slash.ts'
-import type { Theme, ThemeRole } from './theme.ts'
+import type { Theme } from './theme.ts'
 import { Timeline, type TimelineRow } from './timeline.ts'
 import { type FindMatch, TranscriptFind } from './transcript-find.ts'
 import { TranscriptViewport } from './transcript-viewport.ts'
 import { Update } from './update.ts'
-import { RunWaits } from '@notrecode/runs/contracts'
-import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+import { StatusLine, type StatusLineEntry } from '@notrecode/runtime-contracts/status-line'
+import { TuiStatusLine } from './status-line.ts'
 
 /** A drawn region a mouse event can land on. Later entries are drawn on top. */
 export interface Hit {
@@ -101,15 +101,19 @@ const highlightMatches = (
 const drawTimeline = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits: Array<Hit>) => {
   hits.push({ rect, target: { _tag: 'Region', focus: 'timeline' } })
   const focused = model.focus === 'timeline' || model.focus === 'card'
-  const thread = model.threads.find(entry => entry.id === model.selected)
-  const title = Text.truncate(model.selected === null ? 'new thread' : (thread?.title ?? 'thread'), rect.width - 6)
-  Canvas.box(screen, rect, focused ? theme.focusBorder : theme.border, title)
-  // The title names the open thread: a click takes the list of threads, as `/threads` does.
-  hits.push({
-    rect: { x: rect.x + 2, y: rect.y, width: Math.max(0, Math.min(Text.width(` ${title} `), rect.width - 4)), height: 1 },
-    target: { _tag: 'Affordance', action: 'threads' },
-  })
-  const inner: Rect = { x: rect.x + 1, y: rect.y + 1, width: rect.width - 2, height: rect.height - 2 }
+  const column = Look.column(model.look)
+  if (!column) {
+    const thread = model.threads.find(entry => entry.id === model.selected)
+    const title = Text.truncate(model.selected === null ? 'new thread' : (thread?.title ?? 'thread'), rect.width - 6)
+    Canvas.box(screen, rect, focused ? theme.focusBorder : theme.border, title)
+    // The title names the open thread: a click takes the list of threads, as `/threads` does.
+    hits.push({
+      rect: { x: rect.x + 2, y: rect.y, width: Math.max(0, Math.min(Text.width(` ${title} `), rect.width - 4)), height: 1 },
+      target: { _tag: 'Affordance', action: 'threads' },
+    })
+  }
+  // The column frame has no box: the transcript takes the whole rect, its edge rows included.
+  const inner: Rect = column ? rect : { x: rect.x + 1, y: rect.y + 1, width: rect.width - 2, height: rect.height - 2 }
   if (inner.width <= 0 || inner.height <= 0) return
   const banner: Array<TimelineRow> =
     model.error === '' ? [] : Text.wrap(`! ${model.error}`, inner.width - 1).map(row => ({ spans: [{ text: ` ${row}`, style: theme.error }] }))
@@ -255,15 +259,43 @@ const drawThreadCard = (screen: Screen, rect: Rect, model: Model, theme: Theme) 
   Canvas.put(screen, rect.x + 2, rect.y + rect.height - 2, Text.truncate(actions, width), theme.accent, maxX)
 }
 
+/** The pending operator, text object or find as the composer title spells it. */
+const pendingLabel = (model: Model): string => {
+  const pending = model.vim.pending
+  if (pending === null) return ''
+  if (pending._tag === 'Operator') return ` ${pending.operator}`
+  if (pending._tag === 'TextObject') return ` ${pending.operator}${pending.scope === 'inner' ? 'i' : 'a'}`
+  if (pending._tag === 'Replace') return ' r'
+  if (pending._tag === 'Find') return ` ${pending.motion}`
+  return ' g'
+}
+
+/** The Vim mode indicator at the front of the composer title: `NORMAL`, `INSERT`, `REPLACE`, a pending command or search query. */
+const vimLabel = (model: Model): string => {
+  if (!model.vim.enabled) return ''
+  const input = model.vim.search.input
+  if (input !== null) return `NORMAL ${input.direction === 'forward' ? '/' : '?'}${input.text}▏`
+  const count = `${model.vim.operatorCount > 0 ? model.vim.operatorCount : ''}${model.vim.count > 0 ? model.vim.count : ''}`
+  const pending = pendingLabel(model)
+  return `${model.vim.mode.toUpperCase()}${count === '' ? '' : ` ${count}`}${pending}`
+}
+
 const composerTitle = (model: Model): string => {
-  if (model.selected === null) return 'new thread · enter sends'
-  if (model.run !== null && model.run.state !== 'waitingApproval') return 'steer · enter next step · meta+enter now'
-  return 'message · enter sends · ctrl+j newline'
+  const title =
+    model.selected === null
+      ? 'new thread · enter sends'
+      : model.run !== null && model.run.state !== 'waitingApproval'
+        ? 'steer · enter next step · meta+enter now'
+        : 'message · enter sends · ctrl+j newline'
+  const vim = vimLabel(model)
+  return vim === '' ? title : `${vim} · ${title}`
 }
 
 const drawComposer = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits: Array<Hit>): Cursor => {
+  if (rect.height <= 0) return null
   hits.push({ rect, target: { _tag: 'Region', focus: 'composer' } })
   const focused = model.focus === 'composer' && model.overlay._tag === 'None'
+  if (Look.column(model.look)) return drawPromptComposer(screen, rect, model, theme, hits, focused)
   Canvas.box(screen, rect, focused ? theme.focusBorder : theme.border, Text.truncate(composerTitle(model), rect.width - 6))
   const padding = theme.contentPadding
   const width = Math.max(1, rect.width - padding * 2)
@@ -308,25 +340,46 @@ const drawComposer = (screen: Screen, rect: Rect, model: Model, theme: Theme, hi
   return focused ? { x: rect.x + padding + caret.column, y: rect.y + 1 + caret.row - start } : null
 }
 
-interface RunLabel {
-  readonly text: string
-  readonly style: ThemeRole
-}
-
-const runLabel = (model: Model): RunLabel => {
-  if (model.connection === 'connecting') return { text: '○ connecting', style: 'muted' }
-  if (model.connection === 'failed') return { text: '✗ offline', style: 'error' }
-  if (model.run !== null) {
-    if (model.run.state === 'waitingApproval') return { text: '⏸ permission', style: 'warn' }
-    const reason = model.run.state === 'waiting' ? model.run.wait?.reason : undefined
-    if (reason !== undefined)
-      return { text: `⏳ ${RunWaits.line({ reason, until: model.run.wait?.until ?? null, now: WallClock.currentTimeMillis() })}`, style: 'warn' }
-    if (model.run.state === 'running') return { text: `▶ step ${model.run.step}`, style: 'accent' }
-    return { text: `▶ ${model.run.state}`, style: 'accent' }
+/**
+ * The column frame's composer (`tui.look.frame: column`): the draft between two full-width rules, its first row after the
+ * look's prompt and the rest under the text. A Vim mode, when on, takes the right end of the top rule.
+ */
+const drawPromptComposer = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits: Array<Hit>, focused: boolean): Cursor => {
+  const rule = '─'.repeat(Math.max(0, rect.width))
+  Canvas.put(screen, rect.x, rect.y, rule, theme.faint, rect.x + rect.width)
+  Canvas.put(screen, rect.x, rect.y + rect.height - 1, rule, theme.faint, rect.x + rect.width)
+  const vim = vimLabel(model)
+  if (vim !== '') Canvas.put(screen, rect.x + rect.width - Text.width(vim) - 2, rect.y, ` ${vim} `, theme.muted, rect.x + rect.width)
+  // The effort the next turn thinks with, right-aligned above the composer until the thread has a message
+  // (`tui.look.effortRow`), as the empty row there holds nothing else.
+  const effort = model.statusFacts.effort
+  if (model.look.effortRow === true && effort !== null && model.messages.length === 0 && rect.y > 0) {
+    const text = `${Look.effortGlyph(effort)} ${effort} · /effort`
+    Canvas.put(screen, Math.max(rect.x, rect.x + rect.width - Text.width(text) - 2), rect.y - 1, text, theme.muted, rect.x + rect.width)
   }
-  if (model.lastRun !== null)
-    return { text: model.lastRun.state === 'completed' ? '✓ done' : `✗ ${model.lastRun.state}`, style: model.lastRun.state === 'completed' ? 'ok' : 'error' }
-  return { text: '● idle', style: 'muted' }
+  const prompt = Look.prompt(model.look)
+  const margin = Text.width(prompt)
+  const width = Math.max(1, rect.width - margin)
+  const view = Pastes.view(model.composer, model.pastes, width)
+  const visible = rect.height - 2
+  const caret = view.caret
+  const start = Math.max(0, Math.min(view.rows.length - visible, caret.row - visible + 1))
+  for (let offset = 0; offset < visible; offset++) {
+    const index = start + offset
+    const y = rect.y + 1 + offset
+    const x = rect.x + margin
+    hits.push({ rect: { x, y, width, height: 1 }, target: { _tag: 'ComposerLine', x, offsets: view.offsets(index) } })
+    if (index === 0) Canvas.put(screen, rect.x, y, prompt, theme.text, rect.x + rect.width)
+    // An empty composer shows the look's example prompt (`tui.look.placeholder`), faint, where the text will go.
+    if (index === 0 && model.composer.text === '' && model.look.placeholder !== undefined)
+      Canvas.put(screen, x, y, Text.truncate(model.look.placeholder, width), theme.faint, rect.x + rect.width)
+    const row = view.rows[index]
+    if (row === undefined) continue
+    const block = view.blocks.find(entry => index >= entry.row && index <= entry.endRow)
+    const style = block === undefined ? theme.text : index === block.row ? theme.accent : theme.codeBlock
+    Canvas.put(screen, x, y, row, style, rect.x + rect.width)
+  }
+  return focused ? { x: rect.x + margin + caret.column, y: rect.y + 1 + caret.row - start } : null
 }
 
 /**
@@ -345,7 +398,67 @@ interface StatusChip {
 /** The theme style a status item's tone draws with (`StatusItem.tone`); an item without one is muted, like the numbers. */
 const statusTones = { accent: 'accent', warning: 'warn', danger: 'error', muted: 'muted' } as const satisfies Record<string, keyof Theme>
 
+/** The action a click on a status chip runs, or null when it is not clickable. */
+const statusAction = (id: string): AffordanceAction | null => {
+  switch (id) {
+    case 'place':
+    case 'status':
+      return 'connection'
+    case 'model':
+      return 'picker'
+    case 'mode':
+      return 'mode'
+    case 'pairing':
+      return 'pairing'
+    default:
+      return null
+  }
+}
+
+/** The style of one status chip: its role's clickable look, or its tone. */
+const statusChipStyle = (entry: StatusLineEntry, theme: Theme, bar: (style: Style) => Style, statusStyle: Style): Style => {
+  switch (entry.id) {
+    case 'place':
+    case 'pairing':
+      return clickable(theme.statusKey)
+    case 'status':
+      return clickable(bar(statusStyle))
+    case 'model':
+      return clickable(theme.statusBar)
+    case 'mode':
+      return clickable(bar(theme.warn))
+    case 'notice':
+      return bar(theme.accent)
+    case 'statusline-hint':
+      return bar(theme.warn)
+    default:
+      if (entry.tone !== null) return bar(theme[statusTones[entry.tone] ?? 'muted'])
+      return entry.plugin ? bar(theme.muted) : bar(theme.statusBar)
+  }
+}
+
+/**
+ * The footer the look draws instead of the bar (`tui.look.status: footer`): dim words under the composer, the approval
+ * mode in the look's words (a click opens the mode, as the bar's chip does), then the look's hint or the keys of what
+ * the person is doing, joined by ` · `.
+ */
+const drawFooter = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits: Array<Hit>) => {
+  const right = rect.x + rect.width
+  let column = rect.x + 2
+  const mode = Look.modeLabel(model.look, model.statusFacts.approval)
+  if (mode !== null) {
+    const end = Canvas.put(screen, column, rect.y, mode, theme.muted, right)
+    hits.push({ rect: { x: column, y: rect.y, width: end - column, height: 1 }, target: { _tag: 'Affordance', action: 'mode' } })
+    column = end
+  }
+  const running = model.run !== null && model.run.state !== 'waitingApproval'
+  const hint = running ? 'esc to interrupt' : (model.look.hint ?? KeyHelp.footerText(KeyHelp.footer(model, Math.max(0, right - column - 3))))
+  if (hint !== '') Canvas.put(screen, column, rect.y, mode === null ? hint : ` · ${hint}`, theme.faint, right)
+}
+
 const drawStatus = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits: Array<Hit>) => {
+  if (rect.height <= 0) return
+  if (Look.footer(model.look)) return drawFooter(screen, rect, model, theme, hits)
   Canvas.fill(screen, rect, theme.statusBar)
   const bar = (style: Style): Style => ({ ...style, bg: theme.statusBar.bg, ...(theme.statusBar.inverse === true ? { inverse: true } : {}) })
   let column = rect.x
@@ -355,20 +468,30 @@ const drawStatus = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits
       hits.push({ rect: { x: column, y: rect.y, width: end - column, height: 1 }, target: { _tag: 'Affordance', action: chip.action } })
     column = end
   }
-  const label = runLabel(model)
-  // A picked model wins; otherwise the model the thread last answered on, so the chip never hides what runs.
-  const running = ModelChanges.currentOf(model.messages)
-  const shownModel = model.choice.model ?? (running === null ? null : ModelChanges.label(running))
-  const choice = `${model.choice.agent ?? 'default'}${shownModel === null ? '' : ` · ${shownModel}`}`
-  // What the user can act on, and the mode they are in: drawn before any chip that only reports a number.
-  const standing: ReadonlyArray<StatusChip> = [
-    { text: ` ${model.place} `, style: clickable(theme.statusKey), action: 'connection' },
-    { text: ` ${label.text} `, style: clickable(bar(theme[label.style])), action: 'connection' },
-    { text: ` ${choice} `, style: clickable(theme.statusBar), action: 'picker' },
-    ...(model.context?.mode === 'plan' ? [{ text: ' plan ', style: clickable(bar(theme.warn)), action: 'mode' as const }] : []),
-    ...(model.pairing === null ? [] : [{ text: ` pair ${model.pairing.id.slice(0, 8)} `, style: clickable(theme.statusKey), action: 'pairing' as const }]),
-    ...(model.notice === '' ? [] : [{ text: ` ${model.notice} `, style: bar(theme.accent), action: null }]),
-  ]
+  const label = TuiStatusLine.runLabel(model)
+  const session = TuiStatusLine.session(model)
+  const setting = model.statusLine
+  let entries: ReadonlyArray<StatusLineEntry>
+  if (setting?.command !== undefined) {
+    if (model.statusLineResult?._tag === 'Text') {
+      entries = [{ id: 'command', text: model.statusLineResult.text, tone: null, plugin: false }]
+    } else if (model.statusLineResult?._tag === 'Failed') {
+      entries = [
+        ...StatusLine.render({ setting: { items: setting.items }, session, pluginItems: model.statusItems }),
+        { id: 'statusline-hint', text: model.statusLineResult.hint, tone: 'warning', plugin: false },
+      ]
+    } else entries = StatusLine.render({ setting: { items: setting.items }, session, pluginItems: model.statusItems })
+  } else entries = StatusLine.render({ setting, session, pluginItems: model.statusItems })
+  const core = new Set(['place', 'status', 'model', 'mode', 'pairing', 'notice', 'statusline-hint'])
+  const standing: Array<StatusChip> = []
+  const metrics: Array<StatusChip> = []
+  for (const entry of entries) {
+    const action = statusAction(entry.id)
+    const style = statusChipStyle(entry, theme, bar, theme[label.style])
+    const chip: StatusChip = { text: ` ${entry.text} `, style, action }
+    if (core.has(entry.id)) standing.push(chip)
+    else metrics.push(chip)
+  }
   for (const chip of standing) put(chip)
   // The numbers come next and only while the keys of what the user is doing keep their room: a metric that hides the
   // way out is worth less than the hint it displaced.
@@ -376,16 +499,9 @@ const drawStatus = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits
     const shown = KeyHelp.footer(model, Math.max(0, room))
     return { shown, text: shown.length === 0 ? '' : KeyHelp.footerText(shown) }
   }
-  // The plugins' status items, as their declarations fill them (`StatusItem`): the budget, the context share, the web
-  // status bar's items, in the same words. The line stops at the first that does not fit, so a warning or a danger is
-  // drawn before the rest: on 80 columns a count must not push "budget 100%" off.
-  const alerts = (item: Model['statusItems'][number]) => item.tone === 'warning' || item.tone === 'danger'
-  const ordered = [...model.statusItems.filter(alerts), ...model.statusItems.filter(item => !alerts(item))]
-  const metrics: ReadonlyArray<StatusChip> = ordered.map(item => ({
-    text: ` ${item.text} `,
-    style: bar(theme[statusTones[item.tone ?? 'muted']]),
-    action: null,
-  }))
+  // The plugins' status items are entries like any other: the budget, the context share, the web status bar's items,
+  // in the same words. The line stops at the first that does not fit, so a warning or a danger is drawn before the
+  // rest: on 80 columns a count must not push "budget 100%" off.
   for (const chip of metrics) {
     if (column + Text.width(chip.text) > rect.x + rect.width - 1 - Text.width(hintText(rect.x + rect.width - column - 2).text) - 1) break
     put(chip)
@@ -512,6 +628,8 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
   const overlay = model.overlay
   return Match.valueTags(overlay, {
     None: (): OverlayDraw => ({ cursor: undefined, rect: null }),
+    // The short model list draws in the transcript, where the card goes (`Timeline`), never over it.
+    ModelMenu: (): OverlayDraw => ({ cursor: undefined, rect: null }),
     Palette: (overlay): OverlayDraw =>
       drawRowsOverlay({ screen, model, theme, hits, overlay, rows: Lists.palette(model, overlay.query.text), title: 'palette' }),
     Picker: (overlay): OverlayDraw =>
@@ -524,6 +642,14 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
         rows: Lists.picker(model, overlay.query.text),
         title: overlay.pending === undefined ? 'agent · model' : `${overlay.pending.label} · choose a model`,
       }),
+    StatusLinePicker: (overlay): OverlayDraw => {
+      const rows = Lists.statusLinePicker(model, overlay.target, overlay.selected)
+      const rect = overlayRect(model, { width: 76, height: Math.min(18, Math.max(6, rows.length + 2)) })
+      overlayBox(screen, rect, theme, hits)
+      Canvas.box(screen, rect, theme.focusBorder, `${overlay.target === 'statusLine' ? 'status line' : 'terminal title'} items · space toggles · enter saves`)
+      drawList(screen, { x: rect.x + 2, y: rect.y + 1, width: rect.width - 4, height: rect.height - 2 }, rows, overlay.index, theme, hits, 'overlay')
+      return { cursor: undefined, rect }
+    },
     Dialog: (overlay): OverlayDraw => {
       // A request asked as data: the title on the border, the body wrapped under it, and one row of buttons -- Cancel
       // first, then the request's own choices, the one holding the keys inverted. Never wider than 60 cells, so a box on

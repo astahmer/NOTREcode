@@ -11,6 +11,7 @@ import { ServerModel } from '../src/ui/server-model.ts'
 
 const status = (name: string, over: Partial<ServerStatus> = {}): ServerStatus => ({
   name,
+  source: 'configured',
   transport: 'stdio',
   target: 'npx -y server',
   state: 'connected',

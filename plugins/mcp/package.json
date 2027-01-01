@@ -33,6 +33,7 @@
     "@notrecode/host": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/sessions": "workspace:*",
     "@notrecode/storage": "workspace:*",
     "@notrecode/threads": "workspace:*",
     "@notrecode/transport": "workspace:*",

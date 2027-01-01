@@ -73,6 +73,8 @@ export const ThreadFacts = Schema.Struct({
    */
   waitingOn: Schema.String,
   heldUntrusted: Schema.optionalKey(Schema.Literal(true)),
+  /** What the approval it waits on would change, as its last path segment (`theme.ts`); absent when it names nothing. */
+  waitingWhat: Schema.optionalKey(Schema.String),
   /** Its turn waits for a free slot (`runs.maxRunningTurns`) and nothing else of it works: `activity` says its place. */
   inLine: Schema.Boolean,
   /** When a turn blocked on quota (`waitingOn: 'quota'`) runs again on its own: the reset it waits for; `null` otherwise. */

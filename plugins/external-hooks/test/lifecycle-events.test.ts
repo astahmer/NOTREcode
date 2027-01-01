@@ -76,7 +76,7 @@ const setup = () =>
         },
       }),
     )
-    const kernel = yield* makeKernel([tools, externalHooksPlugin({ home, project, projectTrusted: Effect.succeed(true) })])
+    const kernel = yield* makeKernel([tools, externalHooksPlugin({ home, project, projectTrusted: Effect.succeed(true), claudeHome: null })])
 
     return { kernel, project }
   })

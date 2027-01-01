@@ -1,7 +1,46 @@
 import { CliSettings, failure, Output } from '@notrecode/cli-plugin'
 import { type Command, Prompt } from 'effect/cli'
-import { Effect, Stdio } from 'effect'
+import { Effect, type Schema, Stdio } from 'effect'
 import type { Decide, Emitted, TurnEvent } from './turn.ts'
+
+/**
+ * How a terminal draws a turn. `bracketed`, the default: diagnostics in brackets (`[tool fs.read]`, `[done]`) and a
+ * `[step N: …]` pending line. `transcript`: one column read top to bottom, as Claude Code and Codex draw it: each tool call
+ * on a `● tool(argument)` line with its result under it (`  ⎿  done`), the answer after a `●`, and a `✻ Working…` pending
+ * line. The words and the pipe bytes are the same either way; only the terminal's own lines change.
+ */
+export type TurnLook = 'bracketed' | 'transcript'
+
+/** The longest argument a `transcript` tool line shows before it cuts with `…`. */
+const argumentWidth = 60
+
+/** A tool call as one line: its operation and the first text value of its input (a path, a command, a query). */
+const toolLine = (operationId: string, input: Schema.Json | undefined): string => {
+  const first =
+    typeof input === 'string'
+      ? input
+      : typeof input === 'object' && input !== null && !Array.isArray(input)
+        ? Object.values(input).find((value): value is string => typeof value === 'string')
+        : undefined
+  if (first === undefined) return operationId
+  const flat = first.replaceAll(/\s+/gu, ' ').trim()
+  return `${operationId}(${flat.length > argumentWidth ? `${flat.slice(0, argumentWidth - 1)}…` : flat})`
+}
+
+/** The `transcript` look's line for one event, where it differs from the bracketed one. */
+const transcriptLineOf = (event: TurnEvent): string | undefined => {
+  switch (event.type) {
+    case 'tool_call':
+      // A blank line above each call, as between the answer's blocks: the column reads as separate steps.
+      return `\n● ${toolLine(event.operationId, event.input)}`
+    case 'tool_result':
+      return event.isError ? '  ⎿  failed' : '  ⎿  done'
+    case 'approval':
+      return `⏸ approval needed: ${event.reason}`
+    default:
+      return diagnosticOf(event)
+  }
+}
 
 /**
  * Human diagnostics for one event (stderr): tool calls, approvals and the run lifecycle. Deltas go to stdout instead.
@@ -60,7 +99,7 @@ const silentProgress: Progress = { on: () => Effect.void, clear: Effect.void }
  * answer to "may I emit ANSI" (a terminal, and no `--no-color`, `NO_COLOR` or `TERM=dumb`), which is exactly what
  * erasing a line needs; `--json` and `--quiet` asked for no human progress at all.
  */
-const progress = Effect.gen(function* () {
+const progressIn = Effect.fn('turn progress open')(function* (look: TurnLook) {
   const out = yield* Output
   const settings = yield* CliSettings
 
@@ -76,11 +115,15 @@ const progress = Effect.gen(function* () {
       Effect.suspend(() => {
         if (event.type !== 'step_start') return clear
         shown = true
-        return out.diagnostic(`\r[step ${event.step}: waiting for the model]\u001b[K`)
+        return out.diagnostic(
+          look === 'transcript' ? `\r✻ Working… (step ${event.step} · Ctrl-C to interrupt)\u001b[K` : `\r[step ${event.step}: waiting for the model]\u001b[K`,
+        )
       }),
     clear,
   }
 })
+
+const progress = progressIn('bracketed')
 
 /** Runs a turn with its pending line, erasing it on every exit: the answer, a failure, or Ctrl-C. */
 const withProgress = <A, E, R>(active: Progress, turn: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> => turn.pipe(Effect.ensuring(active.clear))
@@ -90,22 +133,30 @@ const withProgress = <A, E, R>(active: Progress, turn: Effect.Effect<A, E, R>): 
  * the caller names each approval itself on the line that asks for the answer (the REPL's `⏸`), so the bracketed line
  * would say it twice.
  */
-const textRenderer =
-  (push: (event: TurnEvent) => string, phase: Progress = silentProgress, prompts = false) =>
-  (emitted: Emitted) =>
+const textRenderer = (push: (event: TurnEvent) => string, phase: Progress = silentProgress, prompts = false, look: TurnLook = 'bracketed') => {
+  /** Whether the text being written is already under its `●` (the `transcript` look). */
+  let answering = false
+  return (emitted: Emitted) =>
     Effect.gen(function* () {
       const out = yield* Output
       const settings = yield* CliSettings
       // Before anything is written over it: an answer chunk must never inherit a progress line, and the erase is what
       // leaves the cursor at column 0 for it.
       yield* phase.on(emitted.event)
-      const chunk = push(emitted.event)
+      const pushed = push(emitted.event)
+      // The `transcript` look opens each answer with its `●`, on a line of its own after a tool's: the transcript keeps the bare text.
+      const opens = look === 'transcript' && emitted.event.type === 'delta' && pushed.length > 0 && !answering
+      if (emitted.event.type === 'delta') answering = answering || pushed.length > 0
+      else if (emitted.event.type !== 'reasoning_delta') answering = false
+      const chunk = opens ? `\n● ${pushed}` : pushed
       // With --json, stdout holds only the final document; the text still accumulates for it.
       if (chunk.length > 0 && !settings.json) yield* out.write(chunk)
-      const diagnostic = prompts && emitted.event.type === 'approval' ? undefined : diagnosticOf(emitted.event)
+      const lineOf = look === 'transcript' ? transcriptLineOf : diagnosticOf
+      const diagnostic = prompts && emitted.event.type === 'approval' ? undefined : lineOf(emitted.event)
       // RESTING states, approvals and failures always print: they are what the person must see, not the run's own trace.
       if (diagnostic !== undefined && (settings.verbose || !isRunTrace(emitted.event))) yield* out.status(diagnostic)
     })
+}
 
 interface ApprovalPolicy {
   /** `--yes`: approve every parked call. */
@@ -154,4 +205,4 @@ const oneShotDecide =
     })
 
 /** How a turn is shown and answered outside the REPL: text-mode rendering and the one-shot approval policy. */
-export const turnRender = { diagnosticOf, progress, textRenderer, withProgress, oneShotDecide }
+export const turnRender = { diagnosticOf, toolLine, progress, progressIn, textRenderer, withProgress, oneShotDecide }

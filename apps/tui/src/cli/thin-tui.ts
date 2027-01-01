@@ -1,5 +1,5 @@
 import { Host, titleProcess } from '@notrecode/host'
-import { bufferedOutput, type CliFailure, cliHost, failure, Output, type PlatformServices, projectPath } from '@notrecode/cli-plugin'
+import { bufferedOutput, type CliFailure, cliHost, CliVersion, failure, Output, type PlatformServices, projectPath } from '@notrecode/cli-plugin'
 import { serverSession } from '@notrecode/runtime-contracts/shared-server'
 import { connect, type Connection } from '@notrecode/sdk/client'
 import { Cause, Config, Deferred, Effect, FileSystem, Layer, Logger, Option, Record, Redacted, Stream } from 'effect'
@@ -126,6 +126,10 @@ const tuiSettings = Effect.fn('tui settings')(function* (options: ThinTuiOptions
     options: parsed.options,
     mouse: mouseEnabled({ flag: parsed.options.mouse, setting: file.mouse, env: settings }),
     statusItems: file.statusItems,
+    statusLine: file.statusLine,
+    terminalTitle: file.terminalTitle,
+    look: file.look,
+    vim: file.vim ?? false,
   })
 })
 
@@ -157,6 +161,13 @@ export const runThinTui = Effect.fn('thin tui run')(function* (
         color: settings.value.options.color,
         mouse: settings.value.mouse,
         statusItems: settings.value.statusItems,
+        statusLine: settings.value.statusLine,
+        terminalTitle: settings.value.terminalTitle,
+        look: settings.value.look,
+        project: target.value.project,
+        home: (yield* (yield* Host).env).HOME ?? null,
+        version: yield* CliVersion,
+        vim: settings.value.vim,
         input: processInput,
       })
       yield* tui.pipe(Effect.provide(rawTerminal))
@@ -237,12 +248,20 @@ export const runLocalTui = (
       )
       const remember = yield* rememberFrames({ home: settings.value.options.home, env, target: undefined })
       const connection = localLoop.connection(booted)
+      const project = yield* projectPath.pipe(Effect.orElseSucceed(() => ''))
       const loop = runTui({
         connection,
         place: 'local',
         color: settings.value.options.color,
         mouse: settings.value.mouse,
         statusItems: settings.value.statusItems,
+        statusLine: settings.value.statusLine,
+        terminalTitle: settings.value.terminalTitle,
+        look: settings.value.look,
+        project,
+        home: env.HOME ?? null,
+        version: yield* CliVersion,
+        vim: settings.value.vim,
         input: processInput,
         onFrame: (frame, model) => Effect.andThen(Deferred.succeed(drew, undefined), remember(frame, model)),
       }).pipe(Effect.provide(rawTerminal))

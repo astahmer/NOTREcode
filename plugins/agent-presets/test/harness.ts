@@ -123,7 +123,11 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
     builtins: distribution => withConfigBuiltin([...distribution.filter(entry => !['agent-presets', 'notreui', 'workstream'].includes(entry.id)), ...extra]),
     plugins: options.plugins ?? [],
   })
-  const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: options.home } })))
+  // HOME is the same scratch home, so a test that enables Claude Code files never reads the real ~/.claude.
+  const environment = Layer.mergeAll(
+    NodeServices.layer,
+    ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: options.home, HOME: options.home } })),
+  )
   return use.pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))
 }
 

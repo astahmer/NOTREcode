@@ -4,13 +4,14 @@ import { HookGroup } from './format.ts'
 
 export class HooksFailure extends Schema.TaggedError<HooksFailure>()('HooksFailure', { message: Schema.String, hint: Schema.String }) {}
 
-/** Where hooks are read from: notrecode's own files, a project's Claude Code settings, a project's Codex hooks. */
+/** Where hooks are read from: notrecode's own files, Claude Code's user and project settings, a project's Codex hooks. */
 const HookSourceKind = Schema.Literals(['notrecode', 'claude', 'codex'])
 
 export const ExternalHooksSettings = Schema.Struct({
   /** Which files to read. Default `["notrecode"]`: `<home>/hooks.json`, `<home>/hooks/*.json`, `<project>/.notrecode/hooks.json`. */
   sources: Schema.optionalKey(Schema.Array(HookSourceKind)).annotate({
-    description: 'Which files to read. Default `["notrecode"]`: `<home>/hooks.json`, `<home>/hooks/*.json`, `<project>/.notrecode/hooks.json`.',
+    description:
+      'Which files to read. Default `["notrecode"]`: `<home>/hooks.json`, `<home>/hooks/*.json`, `<project>/.notrecode/hooks.json`. `claude` adds `~/.claude/settings.json` and a trusted project’s `.claude/settings.json` and `.claude/settings.local.json`; `codex` adds `<project>/.codex/hooks.json`.',
   }),
   /** Whose tool calls run `PreToolUse`/`PostToolUse` hooks: `agents` (default, as in Claude Code) or `all` callers. */
   participants: Schema.optionalKey(Schema.Literals(['agents', 'all'])).annotate({
@@ -42,9 +43,9 @@ const HookRow = Schema.Struct({
   /** `block`: a crash or timeout refuses the call (fails closed); `continue` (default): it lets the call through. */
   onFailure: Schema.Literals(['continue', 'block']),
   source: Schema.String,
-  scope: Schema.Literals(['installation', 'project']),
+  scope: Schema.Literals(['installation', 'project', 'user']),
   status: HookStatus,
-  /** The kernel phases it runs as (`admit`, `prepare`, `finalize`, `observe`). */
+  /** The kernel phases it runs as (`admit`, `prepare`, `around`, `finalize`, `observe`). */
   phases: Schema.Array(Schema.String),
   /** Loaded operations it attaches to. */
   operations: Schema.Array(Schema.String),
@@ -55,7 +56,7 @@ export const hooksList = defineOperation({
   id: 'hooks.list',
   kind: 'query',
   description:
-    'Claude Code / Codex style hooks this installation reads (hooks.json, .claude/settings.json, .codex/hooks.json): each handler with its event, matcher, command, source, the phases and operations it runs on, and whether it is active, waiting for a person to allow it (`hooks.approve`), unsupported (with why) or in an untrusted project.',
+    'Claude Code / Codex style hooks this installation reads (hooks.json, ~/.claude/settings.json, .claude/settings.json, .codex/hooks.json): each handler with its event, matcher, command, source, the phases and operations it runs on, and whether it is active, waiting for a person to allow it (`hooks.approve`), unsupported (with why) or in an untrusted project.',
   input: Schema.Struct({ status: Schema.optionalKey(HookStatus) }),
   output: Schema.Struct({
     hooks: Schema.Array(HookRow),

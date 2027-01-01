@@ -276,6 +276,16 @@ export const composerEdit = dispatchAction({
       : 'Focus the composer and close overlays or searches before editing the draft.',
 })
 
+/** `/vim` as a command: switches modal Vim editing and writes `tui.composer.vim` through `config.set`. */
+const composerVim = dispatchAction({
+  name: 'tui.composer.vim',
+  title: 'Set Vim mode in the composer',
+  description:
+    "Turns Vim editing in the composer on (`enabled: true`: normal mode, then the setting `tui.composer.vim` is written through `config.set`) or off (`false`: plain typing). The same toggle `/vim` runs, and the mode and pending command are readable as data in `islands['tui.vim']`.",
+  input: Schema.Struct({ enabled: Schema.Boolean }),
+  messages: input => [{ _tag: 'SetVim', enabled: input.enabled }],
+})
+
 /**
  * The prompt history, as the three commands the composer's keys run: walking back and forward through the prompts this
  * thread sent, and searching them. Each sends the key press that already does it (`up`, `down`, `Ctrl+R`), so a command and
@@ -366,6 +376,7 @@ const tuiActions: ReadonlyArray<TuiAction> = [
   readFrame,
   typeInComposer,
   composerEdit,
+  composerVim,
   historyPreviousCommand,
   historyNextCommand,
   historySearchCommand,

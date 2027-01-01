@@ -1,5 +1,6 @@
 import { densityNames } from '@notrecode/design/tokens'
 import { PanelBadge } from '@notrecode/runtime-contracts/ui'
+import { PageLook, PagePart } from '@notrecode/runtime-contracts/page-parts'
 import { settingKindKey, settingSourceKey } from '@notrecode/runtime-contracts/settings'
 import { SearchPin } from '@notrecode/runtime-contracts/search-pin'
 import { Schema } from 'effect'
@@ -188,10 +189,64 @@ const WebConfig = Schema.Struct({
       default: 'none',
     }),
   ),
+  contextColumnStartsFolded: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        'Start the context column beside a thread folded to its toggle on a device where you have not opened or folded it yet. Your own open or fold on a device always wins. Every open page follows a change.',
+      default: false,
+    }),
+  ),
   floatingPhoneLook: Schema.optionalKey(
     Schema.Boolean.annotate({
       description: 'A phone gets a floating bar, bottom sheets and calmer rows; Quota shows provider colors. Zen mode keeps its own bar.',
       default: false,
+    }),
+  ),
+  hiddenParts: Schema.optionalKey(
+    Schema.Array(PagePart).annotate({
+      description:
+        'The fixed parts of the page to leave out, for a calmer page with one thread list and the messages of one thread: `activity-rail` (the column of views left of the sidebar), `history-buttons`, `sidebar-header` (the sidebar view\'s name, grip and menu), `thread-list-tools` (the icons and filter chips above the thread list), `thread-row-marks` (a row\'s state, creator, project and model marks), `tabs`, `thread-launchers` (Side chat, Changes, Files, VCS in the thread header), `route-chip` (the model in the thread header), `share`, `turn-rail`, `column-handle`, `context-column`, `date-dividers`, `answer-receipts` (`Answered on…` under a reply), `composer-extras` (the agent and status buttons, auto-retry and the run meter under the composer), `status-bar`, `thread-search` (the search field above the thread list), `list-sections` (the section headings of the thread list), `row-actions` (the Done and ⋯ buttons of a thread row), `archived-link`, `message-actions` (the copy button under a message), `run-outcome` (`Approved by…` under a turn), `work-fold` (the `Worked for…` line above open tool rows and its Collapse), `composer-more` (the ⋯ beside the model) and `folder-chip` (the folder under the composer). The command palette still opens every view a hidden part led to. Every open page follows a change.',
+      default: [],
+    }),
+  ),
+  looks: Schema.optionalKey(
+    Schema.Array(PageLook).annotate({
+      description:
+        'Ways to draw some parts of the page instead of its own look: `flat-composer` (the message field on its own with its controls in a row under it, the approval mode first, and Enter sends on a wide page), `call-chips` (a tool row as its verb, its file in a chip and the lines it added and removed, a waiting call too), `model-names` (the model chip as the short name of the model only), `top-transcript` (a short thread starts under the header instead of resting on the message field), `turn-mark` (the line under a finished turn at the size of the text, its first sign in the accent colour), `approval-list` (one call\'s answers stacked with the yes first and number keys, the reason field only after Reject), `soft-corners` (a softer message field and own message, without a drawn edge), `quiet-prose` (the agent\'s words a step quieter and set tighter), `roomy-start` (a tall field on the new-thread page under the heading `web.newThreadHeading`, no folder chip until one is chosen), `list-heading` (the thread list under its filter as a heading, the project on a second line, the palette button as a search glass), `header-rule` (a line under the thread header and a chevron after the title) and `live-line` (a running turn as one accent line at the end of the thread, its running call a plain row above it, no status chevron or timer under the field). Every open page follows a change.',
+      default: [],
+    }),
+  ),
+  composerPlaceholder: Schema.optionalKey(
+    Schema.String.check(Schema.isMaxLength(80)).annotate({
+      description:
+        "The line an empty message field shows while nothing runs (`Type / for commands`), in place of its own hints. Empty: the field's own words. Every open page follows a change.",
+      default: '',
+    }),
+  ),
+  newThreadHeading: Schema.optionalKey(
+    Schema.String.check(Schema.isMaxLength(60)).annotate({
+      description:
+        "A short heading over the message field of an empty new thread, drawn by the `roomy-start` look (`web.looks`). Empty: no heading. Every open page follows a change.",
+      default: '',
+    }),
+  ),
+  newThreadPlaceholder: Schema.optionalKey(
+    Schema.String.check(Schema.isMaxLength(80)).annotate({
+      description:
+        "The line the empty message field of a new thread shows, in place of `web.composerPlaceholder` there only (a task to start from, such as `Describe a task or ask a question`). Empty: the composer's own line. Every open page follows a change.",
+      default: '',
+    }),
+  ),
+  modeLabels: Schema.optionalKey(
+    Schema.Struct({
+      ask: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(40))),
+      'auto-edit': Schema.optionalKey(Schema.String.check(Schema.isMaxLength(40))),
+      'auto-review': Schema.optionalKey(Schema.String.check(Schema.isMaxLength(40))),
+      'full-access': Schema.optionalKey(Schema.String.check(Schema.isMaxLength(40))),
+    }).annotate({
+      description:
+        "The words the composer's approval mode chip and its menu give each mode (`auto-edit`: `Auto accept edits`), in place of their own names. A mode left out keeps its name. Every open page follows a change.",
+      default: {},
     }),
   ),
   searchOpensIn: Schema.optionalKey(
@@ -316,6 +371,13 @@ export const webBuiltin = {
     'density',
     'clockStyle',
     'floatingPhoneLook',
+    'hiddenParts',
+    'looks',
+    'composerPlaceholder',
+    'newThreadHeading',
+    'newThreadPlaceholder',
+    'modeLabels',
+    'contextColumnStartsFolded',
     'searchOpensIn',
     'quickActions',
     'searchPins',

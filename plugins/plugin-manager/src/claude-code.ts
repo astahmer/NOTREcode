@@ -98,7 +98,13 @@ const unmappedKeyReasons: ReadonlyMap<string, { readonly reason: string; readonl
       hint: 'Set the values the plugin reads by hand (environment variables or secret:ALIAS references).',
     },
   ],
-  ['outputStyles', { reason: 'notrecode has no output styles', hint: 'Put the style instructions in AGENTS.md or an agent system prompt.' }],
+  [
+    'outputStyles',
+    {
+      reason: 'a Claude plugin’s output styles are not imported into a pack yet',
+      hint: 'Copy its Markdown style files into .claude/output-styles/ (the output-styles plugin reads them) or into a project’s .claude/output-styles/.',
+    },
+  ],
   [
     'lspServers',
     {
@@ -448,9 +454,14 @@ const readClaudePlugin = (options: { readonly root: string; readonly filesRoot: 
     for (const extra of extras.flat())
       unmapped.push({
         part: extra,
-        reason: extra === '.lsp.json' ? 'language servers are configured by the code-intel plugin, not by packs' : 'notrecode has no output styles',
+        reason:
+          extra === '.lsp.json'
+            ? 'language servers are configured by the code-intel plugin, not by packs'
+            : 'a Claude plugin’s output styles are not imported into a pack yet',
         hint:
-          extra === '.lsp.json' ? 'Configure them: notre plugins configure code-intel.' : 'Put the style instructions in AGENTS.md or an agent system prompt.',
+          extra === '.lsp.json'
+            ? 'Configure them: notre plugins configure code-intel.'
+            : 'Copy its Markdown style files into .claude/output-styles/ (the output-styles plugin reads them) or into a project’s .claude/output-styles/.',
       })
 
     const readmeFile = path.join(root, 'README.md')

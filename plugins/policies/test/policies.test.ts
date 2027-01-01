@@ -103,6 +103,7 @@ describe('policies', () => {
         const byToolName = yield* kernel.invoke(policiesCheck, { tool: 'demo_run', arguments: { command: 'push --force' } })
         assert.deepInclude(byToolName, { denied: true, rule: 'no force push' })
         assert.deepStrictEqual(yield* kernel.invoke(policiesCheck, { tool: 'demo.run', arguments: { command: 'ls' } }), {
+          verdict: 'allow',
           denied: false,
           rule: null,
           reason: null,
@@ -163,7 +164,10 @@ describe('policies', () => {
         assert.strictEqual(invalid._tag, 'PolicyPatternInvalid')
 
         const saved = yield* kernel.invoke(policiesSave, { name: 'no rm', tool: 'demo.run', match: 'rm -rf', reason: 'destructive' })
-        assert.deepStrictEqual(saved, { rule: { name: 'no rm', tool: 'demo.run', match: 'rm -rf', reason: 'destructive', enabled: true }, replaced: false })
+        assert.deepStrictEqual(saved, {
+          rule: { name: 'no rm', tool: 'demo.run', match: 'rm -rf', reason: 'destructive', enabled: true, effect: 'deny' },
+          replaced: false,
+        })
         const denied = yield* Effect.flip(kernel.invoke(demoRun, { command: 'rm -rf /' }).pipe(withInvocation(agent)))
         assert.strictEqual(denied._tag, 'OperationDenied')
 
@@ -185,6 +189,60 @@ describe('policies', () => {
         assert.deepStrictEqual(yield* kernel.invoke(policiesRemove, { name: 'no rm', confirm: true }), { removed: false })
         const asked = yield* Effect.flip(kernel.invoke(demoRun, { command: 'rm -rf /' }).pipe(withInvocation(agent)))
         assert.strictEqual(asked._tag, 'ApprovalRequired')
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('applies allow and ask rules with deny > ask > allow precedence, and saves an effect', () =>
+    Effect.gen(function* () {
+      const filename = yield* databaseFile
+      const plain = defineOperation({
+        id: 'demo.plain',
+        kind: 'query',
+        input: Schema.Struct({ n: Schema.Int }),
+        output: Schema.Struct({ n: Schema.Int }),
+      })
+      const plugin = definePlugin({
+        id: 'plain',
+        version: '1.0.0',
+        operations: [plain],
+        setup: Effect.succeed([contribute(plain).impl({ name: 'run', run: input => Effect.succeed(input) })]),
+      })
+      yield* Effect.gen(function* () {
+        const kernel = yield* makeKernel([
+          plugin,
+          policiesPlugin({
+            rules: [
+              { name: 'allow all', tool: 'demo.plain', effect: 'allow' },
+              { name: 'ask three', tool: 'demo.plain', match: '"n":3', effect: 'ask', reason: 'three asks' },
+              { name: 'deny zero', tool: 'demo.plain', match: '"n":0', reason: 'zero never runs' },
+            ],
+          }),
+        ])
+        // Every matching effect applies; deny wins over ask, ask over allow, whatever the rule order.
+        const denied = yield* Effect.flip(kernel.invoke(plain, { n: 0 }).pipe(withInvocation(agent)))
+        assert.strictEqual(denied._tag, 'OperationDenied')
+        assert.include(denied._tag === 'OperationDenied' ? denied.reason : '', 'Denied by policy “deny zero”: zero never runs')
+        assert.include(denied._tag === 'OperationDenied' ? denied.reason : '', 'notre policies list')
+        const asked = yield* Effect.flip(kernel.invoke(plain, { n: 3 }).pipe(withInvocation(agent)))
+        assert.strictEqual(asked._tag, 'ApprovalRequired')
+        assert.include(asked._tag === 'ApprovalRequired' ? asked.reason : '', 'Policy “ask three” requires approval: three asks')
+        const allowed = yield* kernel.invoke(plain, { n: 42 }).pipe(withInvocation(agent))
+        assert.deepStrictEqual(allowed, { n: 42 })
+        assert.deepStrictEqual(yield* kernel.invoke(policiesCheck, { tool: 'demo.plain', arguments: { n: 3 } }), {
+          verdict: 'ask',
+          denied: false,
+          rule: 'ask three',
+          reason:
+            'Policy “ask three” requires approval: three asks. Approve this call to run it, or ask the user to change the rule (`notre policies list`).',
+        })
+        const saved = yield* kernel.invoke(policiesSave, { name: 'ask zeros', tool: 'demo.plain', match: '"n":0', effect: 'ask' })
+        assert.strictEqual(saved.rule.effect, 'ask')
+        const listed = yield* kernel.invoke(policiesList, {})
+        assert.includeMembers(
+          listed.rules.map(rule => `${rule.effect}:${rule.name}`),
+          ['deny:deny zero', 'ask:ask three', 'allow:allow all', 'ask:ask zeros'],
+        )
       }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )

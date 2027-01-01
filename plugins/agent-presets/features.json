@@ -46,6 +46,36 @@
       ]
     },
     {
+      "id": "claude-code-agents",
+      "title": "Claude Code subagent files become agent presets",
+      "summary": "With `claudeAgents` on, `~/.claude/agents/*.md` and a trusted project's `.claude/agents/*.md` load as presets: front matter name, description, tools, disallowedTools, model, permissionMode and maxTurns map onto the preset, tools only narrowing (`allow`/`deny`) and never loosening. Fields and tools with no NOTREcode equivalent are listed on the preset under `unsupported` with why and what to do instead; a bad file is skipped with its path and the fix. Off by default.",
+      "surfaces": ["agent", "mcp"],
+      "operations": ["agentPresets.list", "agentPresets.show", "agentPresets.resolve"],
+      "settings": ["agent-presets.claudeAgents"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/agent-presets/test/claude-agents.test.ts",
+          "test": "loads .claude/agents/*.md as agent presets with narrowed tools"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-presets/test/claude-agents.test.ts",
+          "test": "reports fields with no NOTREcode equivalent, never dropping them silently"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-presets/test/claude-agents.test.ts",
+          "test": "a bad agent file is skipped with its file name and the fix, while good files load"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-presets/test/claude-agents.test.ts",
+          "test": "setting off loads nothing, and an untrusted project loads no agents"
+        }
+      ]
+    },
+    {
       "id": "role-policy",
       "title": "A role narrows the agent and never loosens it",
       "summary": "A preset's tool policy filters both the agent's always-loaded tools and its deferred catalog, so a denied tool is neither offered nor callable by name and tools_search never finds it; it never adds a tool. Approvals can only get stricter, and an agent cannot switch its own thread to a looser preset without a person. The role prompt is appended to the system prompt and cached like the rest, and a new turn takes the preset's model unless the caller named one.",

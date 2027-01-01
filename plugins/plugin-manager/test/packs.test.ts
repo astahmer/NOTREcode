@@ -732,6 +732,43 @@ describe('packs schema 2', () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
+  it.live('a pack enabling a built-in that is on only because another requires it keeps it on when the pack turns that requirer off', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      // `needed` is off by default and on only through `requirer`'s requirement, so its `configured` flag already reads on.
+      const needed = builtin({ id: 'needed', description: 'Required (test).', enabledByDefault: false, config: Schema.Struct({}), plugins: () => [] })
+      const requirer = builtin({
+        id: 'requirer',
+        description: 'Requires needed (test).',
+        enabledByDefault: true,
+        config: Schema.Struct({}),
+        manifest: { requires: { plugins: ['needed'] } },
+        plugins: () => [],
+      })
+      yield* session({
+        home: dirs.home,
+        profile: { builtins: () => [...managerBuiltins, needed, requirer] },
+        use: Effect.gen(function* () {
+          const kernel = yield* Kernel
+          assert.notStrictEqual((yield* kernel.invoke(pluginsInfo, { id: 'needed' })).status, 'disabled', 'on through the requirement')
+          const pack: PackDocument = {
+            format: 'notrecode.pack',
+            schema: 2,
+            name: 'swap',
+            description: 'Keeps needed, drops its requirer.',
+            plugins: [
+              { id: 'needed', enabled: true },
+              { id: 'requirer', enabled: false },
+            ],
+          }
+          yield* kernel.invoke(packsInstall, { pack, confirm: true })
+          assert.strictEqual((yield* kernel.invoke(pluginsInfo, { id: 'requirer' })).status, 'disabled')
+          assert.notStrictEqual((yield* kernel.invoke(pluginsInfo, { id: 'needed' })).status, 'disabled', 'the pack wrote its own switch')
+        }),
+      })
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
   it.live('an unknown pack schema fails as a whole; a failed item puts back what the install already applied', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch

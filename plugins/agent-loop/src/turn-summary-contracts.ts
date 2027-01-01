@@ -102,5 +102,13 @@ export const TurnSummaryOptions = Schema.Struct({
   footer: Schema.optionalKey(Schema.Boolean),
   /** Start time and duration beside each tool row in the web timeline. Default on. */
   toolTiming: Schema.optionalKey(Schema.Boolean),
+  /**
+   * What the line says: what the turn did and how long it ran (`counts`, default), or only how long it ran (`time`),
+   * after `footerMark` when one is set, with the tokens the model wrote when a usage plugin recorded them. A summary model
+   * writes no `time` line.
+   */
+  footerLine: Schema.optionalKey(Schema.Literals(['counts', 'time'])),
+  /** A short mark before a `time` line (`✻`). Default none. */
+  footerMark: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(4))),
 })
 export type TurnSummaryOptions = typeof TurnSummaryOptions.Type

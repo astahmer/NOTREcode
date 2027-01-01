@@ -983,6 +983,7 @@ export const timelineItems = (input: TimelineInput, posted: PostedRows = postedR
     }),
     expanded,
     pinned,
+    foldsOpen: input.foldsOpen ?? false,
   })
   // A "Since you left" line above nothing to read (owner 2026-12-14: a subagent's step stamps under it, then only the
   // live "Working" row) marks no news: it goes, so the reader is not sent to an empty place.
@@ -1034,6 +1035,7 @@ const groupCalls = (input: {
   readonly items: ReadonlyArray<Item>
   readonly expanded: ReadonlySet<string>
   readonly pinned: (tool: string) => boolean
+  readonly foldsOpen: boolean
 }): ReadonlyArray<Item> => {
   const groupable = (item: Item): item is typeof ToolItem.Type =>
     item._tag === 'Tool' && item.status !== 'approval' && item.status !== 'stopped' && !input.pinned(item.tool) && usedYesErrorOf(item) === ''
@@ -1056,7 +1058,8 @@ const groupCalls = (input: {
         }
         return [{ key: item.key, text: item.text, ...cutOf(item.cut), open: item.open, before }]
       })
-      const open = input.expanded.has(key) || calls.some(call => input.expanded.has(call.callId)) || placed.some(thought => thought.open)
+      // `web.toolCalls: open` starts a burst open, a running one too, and its key in `expanded` folds it, as a finished turn's.
+      const open = input.expanded.has(key) !== input.foldsOpen || calls.some(call => input.expanded.has(call.callId)) || placed.some(thought => thought.open)
       out.push({ _tag: 'Calls', key, open, calls, thoughts: placed })
     } else out.push(...run)
     out.push(...waiting)

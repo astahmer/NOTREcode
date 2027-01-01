@@ -18,25 +18,25 @@ revisions `2025-11-25` (stateful: stdio, sessions, `resources/subscribe`) and `2
 
 ## Operations
 
-| Operation             | Kind         | What                                                                                                                                                                         |
-| --------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tools.exposed`       | query        | The exposure marks plugins contribute (`exposeTools`, a `finalize` on this operation).                                                                                       |
-| `tools.list`          | query        | Marked (plus `include` ids or `prefix.*`) unary operations as tools with input/output JSON Schema, and resources.                                                            |
-| `tools.ids`           | query        | The ids `tools.list` would list, without JSON Schemas (agent-loop's catalog, the server's `@tools`).                                                                         |
-| `tools.search`        | query        | `tools.list` ranked by `query` (BM25 over ids and descriptions, `/regex/`, `select:id,id`): ids and short descriptions.                                                      |
-| `tools.describe`      | query        | The calling contract (description, input JSON Schema) of exposed tools by id; unknown ids in `missing`.                                                                      |
-| `tools.call`          | mutation     | Run one exposed tool by id with its input, as the caller, under that tool's own guards; `ToolNotExposed` / `ToolCallFailed`.                                                 |
-| `tools.surface`       | query        | What a channel (`mcp`, `webmcp`) lists now: flat, or a core plus search/describe/call past `maxTools`/`maxTokens`, with token estimates (`notre tools surface mcp`).         |
-| `mcp.servers.add`     | mutation     | Register a stdio or HTTP server; header/env values may be `secret:ALIAS`; `replace: true` to change. An agent's add asks first.                                              |
-| `mcp.servers.list`    | query        | State (`connected` / `failed` / `disconnected`), registered operations, server info, last error with a hint.                                                                 |
-| `mcp.servers.remove`  | mutation     | `{ name, confirm: true }`: disconnect and unregister its tools (add again to undo).                                                                                          |
-| `mcp.servers.restore` | mutation     | Put back the settings a change made with `keep` (a pack's) replaced; without `confirm: true` it only names what would change, never a value. Asks like an add.               |
-| `mcp.servers.config`  | query        | The stored configs (all, or `name`); credential-looking header/env values (by name or token shape) shown only as `secret:<KEY>`, listed in `redacted`. Pack export reads it. |
-| `mcp.servers.refresh` | mutation     | Reconnect (one or all) and re-list tools.                                                                                                                                    |
-| `mcp.<server>.<tool>` | query/mut.   | One per remote tool: `query` when the tool says `readOnlyHint`; output `{ text, content, structured }`; error `McpToolFailed`.                                               |
-| `events.watch`        | subscription | Live events filtered by `sources` (`mcp:*`) and `types`; `after: <seq>` replays retained events first (gap-free).                                                            |
-| `events.recent`       | query        | The last retained events, filtered the same way.                                                                                                                             |
-| `events.publish`      | mutation     | Publish an event (any plugin or user).                                                                                                                                       |
+| Operation             | Kind         | What                                                                                                                                                                            |
+| --------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tools.exposed`       | query        | The exposure marks plugins contribute (`exposeTools`, a `finalize` on this operation).                                                                                          |
+| `tools.list`          | query        | Marked (plus `include` ids or `prefix.*`) unary operations as tools with input/output JSON Schema, and resources.                                                               |
+| `tools.ids`           | query        | The ids `tools.list` would list, without JSON Schemas (agent-loop's catalog, the server's `@tools`).                                                                            |
+| `tools.search`        | query        | `tools.list` ranked by `query` (BM25 over ids and descriptions, `/regex/`, `select:id,id`): ids and short descriptions.                                                         |
+| `tools.describe`      | query        | The calling contract (description, input JSON Schema) of exposed tools by id; unknown ids in `missing`.                                                                         |
+| `tools.call`          | mutation     | Run one exposed tool by id with its input, as the caller, under that tool's own guards; `ToolNotExposed` / `ToolCallFailed`.                                                    |
+| `tools.surface`       | query        | What a channel (`mcp`, `webmcp`) lists now: flat, or a core plus search/describe/call past `maxTools`/`maxTokens`, with token estimates (`notre tools surface mcp`).            |
+| `mcp.servers.add`     | mutation     | Register a stdio or HTTP server; header/env values may be `secret:ALIAS`; `replace: true` to change. An agent's add asks first.                                                 |
+| `mcp.servers.list`    | query        | State (`connected` / `failed` / `disconnected` / `unsupported` / `untrusted`), `source` (`configured` / `project`), registered operations, server info, last error with a hint. |
+| `mcp.servers.remove`  | mutation     | `{ name, confirm: true }`: disconnect and unregister its tools (add again to undo).                                                                                             |
+| `mcp.servers.restore` | mutation     | Put back the settings a change made with `keep` (a pack's) replaced; without `confirm: true` it only names what would change, never a value. Asks like an add.                  |
+| `mcp.servers.config`  | query        | The stored configs (all, or `name`); credential-looking header/env values (by name or token shape) shown only as `secret:<KEY>`, listed in `redacted`. Pack export reads it.    |
+| `mcp.servers.refresh` | mutation     | Reconnect (one or all) and re-list tools.                                                                                                                                       |
+| `mcp.<server>.<tool>` | query/mut.   | One per remote tool: `query` when the tool says `readOnlyHint`; output `{ text, content, structured }`; error `McpToolFailed`.                                                  |
+| `events.watch`        | subscription | Live events filtered by `sources` (`mcp:*`) and `types`; `after: <seq>` replays retained events first (gap-free).                                                               |
+| `events.recent`       | query        | The last retained events, filtered the same way.                                                                                                                                |
+| `events.publish`      | mutation     | Publish an event (any plugin or user).                                                                                                                                          |
 
 For `mcp.servers.add`: a person's turn passes; an agent's add asks once, and a plain-text key is refused (a key is written as `secret:NAME`). Another server's keys and NOTREcode's own secrets are refused for an agent; a server's own key asks like any other secret. The full rule per case is in [plans/09](../../plans/09-decisions.md).
 
@@ -133,7 +133,27 @@ Runtime built-in `mcp` (on by default), configured under `plugins.builtin.mcp.co
 `retainEvents` (256), `defaultExposures` (true), `callerWrites` (`ask`: every mutation an MCP caller runs asks unless
 `approvals.mode` is `full-access`, alias `full-auto`, which `approvals.getMode` resolves per thread and project; `guards`
 leaves it to the other guards), `http: { enabled, path }` (off; `/mcp`): the Streamable HTTP endpoint
-`notre serve` mounts beside the transport, authenticated by the same `server.tokens` bearer tokens.
+`notre serve` mounts beside the transport, authenticated by the same `server.tokens` bearer tokens, and `projectMcpJson`
+(false): load a trusted project's `.mcp.json`.
+
+## A project's `.mcp.json`
+
+With `plugins.builtin.mcp.config.projectMcpJson` on (default **off**; the NOTREclaude pack turns it on), a **trusted**
+project's `.mcp.json` is read through the sessions plugin's Claude settings reader (`@notrecode/sessions/settings-readers`, the
+same reader `sessions.settings.apply` uses): `mcpServers` entries become MCP servers of the running installation without
+being stored in `mcp_servers`, so turning the setting off removes them again on the next generation. A stored server with
+the same name wins over the project entry. `mcp.servers.list` reports them with `source: "project"` (stored servers keep
+`source: "configured"`), and their tools register as `mcp.<name>.<tool>` operations.
+
+Claude Code's file formats are interpolated safely: environment and header values are never copied in clear. Each
+environment variable or header becomes the same `secret:ALIAS` reference the settings importer uses (`<SERVER>_<KEY>`,
+upper-case, `[^A-Z0-9_]` becomes `_`, e.g. `notre secrets set SECRET_SERVER_API_KEY`). A server whose secret is not set stays
+listed as `failed` with the `notre secrets set <ALIAS>` command in its problem detail and error; set it and refresh (or
+reload) to connect. An entry whose transport NOTREcode lacks (`sse`, `ws`/`websocket`, or an unknown type) is listed with
+`state: "unsupported"`, `transport` set to the declared kind and a `reason`, never dropped silently; the same goes for an
+invalid server name, an HTTP URL with a query string (which may carry a token) and a file that does not decode. An
+**untrusted** project loads no server and lists one `state: "untrusted"` notice naming `notre trust`; a trust change
+reloads the plugin generation. Project servers are edited in `.mcp.json`, not with `notre mcp add`/`remove`.
 
 Two pipes stand between an agent CLI and that endpoint, and both outlive a server: `notre mcp serve` on stdio
 ([src/forward.ts](src/forward.ts)) and the address a keeper gives a Claude Code session

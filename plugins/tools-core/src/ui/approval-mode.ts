@@ -29,6 +29,7 @@ type Mode = typeof ModeSchema.Type
 export const choices = [
   { mode: 'ask', label: 'Ask', hint: 'Every file change and command asks first.' },
   { mode: 'auto-edit', label: 'Auto-edit', hint: 'File changes run; commands still ask.' },
+  { mode: 'auto-review', label: 'Auto-review', hint: 'Each call that would ask goes to decide.ask first: a pass runs it, a fail refuses it.' },
   { mode: 'full-access', label: 'Full access', hint: 'Nothing asks: file tools, processes, code mode and MCP callers’ writes run unasked.' },
 ] as const satisfies ReadonlyArray<{ readonly mode: Mode; readonly label: string; readonly hint: string }>
 

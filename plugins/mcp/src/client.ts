@@ -403,10 +403,13 @@ export const makeConnectionPool = (options: PoolOptions) => {
       // generation still loads, and `mcp.servers.list` names what to fix.
       const resolved = yield* Effect.exit(resolveValues(config.transport._tag === 'Stdio' ? config.transport.env : config.transport.headers))
       if (Exit.isFailure(resolved)) {
+        const cause = Cause.squash(resolved.cause)
         const values = config.transport._tag === 'Stdio' ? config.transport.env : config.transport.headers
         const references = Object.values(values ?? {}).filter(value => /^secret:[A-Za-z0-9_]+$/.test(value))
         const message = references.length === 0 ? 'a secret could not be resolved' : `check stored secrets: ${references.join(', ')}`
-        fail(config, `${message}; check the command, URL and secrets, then run mcp.servers.refresh`, { _tag: 'MissingSecret', message })
+        const hint = Predicate.hasProperty(cause, 'hint') && typeof cause.hint === 'string' ? `; ${cause.hint}` : ''
+        const detail = `${message}${hint}`
+        fail(config, `${detail}; check the command, URL and secrets, then run mcp.servers.refresh`, { _tag: 'MissingSecret', message: detail })
         unresolved.add(config.name)
         return { opened: Option.none<Live>(), unauthorized: false }
       }
@@ -511,8 +514,9 @@ export const makeConnectionPool = (options: PoolOptions) => {
       return retire(entry.live)
     })
 
-  const statusOf = (config: ServerConfig, entry: Entry | undefined, bindings: ReadonlyArray<ToolBinding>): ServerStatus => ({
+  const statusOf = (config: ServerConfig, entry: Entry | undefined, bindings: ReadonlyArray<ToolBinding>, source: ServerStatus['source']): ServerStatus => ({
     name: config.name,
+    source,
     transport: transportName(config),
     target: targetOf(config),
     state: entry === undefined ? 'failed' : entry.live.alive ? 'connected' : 'disconnected',
@@ -573,9 +577,15 @@ export const makeConnectionPool = (options: PoolOptions) => {
    * tools, and the first call to one reconnects (OpenCode 2.4.5). `deferred` lists a server with saved tools without trying
    * it: its first call, or `connectDeferred`, connects it.
    */
-  const lease = (options: { readonly config: ServerConfig; readonly saved?: string | undefined; readonly deferred?: boolean | undefined }) =>
+  const lease = (options: {
+    readonly config: ServerConfig
+    readonly saved?: string | undefined
+    readonly deferred?: boolean | undefined
+    readonly source?: ServerStatus['source']
+  }) =>
     Effect.gen(function* () {
       const config = options.config
+      const source = options.source ?? 'configured'
       const handle = yield* KernelHandle
       const key = `${config.name}\n${JSON.stringify(config)}`
       let entry = entries.get(key)
@@ -589,7 +599,7 @@ export const makeConnectionPool = (options: PoolOptions) => {
         const opened = Option.isSome(connected) || Option.isNone(saved) ? connected : Option.some(yield* offline(config, saved.value))
         if (Option.isNone(opened)) {
           if (unresolved.has(config.name)) yield* retryWhenLive(config, handle, undefined)
-          return { status: statusOf(config, undefined, []), bindings: [], listed: undefined } satisfies Lease
+          return { status: statusOf(config, undefined, [], source), bindings: [], listed: undefined } satisfies Lease
         }
         failures.delete(config.name)
         problems.delete(config.name)
@@ -629,7 +639,7 @@ export const makeConnectionPool = (options: PoolOptions) => {
         .map(tool => bindTool({ sessions, entry: held, server: config.name, tool }))
       return {
         get status() {
-          return statusOf(config, held, bindings)
+          return statusOf(config, held, bindings, source)
         },
         bindings,
         listed: held.live.client === undefined ? undefined : Option.getOrUndefined(encodeSaved(held.live.tools)),

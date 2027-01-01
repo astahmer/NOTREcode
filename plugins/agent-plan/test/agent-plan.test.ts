@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { approvalCycleSteps } from '@notrecode/runtime-contracts/approvals'
 import { uiContextCards } from '@notrecode/runtime-contracts/context-cards'
 import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
@@ -220,6 +221,39 @@ describe('the context column (owner round 39)', () => {
         yield* kernel.invoke(todosWrite, { threadId: 't1', todos: [item('Read the code', 'completed'), item('Fix the bug', 'completed')] })
         assert.deepStrictEqual(yield* kernel.invoke(uiContextCards, { threadId: 't1' }), [], 'a finished plan leaves the column')
       }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+})
+
+describe('the approval cycle plan step', () => {
+  const base = definePlugin({
+    id: 'cycle-steps-base',
+    version: '1.0.0',
+    operations: [approvalCycleSteps],
+    setup: Effect.succeed([contribute(approvalCycleSteps).impl({ name: 'base', strength: 'default', run: () => Effect.succeed([]) })]),
+  })
+
+  it.live('agent-plan contributes the plan step; without it the cycle has no plan step', () =>
+    Effect.gen(function* () {
+      const filename = yield* databaseFile
+      const withPlan = yield* Effect.gen(function* () {
+        const kernel = yield* makeKernel([base, agentPlanPlugin()])
+        return yield* kernel.invoke(approvalCycleSteps, {})
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
+      assert.deepStrictEqual(withPlan, [
+        {
+          id: 'plan',
+          title: 'Plan',
+          description: 'Read-only: the agent reads and writes a plan, changing nothing until the plan is approved.',
+          enter: { operation: 'agent.mode', input: { threadId: '{threadId}', mode: 'plan' } },
+          leave: { operation: 'agent.mode', input: { threadId: '{threadId}', mode: 'build' } },
+        },
+      ])
+      const without = yield* Effect.gen(function* () {
+        const kernel = yield* makeKernel([base])
+        return yield* kernel.invoke(approvalCycleSteps, {})
+      })
+      assert.deepStrictEqual(without, [], 'a kernel without agent-plan contributes no plan step')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

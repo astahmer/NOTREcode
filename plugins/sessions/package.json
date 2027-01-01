@@ -9,6 +9,8 @@
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
     "./settings-contracts": "./src/settings-contracts.ts",
+    "./settings-readers": "./src/settings-readers.ts",
+    "./settings-plan": "./src/settings-plan.ts",
     "./cli/sessions": "./src/cli/sessions.ts",
     "./tui/sessions": "./src/tui/sessions.ts",
     "./ui/past-sessions": "./src/ui/past-sessions.ts",
@@ -37,6 +39,10 @@
   },
   "notrecode": {
     "id": "sessions",
+    "extends": [
+      "./settings-readers",
+      "./settings-plan"
+    ],
     "cli": [
       {
         "path": [

@@ -218,6 +218,20 @@ const approval = (options: {
   }
 }
 
+/**
+ * How many lines a call adds and removes, read from the lines its view's `approval` declares (an edit, a written file,
+ * a patch); `undefined` for a call whose view declares no changed lines (a read, a command, an undescribed tool).
+ */
+const lineCounts = (view: ToolView | undefined, input: Schema.Json): { readonly added: number; readonly removed: number } | undefined => {
+  const declared = view?.approval
+  if (declared?.lines === undefined || declared.lines.read === 'command' || typeof input === 'string') return undefined
+  const decoded = decodeFields(input)
+  if (decoded._tag === 'None') return undefined
+  const lines = linesOf(declared, decoded.value)
+  if (lines.length === 0) return undefined
+  return { added: lines.filter(line => line.sign === '+').length, removed: lines.filter(line => line.sign === '-').length }
+}
+
 /** What a tool counts as in a group, when its view names nothing: a tool called. */
 const calledTools: NonNullable<ToolView['activity']> = { verb: 'Called', one: 'tool', many: 'tools' }
 
@@ -253,6 +267,7 @@ export const ToolViews = {
   result: (view: ToolView, call: { readonly input: Schema.Json; readonly output?: Schema.Json }) =>
     call.output === undefined ? '' : firstLine(view.result, call),
   approval,
+  lineCounts,
   shortPath,
   groupLabel,
 }

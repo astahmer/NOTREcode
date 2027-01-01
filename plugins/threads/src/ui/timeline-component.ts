@@ -2223,6 +2223,16 @@ const styles = {
   callKind: css.class({ flex: 'none', color: 'fg', fontSize: 'sm' }),
   callTitle: css.class({ flex: '0 1 auto', minWidth: 0, color: 'fg', fontSize: 'sm' }),
   callFailed: css.class({ flex: 'none', minWidth: 0, maxWidth: '55%', color: 'danger-ink', fontSize: 'xs', fontWeight: 'medium' }),
+  // The lines a call added and removed; drawn only by a page look that wants them (`web.looks` `call-chips`).
+  callCounts: css.class({
+    display: 'none',
+    flex: 'none',
+    gap: 0.5,
+    fontFamily: 'mono',
+    fontSize: 'xs',
+    '& > [data-sign="+"]': { color: 'success-ink' },
+    '& > [data-sign="-"]': { color: 'danger-ink' },
+  }),
   rest: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs' }),
   thoughtBody: css.class({
     margin: 0,
@@ -3468,17 +3478,27 @@ export const Timeline = TimelineDef.make({
           ...(TimelineTools.saysState(view, row.status)
             ? [h.span.class(styles.toolStatus).attr('data-part', 'tool-status').attr('data-status', row.status).children(statusWords[row.status])]
             : [h.span.class(srOnly).children(statusWords[row.status])]),
+          // A waiting call keeps its name and target in the row, hidden: a look (`web.looks`) can show them in place of
+          // the state word, so the row reads like the finished ones above it while the card names it too.
           ...(waiting
-            ? []
+            ? [
+                h.span.class(styles.toolName).attr('data-part', 'tool-name').attr('hidden', '').attr('aria-hidden', 'true').children(label),
+                ...(summary === ''
+                  ? []
+                  : [h.span.class(classes(styles.toolArgs, truncate)).attr('data-part', 'tool-args').attr('hidden', '').attr('aria-hidden', 'true').children(summary)]),
+              ]
             : titled
               ? [h.span.class(srOnly).children(label), h.span.class(classes(styles.toolTitle, truncate)).attr('data-part', 'tool-title').children(summary)]
               : [
-                  h.span.class(styles.toolName).children(label),
+                  h.span.class(styles.toolName).attr('data-part', 'tool-name').children(label),
                   ...(summary === ''
                     ? []
                     : [
-                        h.span.class(styles.processSep).attr('aria-hidden', 'true'),
-                        h.span.class(classes(styles.toolArgs, truncate)).children(command === undefined ? summary : CommandLines.inline(h, command.command)),
+                        h.span.class(styles.processSep).attr('data-part', 'tool-sep').attr('aria-hidden', 'true'),
+                        h.span
+                          .class(classes(styles.toolArgs, truncate))
+                          .attr('data-part', 'tool-args')
+                          .children(command === undefined ? summary : CommandLines.inline(h, command.command)),
                       ]),
                   ...(resultLine === '' ? [] : [h.span.class(classes(styles.toolResult, truncate)).attr('data-part', 'tool-result').children(resultLine)]),
                 ]),
@@ -3639,6 +3659,7 @@ export const Timeline = TimelineDef.make({
         const metaSlot = TimelineTools.metaSlot(call.tool)
         const unmet = call.status === 'failed' || call.status === 'refused'
         const failedError = unmet ? TimelineRead.shortError(call.result?.output) : ''
+        const counts = ToolViews.lineCounts(view, call.input)
         const meta = slotItems(h, {
           slot: metaSlot,
           params: {
@@ -3680,6 +3701,17 @@ export const Timeline = TimelineDef.make({
                             .attr('data-part', 'call-text')
                             .children(command === undefined ? summary : CommandLines.inline(h, command.command)),
                         ]),
+                  ]),
+              ...(counts === undefined || unmet
+                ? []
+                : [
+                    h.span
+                      .class(styles.callCounts)
+                      .attr('data-part', 'call-counts')
+                      .children(
+                        ...(counts.added === 0 ? [] : [h.span.attr('data-sign', '+').children(`+${counts.added}`)]),
+                        ...(counts.removed === 0 ? [] : [h.span.attr('data-sign', '-').children(`-${counts.removed}`)]),
+                      ),
                   ]),
               ...(unmet && view?.outcome !== 'meta'
                 ? [

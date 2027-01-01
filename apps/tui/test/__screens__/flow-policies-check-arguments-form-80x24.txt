@@ -3,8 +3,8 @@
 │ no threads yet       ││                                                      │
 │ ┌─ policies.check ─────────────────────────────────────────────────────────┐ │
 │ │ Whether a call of this operation (or agent tool) with this input would   │ │
-│ │ be denied by a policy, without running it. A dry run; read-only.         │ │
-│ │                                                                          │ │
+│ │ be denied, asked or allowed by the rules, without running it. A dry run; │ │
+│ │ read-only.                                                               │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

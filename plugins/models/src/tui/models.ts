@@ -15,6 +15,8 @@ const rows: TuiPickerSource['rows'] = options =>
         id: info.id,
         label: `model ${info.id}`,
         detail: info.available ? info.provider : `${info.provider} · no account`,
+        available: info.available,
+        ...(info.description === undefined ? {} : { description: info.description }),
       })),
   )
 

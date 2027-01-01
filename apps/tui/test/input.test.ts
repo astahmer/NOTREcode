@@ -334,6 +334,65 @@ describe('slash commands in the composer', () => {
     assert.include(remote.model.notice, 'does not expose shares.list', 'the notice names the operation the server lacks')
     assert.include(remote.model.notice, 'notre ops describe shares.list', 'the notice names the command that says which plugin serves it')
   })
+
+  it('reads the shared alias table: an alias row runs its target and a mistyped name gets did-you-mean', () => {
+    const doctor = tool('installation.doctor', 'Checks the health of this installation and says how to fix each problem. Reads only.')
+    const aliased = drive(base({ aliases: { doc: 'doctor' }, tools: [...tools, doctor] }))
+    aliased.type('/doc')
+    assert.match(aliased.screen, /› \/doc /u, 'the alias has a row of its own')
+    aliased.press('return')
+    assert.deepInclude(invokesOf(aliased.commands, 'installation.doctor')[0], { input: '{}' })
+
+    const typo = drive(base())
+    typo.type('/permisions')
+    typo.press('escape', 'return')
+    assert.include(typo.model.notice, 'unknown command /permisions')
+    assert.include(typo.model.notice, 'did you mean /permissions?')
+  })
+
+  it('binds the new slash commands to their operations and local actions', () => {
+    const hooks = drive(base())
+    hooks.type('/hooks')
+    hooks.press('return')
+    assert.deepInclude(invokesOf(hooks.commands, 'hooks.list')[0], { input: '{}' })
+
+    const readEffort = drive(base())
+    readEffort.type('/effort')
+    readEffort.press('return')
+    assert.deepInclude(invokesOf(readEffort.commands, 'models.route.get')[0], { input: '{"target":{"_tag":"Thread","thread":"t1"}}' })
+
+    const setEffort = drive(base())
+    setEffort.type('/effort high')
+    setEffort.press('return')
+    assert.deepInclude(invokesOf(setEffort.commands, 'models.route.set')[0], {
+      input: '{"target":{"_tag":"Thread","thread":"t1"},"effort":"high"}',
+    })
+
+    const permissions = drive(base())
+    permissions.type('/permissions')
+    permissions.press('return')
+    assert.deepInclude(permissions.commands, { _tag: 'InspectPermissions', thread: 't1' })
+
+    const exported = drive(base())
+    exported.type('/export')
+    exported.press('return')
+    assert.deepInclude(invokesOf(exported.commands, 'threads.export')[0], { input: '{"threadId":"t1"}' })
+
+    const cleared = drive(base())
+    cleared.type('/clear')
+    cleared.press('return')
+    assert.isNull(cleared.model.selected)
+
+    const resumed = drive(base())
+    resumed.type('/resume t2')
+    resumed.press('return')
+    assert.strictEqual(resumed.model.selected, 't2')
+
+    const sidebar = drive(base())
+    sidebar.type('/resume')
+    sidebar.press('return')
+    assert.strictEqual(sidebar.model.focus, 'sidebar')
+  })
 })
 
 describe('mouse (SGR 1006 reports)', () => {

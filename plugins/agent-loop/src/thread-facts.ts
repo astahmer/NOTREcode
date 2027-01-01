@@ -97,6 +97,16 @@ const personWaitsOf = (going: ReadonlyArray<RunSummary>): ReadonlyMap<string, st
   return new Map([...held, ...asked])
 }
 
+/** The file each thread's waiting call works on, by thread (`theme.ts`); none when the call names no file. */
+const waitTargetsOf = (going: ReadonlyArray<RunSummary>): ReadonlyMap<string, string> =>
+  new Map(
+    going.flatMap(run => {
+      const target = run.state === 'waitingApproval' ? (run.pendingApproval?.request?.subject ?? '') : ''
+      const last = target.split('/').findLast(part => part !== '') ?? ''
+      return run.threadId === null || last === '' ? [] : [[run.threadId, last] as const]
+    }),
+  )
+
 /** The runs still going on a thread that the list draws it working or waiting for (`ThreadSections.runRowState`). */
 const goingOn: ReadonlyArray<'queued' | 'running' | 'waitingApproval' | 'waiting' | 'paused'> = ['queued', 'running', 'waitingApproval', 'waiting', 'paused']
 
@@ -164,6 +174,7 @@ const bulkRuns = Effect.fn('thread facts runs')(function* (threads: ReadonlyArra
 
   return {
     waits: personWaitsOf(going),
+    waitTargets: waitTargetsOf(going),
     behindOf,
     lastOf: new Map(lastTurns.flatMap(run => (run.threadId === null ? [] : [[run.threadId, run] as const]))),
     goingOf: Map.groupBy(going, run => run.threadId ?? ''),
@@ -256,6 +267,8 @@ const factsWithRuns = (input: { readonly base: ReadonlyArray<ThreadFacts>; reado
       const { last, asksPerson, turnGoes, live, placed, line, quotaReset, waits } = placedOf(base, input.runs)
       // The model of the thread's newest run of any kind: an external CLI's turn (`agent.external.*`) names one too.
       const model = input.runs.latestOf.get(base.thread)?.agent?.model ?? last?.agent?.model ?? base.model
+      const target = asksPerson ? input.runs.waitTargets.get(base.thread) : undefined
+      const waitingWhat = target === undefined ? {} : { waitingWhat: target }
       // No run says anything: the row keeps what it was given, a mirrored subagent's state and activity included.
       if (last === undefined && live === null && !asksPerson) return Effect.succeed({ ...base, empty: placed.empty, model, ...waits })
       const withActivity = (activity: string): ThreadFacts =>
@@ -263,7 +276,7 @@ const factsWithRuns = (input: { readonly base: ReadonlyArray<ThreadFacts>; reado
           ? { ...base, ...placed, activity, model, ...waits }
           : asksPerson
             ? // A row waiting on the person still names the model that asked, as the sidebar's logo shows it.
-              { ...base, ...placed, activity, model, ...waits }
+              { ...base, ...placed, activity, model, ...waits, ...waitingWhat }
             : {
                 ...base,
                 ...placed,

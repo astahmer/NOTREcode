@@ -231,3 +231,96 @@ export const makeHarnessSkills = Effect.fn('harness skills make')(function* (opt
 
   return { list }
 })
+
+/**
+ * Claude Code custom commands: every `.claude/commands/**\/*.md` file becomes a human `/name` command. A file in a
+ * subfolder is namespaced with `:`, so `commands/git/commit.md` is `/git:commit`. The body is offered through the same
+ * `skills.get` path as a skill; the slash handler substitutes `$ARGUMENTS` and `$1`, `$2`… when a person invokes it.
+ */
+
+interface ClaudeCommand {
+  readonly name: string
+  readonly description: string
+  /** The command body as written, with `$ARGUMENTS` and `$1` placeholders not yet substituted. */
+  readonly instructions: string
+  readonly file: string
+  readonly argumentHint?: string
+  readonly allowedTools?: ReadonlyArray<string>
+  readonly model?: string
+}
+
+/** A slash-command name: lower-case segments joined by `:` for subfolders, as `/folder:name`. */
+const ClaudeCommandName = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]*(?::[A-Za-z0-9][A-Za-z0-9._-]*)*$/))
+
+const CommandHeader = Schema.Struct({
+  description: Schema.optionalKey(Schema.String),
+  argumentHint: Schema.optionalKey(Schema.String),
+  allowedTools: Schema.optionalKey(Schema.Array(Schema.String)),
+  model: Schema.optionalKey(Schema.String),
+})
+const decodeHeader = Schema.decodeUnknownEffect(CommandHeader)
+
+const markdownFiles = Effect.fn('claude commands files')(function* (options: {
+  readonly fs: FileSystem.FileSystem
+  readonly path: Path.Path
+  readonly directory: string
+}) {
+  const entries = yield* options.fs.readDirectory(options.directory, { recursive: true }).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+  const relative = entries
+    .map(entry => entry.split(options.path.sep).join('/'))
+    .filter(entry => entry.endsWith('.md') && !entry.split('/').some(segment => segment.startsWith('.')))
+    .sort()
+  const files = yield* Effect.forEach(relative, entry =>
+    Effect.map(options.fs.stat(options.path.join(options.directory, entry)).pipe(Effect.option), info =>
+      info._tag === 'Some' && info.value.type === 'File' ? entry : undefined,
+    ),
+  )
+
+  return files.filter((entry): entry is string => entry !== undefined)
+})
+
+/** Every command file under one directory (recursively), parsed; a file with no body or an invalid name is ignored. */
+export const loadClaudeCommands = Effect.fn('claude commands read')(function* (options: {
+  readonly fs: FileSystem.FileSystem
+  readonly path: Path.Path
+  readonly directory: string
+}) {
+  const files = yield* markdownFiles(options)
+  const commands = yield* Effect.forEach(files, file =>
+    Effect.gen(function* () {
+      const name = file.slice(0, -3).split('/').join(':')
+      if (Schema.decodeUnknownOption(ClaudeCommandName)(name)._tag === 'None') return undefined
+      const text = yield* Effect.option(options.fs.readFileString(options.path.join(options.directory, file)))
+      if (text._tag === 'None') return undefined
+      const parsed = Frontmatter.parse(text.value)
+      const body = parsed.body.trim()
+      if (body === '') return undefined
+      const description = Frontmatter.text(parsed.fields, 'description')
+      const argumentHint = Frontmatter.text(parsed.fields, 'argument-hint')
+      const allowedTools = Frontmatter.list(parsed.fields, 'allowed-tools')
+      const model = Frontmatter.text(parsed.fields, 'model')
+      const decoded = yield* Effect.result(
+        decodeHeader({
+          ...(description === undefined ? {} : { description }),
+          ...(argumentHint === undefined ? {} : { argumentHint }),
+          ...(allowedTools === undefined ? {} : { allowedTools }),
+          ...(model === undefined ? {} : { model }),
+        }),
+      )
+      if (decoded._tag === 'Failure') return undefined
+      const command: ClaudeCommand = {
+        name,
+        description: decoded.success.description ?? firstLine(body),
+        instructions: body,
+        file: options.path.join(options.directory, file),
+        ...(decoded.success.argumentHint === undefined ? {} : { argumentHint: decoded.success.argumentHint }),
+        ...(decoded.success.allowedTools === undefined ? {} : { allowedTools: decoded.success.allowedTools }),
+        ...(decoded.success.model === undefined ? {} : { model: decoded.success.model }),
+      }
+
+      return command
+    }),
+  )
+
+  return commands.filter((command): command is ClaudeCommand => command !== undefined)
+})

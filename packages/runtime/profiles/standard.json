@@ -433,6 +433,14 @@
         "themes": {
           "source": "notrecode:standard"
         },
+        "notreclaude-themes": {
+          "source": "notrecode:standard",
+          "enabled": false
+        },
+        "output-styles": {
+          "source": "notrecode:standard",
+          "enabled": false
+        },
         "tailscale": {
           "source": "notrecode:standard"
         },

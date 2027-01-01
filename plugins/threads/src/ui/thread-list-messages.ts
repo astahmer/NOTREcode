@@ -39,6 +39,7 @@ export const Facts = Schema.Struct({
   host: Schema.String,
   waitingOn: Schema.String,
   heldUntrusted: Schema.optionalKey(Schema.Literal(true)),
+  waitingWhat: Schema.optionalKey(Schema.String),
   inLine: Schema.Boolean,
   resumesAt: Schema.NullOr(Schema.Number),
   wake: Schema.NullOr(Schema.Struct({ on: Schema.String, at: Schema.NullOr(Schema.Number), dead: Schema.optionalKey(Schema.String) })),

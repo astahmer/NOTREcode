@@ -1,0 +1,2 @@
+$ notre instructions init <thread>
+AGENTS.md already exists at <tmp>/project/AGENTS.md, so no turn was started and nothing was written. Pass overwrite: true (`notre instructions init <thread> --overwrite`, or `/init --overwrite`) to start a turn that rewrites it.

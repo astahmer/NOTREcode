@@ -1,9 +1,23 @@
+import type { Schema } from 'effect'
+
 import { approvalDigest } from './approval-digest.ts'
 import type { ApprovalRequest, PendingApproval } from './run-schemas.ts'
 import type { ApprovalRequestInput } from './run-scope.ts'
 
 /** How long a request for a change waits for its answer. */
 const changeWaitMillis = 24 * 60 * 60 * 1000
+
+/** The input fields that name the file a call works on, in the order they are looked for. */
+const fileFields = ['path', 'filePath', 'file_path', 'file'] as const
+
+/** The file a call works on, by its last name (`src/theme.ts` reads `theme.ts`); nothing when its input names no file. */
+const subjectOf = (input: Schema.Json): Pick<ApprovalRequest, 'subject'> => {
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) return {}
+  const fields = new Map(Object.entries(input))
+  const named = fileFields.map(field => fields.get(field)).find(value => typeof value === 'string' && value.trim() !== '')
+  const subject = typeof named === 'string' ? named.split('/').findLast(part => part.trim() !== '') : undefined
+  return subject === undefined ? {} : { subject }
+}
 
 /** What the wait stores of the call it is for: what the card shows and the digest, never the arguments. */
 const requestOf = (request: ApprovalRequestInput, now: number): ApprovalRequest => ({
@@ -12,6 +26,7 @@ const requestOf = (request: ApprovalRequestInput, now: number): ApprovalRequest 
   cwd: request.cwd,
   account: request.account ?? null,
   ...(request.callId === undefined ? {} : { callId: request.callId }),
+  ...subjectOf(request.input),
   ...(request.alike === undefined || request.alike.length === 0 ? {} : { alike: request.alike.map(call => call.callId) }),
   digest: approvalDigest(request),
   ...(request.once === true || request.change !== undefined ? { once: true as const } : {}),

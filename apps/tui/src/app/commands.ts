@@ -1,10 +1,13 @@
 import { agentEvents, agentInterrupt, agentRun, agentsList, agentSteer, isAgentProgress } from '@notrecode/agent-loop/contracts'
 import { ComposerCommands } from '@notrecode/cli-plugin/composer-commands'
+import { PermissionModeAnswer, PolicyRulesAnswer, SlashAliases, SlashText } from '@notrecode/cli-plugin/slash-commands'
 import { TuiContributions, type TuiFeatureSpec } from '@notrecode/cli-plugin/tui'
+import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
 import { ContextCards } from '@notrecode/runtime-contracts/context-cards'
 import { DraftSuggestions } from '@notrecode/runtime-contracts/draft-suggestions'
 import { ApprovalAnswers } from './approval-answers.ts'
 import { StatusItemText } from '@notrecode/runtime-contracts/status-items'
+import { StatusLine, StatusLineSetting, TerminalTitleSetting } from '@notrecode/runtime-contracts/status-line'
 import { toolsList } from '@notrecode/runtime-contracts/exposure'
 import { renderedFromFormatter, renderOutput } from '@notrecode/runtime-contracts/render'
 import { RenderFormatterOutput } from '@notrecode/runtime-contracts/render-formatter-output'
@@ -12,6 +15,7 @@ import { runsApprove, runsGet, runsList, runsReject, runsWatch } from '@notrecod
 import { type Connection, errorHint, OperationDenied, ResolutionError } from '@notrecode/sdk/client'
 import { messagesList, messagesSend, messagesWatch, type Thread, threadsCreate, threadsList, threadsSearch, threadsWatch } from '@notrecode/threads/contracts'
 import { Cause, Clock, Effect, Match, Option, Result, Schema, Stream } from 'effect'
+import { ChildProcessSpawner } from 'effect/process'
 import { FeatureRegistry } from './features/index.ts'
 import { type Command, type Feature, type Msg, type Subscription, TuiModel } from './model.ts'
 import { ScreenRegistry } from './screens/index.ts'
@@ -22,6 +26,9 @@ import { ScreenRegistry } from './screens/index.ts'
  * for this one id paid ~15 KB of its own bundle for a menu a session may never open.
  */
 const mentionOperation = () => import('@notrecode/tools-core/contracts').then(module => module.fsMentions)
+
+/** One string for the settings write, named once so every settings command uses the same operation id. */
+const configSetOperation = 'config.set'
 
 /** The backlog items the mention menu offers, read through the contribution's own operation id. */
 const BacklogMentions = Schema.Struct({
@@ -34,6 +41,11 @@ const DeclaredMentionSource = Schema.Struct({
   operation: Schema.String,
 })
 const decodeMentionSource = Schema.decodeUnknownOption(DeclaredMentionSource)
+const ConfigValue = Schema.Struct({ value: Schema.Json })
+const decodeConfigValue = Schema.decodeUnknownEffect(ConfigValue)
+const BranchChanges = Schema.Struct({ branch: Schema.NullOr(Schema.String) })
+const decodeBranchChanges = Schema.decodeUnknownEffect(BranchChanges)
+const decodeModeAnswer = Schema.decodeUnknownEffect(Schema.Struct({ mode: Schema.String }))
 const backlogOperationOf = (contributions: Schema.Json): string | undefined => {
   if (!Array.isArray(contributions)) return undefined
   for (const entry of contributions) {
@@ -174,6 +186,7 @@ export interface CommandSettings {
 type CommandFeatures = { readonly [Tag in Command['_tag']]?: Feature }
 const commandFeatures: CommandFeatures = {
   LoadAgents: 'agents',
+  LoadAliases: 'aliases',
   LoadTools: 'tools',
   SearchThreads: 'search',
 }
@@ -249,15 +262,22 @@ const body = (connection: Connection, command: Command, emit: Emit, settings: Co
     Interrupt: (command): Effect.Effect<void, unknown> =>
       Effect.andThen(connection.invoke(agentInterrupt, { runId: command.runId, reason: 'stopped from the TUI' }), emit({ _tag: 'Notice', text: 'stopped' })),
     // Bound to the call the card showed (multiplayer M6): a call that changed since is refused, nothing recorded.
+    // A menu row may also remember the tool for the thread, or switch the thread's approval mode once the call runs.
     Approve: (command): Effect.Effect<void, unknown> =>
-      Effect.asVoid(
-        connection.invoke(
-          runsApprove,
-          command.request === null
-            ? { runId: command.runId, approval: command.key }
-            : { runId: command.runId, approval: command.key, request: command.request },
-        ),
-      ),
+      Effect.gen(function* () {
+        yield* connection.invoke(runsApprove, {
+          runId: command.runId,
+          approval: command.key,
+          ...(command.request === null ? {} : { request: command.request }),
+          ...(command.remember === undefined ? {} : { remember: command.remember }),
+        })
+        if (command.switchMode === undefined) return
+        yield* connection.invokeEncoded('approvals.setMode', { level: 'thread', id: command.switchMode.thread, mode: command.switchMode.mode })
+        yield* emit({ _tag: 'StatusFactsStale' })
+      }),
+    // A key the look binds: its operation runs with the thread filled in, then the footer reads its facts again.
+    RunBound: (command): Effect.Effect<void, unknown> =>
+      Effect.andThen(connection.invokeEncoded(command.operation, command.input), emit({ _tag: 'StatusFactsStale' })),
     // The plugin's data names the operation; the server decodes its input and the run's own events move the card.
     RunAnswer: (command): Effect.Effect<void, unknown> => Effect.asVoid(connection.invokeEncoded(command.operation, command.input)),
     Reject: (command): Effect.Effect<void, unknown> =>
@@ -392,7 +412,7 @@ const body = (connection: Connection, command: Command, emit: Emit, settings: Co
     // (`hiddenByDefault`) stays off the line, as on the web bar, unless `tui.statusItems` names it; only then are the
     // hidden ones read at all, so a terminal that asked for none pays nothing for them.
     LoadStatusItems: (command): Effect.Effect<void, unknown> => {
-      const shown = settings.statusItems ?? []
+      const shown = [...new Set([...(settings.statusItems ?? []), ...(command.hidden ?? [])])]
       const input = { ...(command.thread === null ? {} : { threadId: command.thread }), ...(shown.length === 0 ? {} : { includeHidden: true }) }
       return connection.invokeEncoded('ui.statusItems', input).pipe(
         Effect.flatMap(decodeStatusItems),
@@ -403,6 +423,74 @@ const body = (connection: Connection, command: Command, emit: Emit, settings: Co
     },
     // Solo, shared or team: a solo home offers the first Share. A server that does not say (no plugin manager, an older
     // one, a remote that does not expose it) leaves it unknown, and nothing is offered on a guess.
+    SaveStatusLine: (command): Effect.Effect<void, unknown> =>
+      connection
+        .invokeEncoded(configSetOperation, { key: 'tui.statusLine', value: Schema.encodeSync(StatusLineSetting)(command.setting) })
+        .pipe(Effect.andThen(emit({ _tag: 'StatusLineSaved', setting: command.setting }))),
+    SaveTerminalTitle: (command): Effect.Effect<void, unknown> =>
+      connection
+        .invokeEncoded(configSetOperation, { key: 'tui.terminalTitle', value: Schema.encodeSync(TerminalTitleSetting)(command.setting) })
+        .pipe(Effect.andThen(emit({ _tag: 'TerminalTitleSaved', setting: command.setting }))),
+    LoadStatusLineFacts: (command): Effect.Effect<void, unknown> =>
+      Effect.gen(function* () {
+        const readSetting = (key: string) =>
+          connection.invokeEncoded('config.resolve', command.thread === null ? { key } : { key, threadId: command.thread }).pipe(
+            Effect.flatMap(decodeConfigValue),
+            Effect.map(answer => answer.value),
+            Effect.orElseSucceed(() => null),
+          )
+        const stringOf = (value: Schema.Json): string | null => (typeof value === 'string' && value !== '' ? value : null)
+        // The thread's own mode (a thread setting wins over the project's and the default), and `plan` while it plans.
+        const threadMode =
+          command.thread === null
+            ? readSetting('approvals.mode')
+            : connection.invokeEncoded('approvals.getMode', { thread: command.thread }).pipe(
+                Effect.flatMap(decodeModeAnswer),
+                Effect.map((answer): Schema.Json => answer.mode),
+                Effect.catch(() => readSetting('approvals.mode')),
+              )
+        const [effort, approval, branch, loopMode] = yield* Effect.all(
+          [
+            readSetting('agent-loop.reasoningEffort'),
+            threadMode,
+            command.thread === null
+              ? Effect.succeed<Schema.Json>(null)
+              : connection.invokeEncoded('workspaces.changes', { thread: command.thread }).pipe(
+                  Effect.flatMap(decodeBranchChanges),
+                  Effect.map(answer => answer.branch),
+                  Effect.orElseSucceed(() => null),
+                ),
+            command.thread === null ? Effect.succeed<Schema.Json>(null) : readSetting('agent-loop.mode'),
+          ],
+          { concurrency: 'unbounded' },
+        )
+        yield* emit({
+          _tag: 'StatusLineFactsLoaded',
+          facts: { effort: stringOf(effort), approval: loopMode === 'plan' ? 'plan' : stringOf(approval), branch: stringOf(branch) },
+        })
+      }),
+    RunStatusLine: (command): Effect.Effect<void, unknown> =>
+      Effect.gen(function* () {
+        const commandText = command.setting.command
+        if (commandText === undefined) return
+        const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner)
+        if (Option.isNone(spawner)) {
+          yield* emit({
+            _tag: 'StatusLineCommand',
+            result: {
+              _tag: 'Failed',
+              hint: 'status line command needs a process runner: run `notre tui` from a terminal, or clear tui.statusLine.command to show the items',
+            },
+          })
+          return
+        }
+        const result = yield* StatusLine.runCommand({
+          command: commandText,
+          session: command.session,
+          ...(command.cwd === undefined ? {} : { cwd: command.cwd }),
+        }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner.value))
+        yield* emit({ _tag: 'StatusLineCommand', result })
+      }),
     LoadSharing: (): Effect.Effect<void, unknown> =>
       connection.invokeEncoded('sharing.status', {}).pipe(
         Effect.flatMap(decodeSharingMode),
@@ -410,6 +498,27 @@ const body = (connection: Connection, command: Command, emit: Emit, settings: Co
         Effect.orElseSucceed(() => null),
         Effect.flatMap(mode => emit({ _tag: 'SharingRead', mode })),
       ),
+    // The shared slash alias table (`cli-repl.aliases`): an installation without the cli-repl plugin, or an older
+    // server, has none, and the built-in names alone stay.
+    LoadAliases: (): Effect.Effect<void, unknown> =>
+      connection.invoke(configResolve, { key: 'cli-repl.aliases' }).pipe(
+        Effect.map(resolved => SlashAliases.decode(resolved.value)),
+        Effect.orElseSucceed((): Readonly<Record<string, string>> => ({})),
+        Effect.flatMap(aliases => emit({ _tag: 'AliasesLoaded', aliases })),
+      ),
+    InspectPermissions: (command): Effect.Effect<void, unknown> =>
+      Effect.gen(function* () {
+        const mode = yield* connection
+          .invokeEncoded('approvals.getMode', command.thread === null ? {} : { thread: command.thread })
+          .pipe(Effect.flatMap(Schema.decodeUnknownEffect(PermissionModeAnswer)))
+        const rulesAnswer = yield* connection.invokeEncoded('policies.list', {}).pipe(
+          Effect.map(answer => ({ _tag: 'Some' as const, answer })),
+          Effect.catch(error => Effect.succeed({ _tag: 'None' as const, message: describe(error) })),
+        )
+        const rules = rulesAnswer._tag === 'Some' ? yield* Schema.decodeUnknownEffect(PolicyRulesAnswer)(rulesAnswer.answer) : undefined
+        const text = SlashText.permissions(mode, rules, rulesAnswer._tag === 'None' ? rulesAnswer.message : '').join('\n')
+        yield* emit({ _tag: 'Invoked', operation: 'permissions', text, isError: false, screen: '', at: null })
+      }),
     LoadCards: (command): Effect.Effect<void, unknown> => readCards(connection, emit, command.thread),
     // A contributed key or card action: the plugin's data names the operation, and the cards are read again after it.
     RunContributed: (command): Effect.Effect<void, unknown> =>
@@ -590,6 +699,17 @@ const body = (connection: Connection, command: Command, emit: Emit, settings: Co
           at: command.at ?? null,
           opened: Result.getOrUndefined(opened),
         })
+      }),
+    // `/vim` and `tui.composer.vim` write one boolean setting; a refused write puts the old mode back and shows why.
+    SetVimSetting: (command): Effect.Effect<void, unknown> =>
+      Effect.gen(function* () {
+        const result = yield* connection.invokeEncoded(configSetOperation, { key: 'tui.composer.vim', value: command.enabled }).pipe(Effect.result)
+        if (result._tag === 'Failure') {
+          yield* emit({ _tag: 'VimSet', enabled: command.previous })
+          yield* emit({ _tag: 'Failed', message: describe(result.failure) })
+          return
+        }
+        yield* emit({ _tag: 'VimSet', enabled: command.enabled })
       }),
   })
 }

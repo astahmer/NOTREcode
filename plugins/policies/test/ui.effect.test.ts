@@ -47,6 +47,7 @@ const rule = (name: string, tool: string, over: Partial<ListedRule> = {}): Liste
   match: '',
   reason: '',
   enabled: true,
+  effect: 'deny',
   source: 'saved',
   ...over,
 })

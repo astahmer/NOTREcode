@@ -1,0 +1,20 @@
+{
+  "name": "@notrecode/notreclaude-themes",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./builtin": "./src/builtin.ts"
+  },
+  "dependencies": {
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "effect": "catalog:"
+  },
+  "notrecode": {
+    "id": "notreclaude-themes",
+    "name": "NOTREclaude themes",
+    "description": "The six NOTREclaude themes for the web UI: Dark, Light, colour-blind friendly dark and light, and ANSI dark and light."
+  }
+}

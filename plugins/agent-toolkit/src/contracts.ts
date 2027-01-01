@@ -59,8 +59,8 @@ export type ToolkitSkill = typeof ToolkitSkill.Type
 
 export const ToolkitMcpServer = Schema.Struct({
   name: Schema.String,
-  transport: Schema.Literals(['stdio', 'http']),
-  state: Schema.Literals(['connected', 'failed', 'disconnected']),
+  transport: Schema.Literals(['stdio', 'http', 'sse', 'websocket', 'unknown']),
+  state: Schema.Literals(['connected', 'failed', 'disconnected', 'unsupported', 'untrusted']),
   error: Schema.NullOr(Schema.String),
   /** The server's tools as the model sees them. */
   tools: Schema.Array(Schema.String),

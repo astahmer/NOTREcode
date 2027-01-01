@@ -45,6 +45,21 @@ describe('turn summary and tool timing', () => {
     assert.strictEqual(TurnFold.lineOf(TurnFold.countsOf([]), 4_000), '4s')
   })
 
+  it('says only how long a turn ran, after its mark, when the line is set to time', () => {
+    assert.strictEqual(TurnFold.timeLineOf('✻', 134_000), '✻ 2m 14s')
+    assert.strictEqual(TurnFold.timeLineOf(undefined, 4_000), '4s')
+    assert.strictEqual(TurnFold.timeLineOf('✻', null), '✻')
+    assert.strictEqual(TurnFold.timeLineOf('✻', 734), '✻ 1s')
+    assert.strictEqual(TurnFold.timeLineOf('✻', 134_600), '✻ 2m 15s')
+  })
+
+  it('adds the tokens the model wrote to a time line once the turn ended', () => {
+    assert.strictEqual(TurnFold.timeLineOf('✻', 134_000, 18_640), '✻ 2m 14s · ↓ 18.6k tokens')
+    assert.strictEqual(TurnFold.timeLineOf('✻', 4_000, 312), '✻ 4s · ↓ 312 tokens')
+    assert.strictEqual(TurnFold.timeLineOf('✻', 4_000, 0), '✻ 4s')
+    assert.strictEqual(TurnFold.timeLineOf('✻', null, 900), '✻')
+  })
+
   it('counts no file as edited when its change failed', () => {
     const patch = '*** Begin Patch\n*** Update File: src/b.ts\n*** End Patch'
     const calls = [

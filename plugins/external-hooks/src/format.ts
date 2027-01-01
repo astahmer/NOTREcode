@@ -18,10 +18,21 @@ type HookHandler = typeof HookHandler.Type
 
 export const HookGroup = Schema.Struct({ matcher: Schema.optionalKey(Schema.String), hooks: Schema.Array(HookHandler) })
 
-export const HooksFile = Schema.Struct({ hooks: Schema.Record(Schema.String, Schema.Array(HookGroup)) })
+export const HooksFile = Schema.Struct({ hooks: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(HookGroup))) })
 export type HooksFile = typeof HooksFile.Type
 
-const hookEvents = ['PreToolUse', 'PostToolUse', 'UserPromptSubmit', 'SessionStart', 'SessionEnd', 'Stop', 'PostCompact'] as const
+const hookEvents = [
+  'PreToolUse',
+  'PostToolUse',
+  'UserPromptSubmit',
+  'SessionStart',
+  'SessionEnd',
+  'Stop',
+  'SubagentStop',
+  'PreCompact',
+  'PostCompact',
+  'Notification',
+] as const
 export type HookEvent = (typeof hookEvents)[number]
 export const HookEventSchema = Schema.Literals(hookEvents)
 
@@ -34,9 +45,30 @@ interface EventReasons {
 
 export const unsupportedEvents: EventReasons = {
   PermissionRequest: 'notrecode approvals are guards; write an admit rule (operations.configure) or a PreToolUse hook instead',
-  Notification: 'notrecode notifications go to the inbox; a trigger on inbox events replaces it',
-  SubagentStop: 'subagent turns are agent.run calls too: use a Stop hook',
-  PreCompact: 'compaction is context.compact: a PreToolUse hook matching context.compact runs before it',
+  SubagentStart: 'a delegated child starts with its agent.run call: use a PreToolUse hook with the matcher agent.run or a hook on agent.delegate',
+  PostToolUseFailure: 'a tool call that fails returns its error to the model; no hook seam is called for it',
+  PostToolBatch: 'notrecode runs each tool call as its own operation, so hooks run per call and there is no batch seam',
+  PermissionDenied: 'a refusal is a guard verdict (operations.explain shows it); no hook seam is called after a denial',
+  UserPromptExpansion: 'a command or skill expands to a message before messages.send; no expansion hook seam exists',
+  StopFailure: 'a turn that fails ends its run failed (runs.get); no hook seam is called for the failure',
+  Interrupt: 'a turn that is interrupted ends its run cancelled (runs.get); no hook seam is called for the interrupt',
+  PreModelSwitch: 'a model switch is a models.route.set call; no hook seam wraps it',
+  PostModelSwitch: 'a model switch is a models.route.set call; no hook seam follows it',
+  Setup: 'notrecode has no setup phase hook seam',
+  TeammateIdle: 'notrecode has no teammates today',
+  TaskCreated: 'notrecode has no shared task list today',
+  TaskCompleted: 'notrecode has no shared task list today',
+  Elicitation: 'no MCP elicitation request seam exists today',
+  ElicitationResult: 'no MCP elicitation request seam exists today',
+  ConfigChange: 'configuration changes are applied by config.set and the runtime; no hook seam is called for a change',
+  InstructionsLoaded: 'instructions are read by instructions.resolve; no hook seam is called when they load',
+  WorktreeCreate: 'workspaces are created by workspaces.create; no hook seam replaces the worktree creation',
+  WorktreeRemove: 'workspaces are removed by workspaces.remove; no hook seam replaces the worktree removal',
+  CwdChanged: 'notrecode has no session working-directory change event',
+  FileChanged: 'notrecode has no watched-file change event',
+  DirectoryAdded: 'notrecode has no added-directory event',
+  MessageDisplay: 'message rendering is a UI concern; no hook seam is called for a displayed message',
+  PreSkillShellCommand: 'notrecode does not run shell commands from skills',
 }
 
 /** Claude Code tool names and the NOTREcode operations that do the same. Absent: no equivalent. */
@@ -70,6 +102,13 @@ const toolNameOf = (operationId: string): string => {
 /** Operations a tool matcher may select: those in the tool table and MCP tools; any other operation only by exact id. */
 const isToolOperation = (operationId: string) => Object.values(toolEquivalents).includes(operationId) || operationId.startsWith('mcp.')
 
+/** A Claude Code matcher over one event name (a tool, a notification type, a compaction trigger, an agent type). */
+const matchesName = (matcher: string | undefined, name: string): boolean => {
+  if (matcher === undefined || matcher === '' || matcher === '*') return true
+  const pattern = Option.liftThrowable((source: string) => new RegExp(`^(?:${source})$`, 'u'))(matcher)
+  return Option.match(pattern, { onNone: () => false, onSome: regex => regex.test(name) })
+}
+
 /**
  * Claude Code matchers are regular expressions over the tool name (`Edit|Write`, `mcp__github__.*`); `*` and an empty
  * matcher match every tool. A notrecode operation id also matches itself, so `shell.run` works as a matcher.
@@ -78,9 +117,8 @@ const matcherSelects = (matcher: string | undefined, operationId: string): boole
   if (matcher === undefined || matcher === '' || matcher === '*') return isToolOperation(operationId)
   if (matcher === operationId) return true
   if (!isToolOperation(operationId)) return false
-  const pattern = Option.liftThrowable((source: string) => new RegExp(`^(?:${source})$`, 'u'))(matcher)
   const names = [toolNameOf(operationId), ...Object.entries(toolEquivalents).flatMap(([name, operation]) => (operation === operationId ? [name] : []))]
-  return Option.match(pattern, { onNone: () => false, onSome: regex => names.some(name => regex.test(name)) })
+  return names.some(name => matchesName(matcher, name))
 }
 
 const JsonRecord = Schema.Record(Schema.String, Schema.Json)
@@ -195,6 +233,7 @@ export class ClaudeHooks {
   static readonly toolNameOf = toolNameOf
   static readonly isToolOperation = isToolOperation
   static readonly matcherSelects = matcherSelects
+  static readonly matchesName = matchesName
   static readonly toClaudeInput = toClaudeInput
   static readonly fromClaudeInput = fromClaudeInput
   static readonly hookIdOf = hookIdOf

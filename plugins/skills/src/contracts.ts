@@ -52,6 +52,12 @@ export const SkillSummary = Schema.Struct({
   files: Schema.Array(Schema.String),
   /** The pack that added it, for installed skills. */
   pack: Schema.NullOr(Schema.String),
+  /** For a custom command: the argument hint shown after `/name`, when the file declares one. */
+  argumentHint: Schema.optionalKey(Schema.String),
+  /** For a custom command: the Claude Code `allowed-tools` front matter field, when the file declares one. */
+  allowedTools: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** For a custom command: the Claude Code `model` front matter field, when the file declares one. */
+  model: Schema.optionalKey(Schema.String),
 })
 export type SkillSummary = typeof SkillSummary.Type
 

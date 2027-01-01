@@ -11,12 +11,14 @@ import { ThreadTitles } from '@notrecode/threads/contracts'
 import { ThreadFeed, type ThreadFeedState } from '@notrecode/runtime-contracts/thread-feed'
 import { Match, type Schema } from 'effect'
 import type { InputEvent, KeyPress } from '../input/keys.ts'
+import { Text } from '../render/text.ts'
 import { ApprovalAnswers } from './approval-answers.ts'
 import { FieldEditor } from './field.ts'
 import type { TuiFeatureKind } from '@notrecode/cli-plugin/tui'
 import { FeatureRegistry } from './features/index.ts'
 import { type HelpPage, KeyHelp } from './key-help.ts'
 import { Layout } from './layout.ts'
+import { Look, type MenuAnswer } from './look.ts'
 import { Lists, type PaletteAction, type PickerAction } from './lists.ts'
 import { type MentionRow, MentionsMenu } from './mentions.ts'
 import {
@@ -38,6 +40,7 @@ import {
 import { type PasteBlock, Pastes } from './pastes.ts'
 import { PromptHistory } from './prompt-history.ts'
 import { Results } from './result-content.ts'
+import { Vim } from './vim.ts'
 import type { Copy } from './selection.ts'
 import { Slash, type SlashRow } from './slash.ts'
 import { ScreenRegistry } from './screens/index.ts'
@@ -49,6 +52,8 @@ import { TranscriptViewport } from './transcript-viewport.ts'
 import { darkTheme } from './theme.ts'
 import { emptyLive, Timeline } from './timeline.ts'
 import { TuiDialogs } from './ui-control.ts'
+import { defaultStatusLineItems } from '@notrecode/runtime-contracts/status-line'
+import { TuiStatusLine } from './status-line.ts'
 
 export interface Next {
   readonly model: Model
@@ -59,6 +64,9 @@ export interface Next {
 
 const stay = (model: Model): Next => ({ model, commands: [] })
 const run = (model: Model, ...commands: ReadonlyArray<Command>): Next => ({ model, commands })
+
+const routeGetOperation = 'models.route.get'
+const routeSetOperation = 'models.route.set'
 
 /** The transcript at the drawn width, and the rows the window has room for: the geometry keys and the mouse move in. */
 const transcriptOfModel = (model: Model) => {
@@ -158,18 +166,41 @@ const chose = (model: Model, choice: ThreadChoice): Model => ({
 })
 
 /** Opens a thread: its messages, events and run arrive through the subscriptions and `FindRun`. */
+const statusLineCommands = (model: Model): ReadonlyArray<Command> => {
+  const commands: Array<Command> = []
+  if (TuiStatusLine.needsFacts(model)) commands.push({ _tag: 'LoadStatusLineFacts', thread: model.selected })
+  const setting = model.statusLine
+  if (setting?.command !== undefined)
+    commands.push({
+      _tag: 'RunStatusLine',
+      setting,
+      session: TuiStatusLine.session(model),
+      ...(model.project === null ? {} : { cwd: model.project }),
+    })
+  return commands
+}
+
+const loadStatusItems = (model: Model, thread: string | null): Command => ({
+  _tag: 'LoadStatusItems',
+  thread,
+  ...(TuiStatusLine.hiddenItems(model).length === 0 ? {} : { hidden: TuiStatusLine.hiddenItems(model) }),
+})
+
 const openThread = (model: Model, id: string | null, focus: Focus = 'composer'): Next => {
   // The draft belongs to the thread it was typed in: leave it there, and pick up whatever that thread still holds.
   const drafts = DraftHistory.keep(model.drafts, model.selected, { text: model.composer.text, caret: model.composer.caret, pastes: model.pastes })
   const arriving = DraftHistory.of(drafts, id)
+  const opened = id === null ? undefined : model.threads.find(thread => thread.id === id)
   const base: Model = {
     ...model,
     drafts,
     // The agent and model belong to the thread too: only its own choice comes back, or the defaults when it has none.
     choice: choiceOf(model, id),
+    vim: Vim.clearPending(model.vim),
     composer: arriving === undefined ? emptyField : { text: arriving.text, caret: Math.min(arriving.caret, arriving.text.length) },
     pastes: arriving === undefined ? [] : arriving.pastes,
     selected: id,
+    echoes: id === model.selected ? model.echoes : [],
     panes: Layout.of(model).mode === 'threads' ? { intent: 'auto' } : model.panes,
     messages: [],
     earlier: null,
@@ -189,20 +220,23 @@ const openThread = (model: Model, id: string | null, focus: Focus = 'composer'):
     context: null,
     cards: null,
     cardsRead: false,
+    ...(opened === undefined || opened.project === null ? {} : { project: opened.project }),
   }
-  if (id === null) return run(base, { _tag: 'LoadStatusItems', thread: null })
+  if (id === null) return run(base, loadStatusItems(base, null), ...statusLineCommands(base))
   const questions = questionSources(model)
   const contexts = offered(model, 'context-source')
   const comments = offered(model, 'markdown-comment').filter(feature => !model.comments.includes(feature))
   const index = Lists.sidebarThreads(base).findIndex(thread => thread.id === id)
+  const selected: Model = { ...base, sidebar: { ...base.sidebar, index: index === -1 ? base.sidebar.index : index } }
   return run(
-    { ...base, sidebar: { ...base.sidebar, index: index === -1 ? base.sidebar.index : index } },
+    selected,
     { _tag: 'FindRun', thread: id },
-    { _tag: 'LoadStatusItems', thread: id },
+    loadStatusItems(selected, id),
     { _tag: 'LoadCards', thread: id },
     ...questions.map(feature => ({ _tag: 'LoadQuestions', thread: id, attempts: 1, feature }) as const),
     ...contexts.map(feature => ({ _tag: 'LoadContext', thread: id, feature }) as const),
     ...comments.map(feature => ({ _tag: 'LoadComment', feature }) as const),
+    ...statusLineCommands(selected),
   )
 }
 
@@ -219,7 +253,12 @@ const sending = (model: Model, cleared: Model): Model => ({
 const unknownNotice = (model: Model, typed: string): string => {
   const word = (typed.split(/\s/u)[0] ?? '').replace(/^\//u, '')
   const hidden = Slash.hiddenScreen(model, word)
-  if (hidden === undefined) return `unknown command /${word}: type / for the list, or // to send a message starting with /`
+  if (hidden === undefined) {
+    const suggestion = Slash.suggestion(model, word)
+    return suggestion === undefined
+      ? `unknown command /${word}: type / for the list, or // to send a message starting with /`
+      : `unknown command /${word}: did you mean /${suggestion}? type / for the list, or // to send a message starting with /`
+  }
   const missing = hidden.operations.find(operation => !(model.tools ?? []).some(tool => tool.operation === operation)) ?? hidden.operations[0]
   return `unknown command /${word}: this server does not expose ${missing}, which its screen needs; \`notre ops describe ${missing}\` names the plugin that serves it, or // sends it as a message.`
 }
@@ -231,11 +270,12 @@ const submit = (model: Model, mode: SteerMode): Next => {
   if (model.connection !== 'ready') return stay(model)
   const command = Slash.parse(model, typed)
   if (command === 'unknown') return stay({ ...model, notice: unknownNotice(model, typed) })
-  if (command !== 'not-a-command') return runSlash({ ...model, composer: emptyField }, command.row, command.argument)
+  const resetVim: Model = model.vim.enabled ? { ...model, vim: Vim.afterSubmit(model.vim) } : model
+  if (command !== 'not-a-command') return runSlash({ ...resetVim, composer: emptyField }, command.row, command.argument)
   const text = typed.startsWith('//') ? typed.slice(1) : typed
   if (model.question !== null) return answerQuestion(model, model.questionPick, text)
   const cleared = PromptHistory.cleared({
-    ...model,
+    ...resetVim,
     composer: emptyField,
     pastes: [],
     timeline: { ...model.timeline, view: TranscriptViewport.latest(model.timeline.view) },
@@ -279,7 +319,7 @@ const cycleFocus = (model: Model, delta: number): Model => {
   return { ...model, focus: order[(index + delta + order.length) % order.length] ?? 'composer' }
 }
 
-const approve = (model: Model): Next =>
+const approve = (model: Model, answer?: MenuAnswer): Next =>
   model.pending === null
     ? stay(model)
     : run(
@@ -289,6 +329,8 @@ const approve = (model: Model): Next =>
           runId: model.pending.runId,
           key: model.pending.key,
           request: model.pending.request,
+          ...(answer?.remember === undefined ? {} : { remember: answer.remember }),
+          ...(answer?.mode === undefined || model.selected === null ? {} : { switchMode: { thread: model.selected, mode: answer.mode } }),
         },
       )
 
@@ -367,9 +409,81 @@ const openPicker = (model: Model, pending?: Extract<Overlay, { _tag: 'Picker' }>
 }
 
 /**
+ * What the welcome block names (`tui.look.welcome`): the default agent's model, in the words the model list gives it.
+ * Read once at connect, so the first frame after it says which model the next turn runs on.
+ */
+const welcomeReads = (model: Model): ReadonlyArray<Command> => {
+  if (model.look.welcome !== true) return []
+  const agents: ReadonlyArray<Command> = model.agents.length === 0 && !model.unavailable.includes('agents') ? [{ _tag: 'LoadAgents' }] : []
+  return [...agents, ...offered(model, 'picker-source').map(feature => ({ _tag: 'LoadPicker' as const, feature }))]
+}
+
+/** The efforts ←/→ step through in the short model list, least first. */
+const menuEfforts = ['low', 'medium', 'high', 'xhigh', 'max'] as const
+
+/** `/model` as a short list under the transcript (`tui.look.modelPicker: inline`), reading the models it lists first. */
+const openModelMenu = (model: Model): Next => {
+  const opened = openPicker(model)
+  return run({ ...opened.model, overlay: { _tag: 'ModelMenu', index: 0, effort: model.statusFacts.effort } }, ...opened.commands)
+}
+
+/** The model the next turn runs on, as the short list's answer names it. */
+const keptModel = (model: Model): string => {
+  const chosen = model.choice.model
+  if (chosen !== null && chosen !== undefined) return Lists.modelName(model, chosen)
+  const fallback = model.agents.find(agent => agent.isDefault)?.model
+  return fallback === null || fallback === undefined ? 'the default' : `${Lists.modelName(model, fallback)} (default)`
+}
+
+/** Closes the short model list, the transcript keeping `/model` and what it did, as a command line and its answer do. */
+const closeModelMenu = (model: Model, answer: string): Model => ({
+  ...model,
+  overlay: { _tag: 'None' },
+  echoes: [...model.echoes, { key: `echo:${model.echoes.length}`, command: '/model', answer }],
+})
+
+/** Keys in the short model list: ↑↓ and digits mark a row, ←/→ the effort, Enter saves, Esc keeps what was. */
+const updateModelMenu = (model: Model, overlay: Extract<Overlay, { _tag: 'ModelMenu' }>, key: KeyPress): Next => {
+  const rows = Lists.modelMenu(model)
+  if (key.id === 'escape') return stay(closeModelMenu(model, `Kept model as ${keptModel(model)}`))
+  if (key.id === 'up' || key.id === 'down')
+    return stay({ ...model, overlay: { ...overlay, index: moveIndex(overlay.index, key.id === 'up' ? -1 : 1, rows.length) } })
+  if (key.id === 'left' || key.id === 'right') {
+    const at = menuEfforts.findIndex(level => level === overlay.effort)
+    const next = menuEfforts[Math.max(0, Math.min(menuEfforts.length - 1, (at === -1 ? 1 : at) + (key.id === 'left' ? -1 : 1)))] ?? null
+    return stay({ ...model, overlay: { ...overlay, effort: next } })
+  }
+  const digit = key.id === 'char' && /^[1-9]$/u.test(key.text) ? Number(key.text) - 1 : -1
+  const index = key.id === 'return' ? overlay.index : digit
+  const row = rows[index]
+  if (row === undefined) return stay(model)
+  if (row.more) return openPicker({ ...model, overlay: { _tag: 'None' } })
+  const effort = overlay.effort !== null && overlay.effort !== model.statusFacts.effort ? overlay.effort : null
+  const picked = runPicker(model, row.model === null ? { _tag: 'Defaults' } : { _tag: 'Model', id: row.model })
+  const said = `Set model to ${row.model === null ? keptModel({ ...picked.model, choice: { agent: null, model: null } }) : row.label}${effort === null ? '' : ` with ${effort} effort`}`
+  const target = model.selected === null ? { _tag: 'Installation' as const } : { _tag: 'Thread' as const, thread: model.selected }
+  return run(
+    { ...closeModelMenu(picked.model, said), notice: '' },
+    ...picked.commands,
+    ...(effort === null ? [] : [{ _tag: 'RunBound' as const, operation: routeSetOperation, input: { target, effort } }]),
+  )
+}
+
+/**
  * The keys, on the page of what is happening now (the same key opens it again, from anywhere) or on the page of the
  * screen that asked for them (`KeyHelp.screenPage`).
  */
+const openStatusLinePicker = (model: Model, target: 'statusLine' | 'terminalTitle'): Next =>
+  stay({
+    ...model,
+    overlay: {
+      _tag: 'StatusLinePicker',
+      target,
+      index: 0,
+      selected: target === 'statusLine' ? [...(model.statusLine?.items ?? defaultStatusLineItems)] : [...(model.terminalTitle?.items ?? [])],
+    },
+  })
+
 const openHelp = (model: Model, page: HelpPage = 'current'): Next => stay({ ...model, overlay: { _tag: 'Help', page, scroll: 0 } })
 
 /** The action a key runs on the picked row: one printable character, or Enter for the action a screen declares as `return`. */
@@ -615,6 +729,15 @@ const openOperation = (model: Model, tool: ToolDescriptor): Next => {
   return run({ ...model, notice: `running ${tool.operation}` }, { _tag: 'Invoke', operation: tool.operation, input: input.text, render: tool.render })
 }
 
+/** `/vim` and `tui.composer.vim`: the model answers at once, and `config.set` persists `tui.composer.vim`. */
+const withVimMode = (model: Model, enabled: boolean): Model => ({
+  ...model,
+  vim: Vim.withEnabled(model.vim, enabled),
+  notice: enabled ? 'Vim mode enabled.' : 'Vim mode disabled.',
+})
+
+const requestVim = (model: Model, enabled: boolean): Next => run(withVimMode(model, enabled), { _tag: 'SetVimSetting', enabled, previous: model.vim.enabled })
+
 const runSlash = (model: Model, row: SlashRow, argument: string): Next => {
   const action = row.action
   if (action._tag === 'Operation') return openOperation(model, action.tool)
@@ -661,9 +784,57 @@ const runSlash = (model: Model, row: SlashRow, argument: string): Next => {
   }
   switch (action.name) {
     case 'new':
+    case 'clear':
       return openThread(model, null)
     case 'threads':
-      return stay({ ...withIntent(model, PanePolicy.revealSidebar(Layout.of(model).mode)), focus: 'sidebar' })
+    case 'resume': {
+      if (argument === '') return stay({ ...withIntent(model, PanePolicy.revealSidebar(Layout.of(model).mode)), focus: 'sidebar' })
+      const picked = Lists.sidebarThreads(model).find(thread => thread.id.startsWith(argument) || thread.title === argument)
+      return picked === undefined ? stay({ ...model, notice: `no thread ${argument}; /threads lists them` }) : openThread(model, picked.id)
+    }
+    case 'switch': {
+      const picked = Lists.sidebarThreads(model).find(thread => thread.id.startsWith(argument))
+      return picked === undefined ? stay({ ...model, notice: `no thread ${argument}; /threads lists them` }) : openThread(model, picked.id)
+    }
+    case 'effort': {
+      const target = model.selected === null ? { _tag: 'Installation' as const } : { _tag: 'Thread' as const, thread: model.selected }
+      const level = argument.trim()
+      return run(
+        { ...model, notice: level === '' ? 'reading the effort' : `setting effort ${level}` },
+        {
+          _tag: 'Invoke',
+          operation: level === '' ? routeGetOperation : routeSetOperation,
+          input: JSON.stringify(level === '' ? { target } : { target, effort: level }),
+          render: toolNamed(model, level === '' ? routeGetOperation : routeSetOperation)?.render,
+        },
+      )
+    }
+    case 'permissions':
+      return run({ ...model, notice: 'reading permissions' }, { _tag: 'InspectPermissions', thread: model.selected })
+    case 'hooks': {
+      const status = argument.trim()
+      return run(
+        { ...model, notice: 'listing hooks' },
+        {
+          _tag: 'Invoke',
+          operation: 'hooks.list',
+          input: JSON.stringify(status === '' ? {} : { status }),
+          render: toolNamed(model, 'hooks.list')?.render,
+        },
+      )
+    }
+    case 'export': {
+      if (model.selected === null) return stay({ ...model, notice: '/export acts on a thread: open one first' })
+      return run(
+        { ...model, notice: 'exporting this thread' },
+        {
+          _tag: 'Invoke',
+          operation: 'threads.export',
+          input: JSON.stringify({ threadId: model.selected }),
+          render: toolNamed(model, 'threads.export')?.render,
+        },
+      )
+    }
     case 'search': {
       const searching = startSearch(model)
       if (argument === '') return stay(searching)
@@ -674,6 +845,7 @@ const runSlash = (model: Model, row: SlashRow, argument: string): Next => {
     }
     case 'model':
     case 'agent': {
+      if (argument === '' && action.name === 'model' && model.look.modelPicker === 'inline') return openModelMenu(model)
       if (argument === '') {
         const opened = openPicker(model)
         const query = `${action.name} `
@@ -686,14 +858,21 @@ const runSlash = (model: Model, row: SlashRow, argument: string): Next => {
     case 'reject':
       return reject(model)
     case 'interrupt':
+    case 'stop':
       return interrupt(model)
     case 'steer':
     case 'now':
       return submit({ ...model, composer: { text: argument, caret: argument.length } }, action.name === 'now' ? 'now' : 'next-step')
+    case 'statusline':
+      return openStatusLinePicker(model, 'statusLine')
+    case 'title':
+      return openStatusLinePicker(model, 'terminalTitle')
     case 'palette':
       return openPalette(model)
     case 'help':
       return openHelp(model)
+    case 'vim':
+      return requestVim(model, !model.vim.enabled)
     case 'exit':
     case 'quit':
       return stay({ ...model, quit: true })
@@ -942,6 +1121,7 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
   // A screen's filter line takes the escape while it is being typed in: a mistyped query is one key from the whole list,
   // and the next escape is the one that closes the screen.
   if (key.id === 'escape' && overlay._tag === 'Screen' && overlay.filtering) return narrowScreen(model, overlay, emptyField, false)
+  if (overlay._tag === 'ModelMenu') return updateModelMenu(model, overlay, key)
   // A result or a screen's keys opened from a screen go back to that screen, reloaded where it was; every other overlay
   // just closes.
   if (key.id === 'escape') {
@@ -992,6 +1172,26 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
       }
       const query = FieldEditor.key(overlay.query, key, { multiline: false })
       return query === undefined ? stay(model) : stay({ ...model, overlay: { ...overlay, query, index: 0 } })
+    },
+    StatusLinePicker: (overlay): Next => {
+      const rows = Lists.statusLinePicker(model, overlay.target, overlay.selected)
+      const delta = listKey(key)
+      if (delta !== 0) return stay({ ...model, overlay: { ...overlay, index: moveIndex(overlay.index, delta, rows.length) } })
+      if (key.id === 'char' && key.text === ' ') {
+        const row = rows[overlay.index]
+        if (row === undefined) return stay(model)
+        const selected = overlay.selected.includes(row.action) ? overlay.selected.filter(id => id !== row.action) : [...overlay.selected, row.action]
+        return stay({ ...model, overlay: { ...overlay, selected } })
+      }
+      if (key.id === 'return') {
+        const closed: Model = { ...model, overlay: { _tag: 'None' } }
+        if (overlay.target === 'statusLine') {
+          const setting = { items: [...overlay.selected], ...(model.statusLine?.command ? { command: model.statusLine.command } : {}) }
+          return run(closed, { _tag: 'SaveStatusLine', setting })
+        }
+        return run(closed, { _tag: 'SaveTerminalTitle', setting: { items: [...overlay.selected] } })
+      }
+      return stay(model)
     },
     OpForm: (overlay): Next => {
       if (key.id === 'return') {
@@ -1290,6 +1490,16 @@ const updateCard = (model: Model, key: KeyPress): Next => {
   if (model.pending !== null && answers !== undefined) {
     const pressed = answers.find(each => each.key === letter)
     if (pressed !== undefined) return pressAnswer(model, pressed.answer)
+  } else if (model.pending !== null && Look.menu(model.look)) {
+    // The numbered menu: a digit answers its row, ↑↓ move the mark, Enter answers the marked row, `y` and `n` the first
+    // and the last, and Esc cancels the call as the menu's last line says.
+    const answers = Look.menuAnswers(model.look, Look.toolWords(model.look, model.pending.tool ?? 'tool').name)
+    const picked = key.id === 'return' ? model.menuPick : menuRow(letter, answers.length)
+    const answer = answers[picked]
+    if (key.id === 'escape' || answer?.reject === true) return reject({ ...model, menuPick: 0 })
+    if (answer !== undefined) return approve({ ...model, menuPick: 0 }, answer)
+    if (key.id === 'up' || key.id === 'down')
+      return stay({ ...model, menuPick: Math.max(0, Math.min(answers.length - 1, model.menuPick + (key.id === 'up' ? -1 : 1))) })
   } else if (model.pending !== null) {
     if (letter === 'a' || letter === 'y') return approve(model)
     if (letter === 'r' || letter === 'n') return reject(model)
@@ -1322,13 +1532,43 @@ const pickSuggestion = (model: Model, index: number): Next => {
   return row === undefined ? stay(model) : stay({ ...model, composer: { text: row.insert, caret: row.insert.length } })
 }
 
+const applyVimResult = (model: Model, key: KeyPress): Next => {
+  const result = Vim.key(model.composer, model.vim, key)
+  if (!result.handled) return stay(model)
+  const changed =
+    result.composer.text !== model.composer.text || result.composer.caret !== model.composer.caret || result.composer.anchor !== model.composer.anchor
+  if (!changed) return stay(result.vim === model.vim ? model : { ...model, vim: result.vim })
+  return editComposer({ ...model, vim: result.vim }, result.composer)
+}
+
 const updateComposer = (model: Model, key: KeyPress): Next => {
   if (key.id === 'return') {
+    // Enter accepts a Vim search query; everywhere else it sends.
+    if (model.vim.enabled && model.vim.search.input !== null) return applyVimResult(model, key)
     const paste = collapsedPasteAt(model)
     if (paste !== undefined) return stay({ ...model, pastes: model.pastes.map((block, index) => (index === paste ? { ...block, expanded: true } : block)) })
     return submit(model, 'next-step')
   }
   if (key.id === 'meta+return' || key.id === 'ctrl+s') return submit(model, 'now')
+  if (model.vim.enabled) {
+    if (key.id === 'escape') {
+      const active =
+        model.vim.mode !== 'normal' || model.vim.pending !== null || model.vim.count > 0 || model.vim.operatorCount > 0 || model.vim.search.input !== null
+      return active ? applyVimResult(model, key) : stay(PromptHistory.abandon(model) ?? model)
+    }
+    // ctrl+1..ctrl+3 pick a suggested row, but only on an empty draft: a key never eats what the user typed.
+    const suggestion = /^ctrl\+([1-3])$/u.exec(key.id)
+    if (suggestion !== null && model.composer.text === '') return pickSuggestion(model, Number(suggestion[1]) - 1)
+    // In insert and replace mode Up/Down still walk the prompts this thread sent at a line boundary; normal mode gets them as Vim motions.
+    if (key.id === 'up' || key.id === 'down') {
+      if (model.vim.mode !== 'normal') {
+        const walked = key.id === 'up' ? PromptHistory.previous(model) : PromptHistory.next(model)
+        if (walked !== undefined) return stay(walked)
+      }
+      return applyVimResult(model, key)
+    }
+    return applyVimResult(model, key)
+  }
   // Esc ends a walk through the prompts with the draft it started from; with nothing open it never touches the draft.
   if (key.id === 'escape') return stay(PromptHistory.abandon(model) ?? model)
   // ctrl+1..ctrl+3 pick a suggested row, but only on an empty draft: a key never eats what the user typed.
@@ -1354,7 +1594,26 @@ const copyComposer = (model: Model): Next | undefined => {
   return { model, commands: [], copy: { _tag: 'Text', text } }
 }
 
+/** The row a letter answers in the numbered menu: a digit its row, `y` the first, `n` the last, anything else none (-1). */
+const menuRow = (letter: string, rows: number): number => {
+  if (letter === 'y') return 0
+  if (letter === 'n') return rows - 1
+  return /^[1-9]$/u.test(letter) ? Number(letter) - 1 : -1
+}
+
+/** A key `tui.look.keys` binds to an operation: it wins over the built-in key, and needs an open thread when its input names one. */
+const boundKey = (model: Model, key: KeyPress): Next | undefined => {
+  const binding = model.look.keys?.[key.id]
+  if (binding === undefined) return undefined
+  const input = binding.input ?? {}
+  const needsThread = JSON.stringify(input).includes('"{thread}"')
+  if (needsThread && model.selected === null) return stay({ ...model, notice: `${key.id} needs an open thread: send a message first` })
+  return run(model, { _tag: 'RunBound', operation: binding.operation, input: Look.boundInput(input, model.selected ?? '') })
+}
+
 const globalKey = (model: Model, key: KeyPress): Next | undefined => {
+  const bound = boundKey(model, key)
+  if (bound !== undefined) return bound
   switch (key.id) {
     case 'ctrl+q':
       return stay({ ...model, quit: true })
@@ -1384,8 +1643,10 @@ const globalKey = (model: Model, key: KeyPress): Next | undefined => {
     case 'ctrl+f':
       return stay(startSearch(model))
     // Ctrl+R searches the prompts this thread sent, and only where a composer is typed into: the panels keep their keys.
+    // In Vim normal mode it redoes the last undone edit instead, as in Vim.
     case 'ctrl+r':
-      return model.focus === 'composer' ? stay(PromptHistory.open(model)) : undefined
+      if (model.focus !== 'composer' || (model.vim.enabled && model.vim.mode === 'normal')) return undefined
+      return stay(PromptHistory.open(model))
     // Ctrl+G hands the draft to the person's own editor; what it saved comes back as `DraftEdited`.
     case 'ctrl+g':
       return model.focus === 'composer' ? run(model, { _tag: 'EditDraft', text: Pastes.expand(model.composer.text, model.pastes) }) : undefined
@@ -1437,6 +1698,19 @@ const updateKey = (model: Model, key: KeyPress): Next => {
   if (cleared.overlay._tag !== 'None') return updateOverlay(cleared, cleared.overlay, key)
   // Esc dismisses a transcript selection before it reaches the focused panel.
   if (key.id === 'escape' && cleared.selection !== null) return stay({ ...cleared, selection: null })
+  if (
+    key.id === 'escape' &&
+    cleared.focus === 'composer' &&
+    cleared.vim.enabled &&
+    (cleared.vim.mode !== 'normal' ||
+      cleared.vim.pending !== null ||
+      cleared.vim.count > 0 ||
+      cleared.vim.operatorCount > 0 ||
+      cleared.vim.search.input !== null) &&
+    !cleared.find.searching &&
+    !PromptHistory.searching(cleared)
+  )
+    return updateComposer(cleared, key)
   const slash = Slash.isOpen(cleared) ? updateSlash(cleared, key) : undefined
   if (slash !== undefined) return slash
   const mention = MentionsMenu.isOpen(cleared) ? updateMention(cleared, key) : undefined
@@ -1467,6 +1741,15 @@ const updateInput = (model: Model, event: InputEvent): Next => {
         return stay({ ...model, overlay: { ...model.overlay, query: FieldEditor.insert(model.overlay.query, event.text.replace(/\n/gu, ' ')) } })
       if (model.overlay._tag === 'OpForm')
         return stay({ ...model, overlay: { ...model.overlay, input: FieldEditor.insert(model.overlay.input, event.text.replace(/\n/gu, ' ')) } })
+      if (model.vim.enabled && model.overlay._tag === 'None' && model.focus === 'composer') {
+        if (!Pastes.collapses(event.text)) {
+          const pasted = Vim.paste(model.composer, model.vim, event.text)
+          return editComposer({ ...model, vim: pasted.vim }, pasted.composer)
+        }
+        const block: PasteBlock = { marker: Pastes.markerFor(event.text), text: event.text, expanded: false }
+        const pasted = Vim.paste(model.composer, model.vim, block.marker)
+        return editComposer({ ...model, vim: pasted.vim, pastes: [...model.pastes, block] }, pasted.composer)
+      }
       if (!Pastes.collapses(event.text)) return editComposer({ ...model, focus: 'composer' }, FieldEditor.insert(model.composer, event.text))
       const block: PasteBlock = { marker: Pastes.markerFor(event.text), text: event.text, expanded: false }
       return editComposer({ ...model, focus: 'composer', pastes: [...model.pastes, block] }, FieldEditor.insert(model.composer, block.marker))
@@ -1481,12 +1764,13 @@ const overlayListLength = (model: Model, overlay: Overlay): number | undefined =
   Match.value(overlay).pipe(
     Match.tag('Palette', palette => Lists.palette(model, palette.query.text).length),
     Match.tag('Picker', picker => Lists.picker(model, picker.query.text).length),
+    Match.tag('StatusLinePicker', picker => Lists.statusLinePicker(model, picker.target, picker.selected).length),
     Match.orElse(() => undefined),
   )
 
 const withOverlayIndex = (model: Model, index: number): Model => {
   const overlay = model.overlay
-  return overlay._tag === 'Palette' || overlay._tag === 'Picker' ? { ...model, overlay: { ...overlay, index } } : model
+  return overlay._tag === 'Palette' || overlay._tag === 'Picker' || overlay._tag === 'StatusLinePicker' ? { ...model, overlay: { ...overlay, index } } : model
 }
 
 const press = (id: string): KeyPress => ({ id, text: '' })
@@ -1692,12 +1976,16 @@ const update = (model: Model, msg: Msg): Next => {
           : FeatureRegistry.ofKind('lease').flatMap(entry =>
               model.unavailable.includes(entry.feature) ? [] : [{ _tag: 'PairOpen' as const, feature: entry.feature }],
             )
+      const connected: Model = { ...model, connection: 'ready', me: msg.me, error: '' }
       return run(
-        { ...model, connection: 'ready', me: msg.me, error: '' },
-        { _tag: 'LoadStatusItems', thread: model.selected },
+        connected,
+        loadStatusItems(connected, model.selected),
         { _tag: 'LoadSuggestions' },
         { _tag: 'LoadSharing' },
+        { _tag: 'LoadAliases' },
         ...paired,
+        ...statusLineCommands(connected),
+        ...welcomeReads(connected),
       )
     },
     ConnectFailed: (msg): Next => stay({ ...model, connection: 'failed', error: msg.message }),
@@ -1715,10 +2003,33 @@ const update = (model: Model, msg: Msg): Next => {
         ? openThread(model, msg.id)
         : stay({ ...model, notice: `unknown thread ${msg.id}` }),
     PanesSet: (msg): Next => setPanes(model, msg.mode),
-    ComposerType: (msg): Next => editComposer({ ...model, focus: 'composer' }, FieldEditor.insert(model.composer, msg.text)),
+    ComposerType: (msg): Next => {
+      if (!model.vim.enabled || model.focus !== 'composer' || model.overlay._tag !== 'None')
+        return editComposer({ ...model, focus: 'composer' }, FieldEditor.insert(model.composer, msg.text))
+      let next: Next = stay({ ...model, focus: 'composer' })
+      for (const grapheme of Text.graphemes(msg.text)) {
+        const applied = updateComposer(next.model, { id: 'char', text: grapheme })
+        next = { ...applied, commands: [...next.commands, ...applied.commands] }
+      }
+      return next
+    },
     // The editor wrote the whole draft: no marker survives, so the paste blocks go with it.
-    DraftEdited: (msg): Next => stay({ ...model, focus: 'composer', composer: { text: msg.text, caret: msg.text.length }, pastes: [], notice: '' }),
-    ComposerEdit: (msg): Next => editComposer({ ...model, notice: '' }, FieldEditor.apply(model.composer, msg.edit)),
+    DraftEdited: (msg): Next =>
+      stay({
+        ...model,
+        focus: 'composer',
+        composer: { text: msg.text, caret: msg.text.length },
+        vim: Vim.clearPending(model.vim),
+        pastes: [],
+        notice: '',
+      }),
+    ComposerEdit: (msg): Next =>
+      editComposer(
+        { ...model, notice: '', vim: model.vim.enabled ? Vim.afterExternalEdit(model.vim) : model.vim },
+        FieldEditor.apply(model.composer, msg.edit),
+      ),
+    SetVim: (msg): Next => requestVim(model, msg.enabled),
+    VimSet: (msg): Next => (model.vim.enabled === msg.enabled ? stay(model) : stay({ ...model, vim: Vim.withEnabled(model.vim, msg.enabled) })),
     PaletteRun: (msg): Next => {
       const row = Lists.palette(model, '').find(entry => entry.key === msg.key)
       return row === undefined ? stay({ ...model, notice: `unknown palette row ${msg.key}` }) : runPalette(model, row.action)
@@ -1760,6 +2071,7 @@ const update = (model: Model, msg: Msg): Next => {
       if (model.tools !== null || model.overlay._tag === 'Palette') commands.push({ _tag: 'LoadTools' })
       // Share and Back to solo load and unload plugins: each is a generation, after which the mode may be another.
       commands.push({ _tag: 'LoadSharing' })
+      commands.push({ _tag: 'LoadAliases' })
       if (model.agents.length > 0) commands.push({ _tag: 'LoadAgents' })
       if (model.pickers.length > 0) commands.push(...offered(model, 'picker-source').map(feature => ({ _tag: 'LoadPicker', feature }) as const))
       const thread = model.selected
@@ -1874,7 +2186,7 @@ const update = (model: Model, msg: Msg): Next => {
         const thread = model.selected
         return run(
           ended,
-          { _tag: 'LoadStatusItems', thread },
+          loadStatusItems(ended, thread),
           ...(thread === null ? [] : offered(model, 'context-source').map(feature => ({ _tag: 'LoadContext', thread, feature }) as const)),
           // A run held for review, a check that ran: what the turn left behind is the cards' to say.
           ...(thread === null ? [] : [{ _tag: 'LoadCards', thread } as const]),
@@ -1894,7 +2206,7 @@ const update = (model: Model, msg: Msg): Next => {
       return run(
         next,
         { _tag: 'ReadRun', runId: msg.runId },
-        ...(parkedOn === null ? [] : [{ _tag: 'LoadStatusItems', thread: parkedOn } as const]),
+        ...(parkedOn === null ? [] : [loadStatusItems(next, parkedOn)]),
         ...(parkedOn === null ? [] : offered(model, 'context-source').map(feature => ({ _tag: 'LoadContext', thread: parkedOn, feature }) as const)),
       )
     },
@@ -1996,7 +2308,22 @@ const update = (model: Model, msg: Msg): Next => {
     DialogSettled: (msg): Next => stay(closeDialog(model, msg.id)),
     // Items read for a thread the user already left never draw over the open one's.
     StatusItemsLoaded: (msg): Next => stay(msg.thread === model.selected ? { ...model, statusItems: msg.items } : model),
+    StatusLineSaved: (msg): Next => {
+      const next: Model = { ...model, statusLine: msg.setting, statusLineResult: null, notice: 'status line saved' }
+      return run(next, loadStatusItems(next, next.selected), ...statusLineCommands(next))
+    },
+    TerminalTitleSaved: (msg): Next => {
+      const next: Model = { ...model, terminalTitle: msg.setting, notice: 'terminal title saved' }
+      return run(next, ...(TuiStatusLine.needsFacts(next) ? [{ _tag: 'LoadStatusLineFacts' as const, thread: next.selected }] : []))
+    },
+    StatusLineCommand: (msg): Next => stay({ ...model, statusLineResult: msg.result }),
+    StatusFactsStale: (): Next => run(model, ...statusLineCommands(model).filter(command => command._tag === 'LoadStatusLineFacts')),
+    StatusLineFactsLoaded: (msg): Next => {
+      const next: Model = { ...model, statusFacts: msg.facts }
+      return run(next, ...statusLineCommands(next).filter(command => command._tag === 'RunStatusLine'))
+    },
     SharingRead: (msg): Next => stay({ ...model, sharing: msg.mode }),
+    AliasesLoaded: (msg): Next => stay({ ...model, aliases: msg.aliases }),
     // Two loads can cross (thread opened, run ended): an older prompt never replaces a newer one.
     ContextLoaded: (msg): Next =>
       stay(
@@ -2127,7 +2454,10 @@ const update = (model: Model, msg: Msg): Next => {
       // The archived rows are a read of their own, so a row that just moved in or out of the archive, or left it for
       // good, is read again.
       const moved = msg.operation === 'threads.archive' || msg.operation === 'threads.unarchive' || msg.operation === 'threads.delete'
-      return !msg.isError && model.sidebar.archived && moved ? run(next, { _tag: 'LoadThreads' }) : stay(next)
+      if (msg.isError) return stay(next)
+      const reloaded = moved && model.sidebar.archived ? [{ _tag: 'LoadThreads' } as const] : []
+      // Any operation the person ran may have changed what the plugins' status items report (`approvals.cycleMode`).
+      return run(next, ...reloaded, { _tag: 'LoadStatusItems', thread: model.selected })
     },
     Notice: (msg): Next => stay({ ...model, notice: msg.text }),
   })

@@ -1,0 +1,634 @@
+{
+  "format": "notrecode.pack",
+  "schema": 2,
+  "name": "notrecodex",
+  "description": "A NOTREcode distribution that works and looks as close as possible to Codex: it enables the plugins Codex has an equivalent of.",
+  "version": "0.1.0",
+  "readme": "# NOTREcodex\n\nNOTREcodex is a distribution pack for NOTREcode: a configuration that makes a\nNOTREcode installation work and look as close as possible to Codex. It turns\non the plugins Codex has an equivalent of and leaves their behaviour to\nNOTREcode; it is configuration, never a fork.\n\n> **Unofficial.** NOTREcodex is not affiliated with, sponsored by or endorsed\n> by OpenAI. Its behaviour is modelled on openai/codex under Apache-2.0; no OpenAI or Codex logos,\n> app icons or wordmarks are used. That licence covers the code, not its marks or trade dress.\n\n## What it changes\n\nThe pack names every built-in plugin. It turns on only the 47 that match a\nCodex feature, each listed below with where Codex has it. The sources were read\nin openai/codex at `cfbdbdc` on 2026-12-31.\n\n| Plugin                 | Codex feature                                                         | Source in openai/codex                             |\n| ---------------------- | --------------------------------------------------------------------- | -------------------------------------------------- |\n| `cli-repl`             | Terminal chat composer and slash commands                             | `codex-rs/tui/src/slash_command.rs`                |\n| `cli-headless`         | `codex exec`, the headless run                                        | `codex-rs/exec`                                    |\n| `threads`              | `/new`, `/resume`, `/rename`, `/fork`, `/archive`, `/delete`          | `codex-rs/thread-store`                            |\n| `sessions`             | `/import` from Claude Code                                            | `codex-rs/external-agent-migration`                |\n| `runs`                 | The rollout journal a session resumes from                            | `codex-rs/rollout`                                 |\n| `agent-loop`           | The turn loop and `/compact`                                          | `codex-rs/core`                                    |\n| `agent-runtimes`       | Model providers (OpenAI, Ollama, LM Studio)                           | `codex-rs/model-provider`                          |\n| `ai-accounts`          | Sign in with ChatGPT, `/logout`                                       | `codex-rs/login`                                   |\n| `models`               | `/model` and reasoning effort                                         | `codex-rs/models-manager`                          |\n| `policies`             | `/permissions` and exec policy rules                                  | `codex-rs/execpolicy`                              |\n| `decide`               | Auto-review of denied commands, `/auto-review`                        | `codex-rs/guardian-context`                        |\n| `tools`                | The shell and `apply_patch` tools                                     | `codex-rs/apply-patch`                             |\n| `web-tools`            | The `web_search` tool                                                 | `codex-rs/tools/src/tool_spec.rs`                  |\n| `artifacts`            | Image input and `view_image`                                          | `codex-rs/attachment-store`                        |\n| `workspace`            | `/cd`, `/pwd`, `/worktree`                                            | `codex-rs/worktree`                                |\n| `reviews`              | `/review`                                                             | `codex-rs/tui/src/slash_command.rs`                |\n| `code-viewer`          | `/diff` with untracked files                                          | `codex-rs/tui/src/get_git_diff.rs`                 |\n| `diagrams`             | Mermaid diagrams in answers                                           | `codex-rs/mermaid`                                 |\n| `processes`            | Background terminals, `/ps`                                           | `codex-rs/core/src/tools/handlers/unified_exec`    |\n| `processes-supervisor` | `/stop` for every background terminal                                 | `codex-rs/core/src/tools/handlers/unified_exec`    |\n| `delegation`           | Subagents, `/agents`, `/multi-agents`                                 | `codex-rs/prompts/src/multi_agent_instructions.rs` |\n| `agent-presets`        | Agent roles                                                           | `codex-rs/agent-roles`                             |\n| `side-chat`            | `/side`, `/btw`                                                       | `codex-rs/tui/src/slash_command.rs`                |\n| `agent-plan`           | `/plan` and the plan tool                                             | `codex-rs/collaboration-mode-templates`            |\n| `goals`                | `/goal`                                                               | `codex-rs/features/src/lib.rs`                     |\n| `triggers`             | Goal and subagent turns that start themselves when the thread is idle | `codex-rs/core/src/codex_thread.rs`                |\n| `instructions`         | `AGENTS.md` and `/init`                                               | `codex-rs/tui/src/slash_command.rs`                |\n| `skills`               | `/skills`                                                             | `codex-rs/skills`                                  |\n| `prompt-stash`         | `/presets`, reusable prompts                                          | `codex-rs/tui/src/slash_command.rs`                |\n| `external-hooks`       | `/hooks`                                                              | `codex-rs/hooks`                                   |\n| `mcp`                  | MCP servers and `codex mcp-server`                                    | `codex-rs/codex-mcp`                               |\n| `memory`               | `/memories`                                                           | `codex-rs/memories`                                |\n| `usage`                | `/usage` and token use in `/status`                                   | `codex-rs/tui/src/slash_command.rs`                |\n| `thread-titles`        | Generated thread titles                                               | `codex-rs/tui/src/app/thread_title.rs`             |\n| `config`               | `config.toml`, `/config`, `/debug-config`                             | `codex-rs/config`                                  |\n| `plugin-manager`       | `/plugins` and the marketplace                                        | `codex-rs/plugin`                                  |\n| `doctor`               | `codex doctor`                                                        | `codex-rs/cli/src/doctor`                          |\n| `health`               | `/warnings`                                                           | `codex-rs/tui/src/slash_command.rs`                |\n| `secrets`              | Stored credentials                                                    | `codex-rs/secrets`                                 |\n| `secret-stores`        | Keyring credential storage                                            | `codex-rs/keyring-store`                           |\n| `cloud-sessions`       | Codex cloud tasks                                                     | `codex-rs/cloud-client`                            |\n| `web-app`              | The desktop app, `/app`                                               | `codex-rs/cli/src/app_cmd.rs`                      |\n| `web-auth`             | The desktop app's sign-in to the local server                         | `codex-rs/websocket-auth`                          |\n| `web`                  | The desktop app's preferences                                         | `codex-rs/cli/src/desktop_app/mod.rs`              |\n| `ui-host`              | The side panels of the TUI and the desktop app                        | `codex-rs/tui/src/sidebar_tab_strip.rs`            |\n| `docklayout`           | The desktop app's panel layout                                        | `codex-rs/tui/src/sidebar_chooser.rs`              |\n| `themes`               | `/theme`                                                              | `codex-rs/tui/src/slash_command.rs`                |\n\nIt turns the other 114 built-ins off: Codex has no equivalent of them.\nA plugin with no row in this table stays off; a test fails when the two\ndisagree.\n\nIt sets `cli.defaultInterface` to `tui`, so bare `notre` opens the terminal\nchat on the current folder like `codex`. The Codex CLI is the intended default\nruntime through `agent-runtimes`; no setting names a default runtime yet, so\nthe pack sets no model route.\n\nIt binds Codex's TUI slash names to NOTREcode's existing commands, screens and\noperations through `cli-repl.aliases`: `/delete` → `/purge`, `/mcp` →\n`mcp.servers.list`, `/rename` → `threads.rename`, `/worktree` →\n`workspaces.startThread`, and more. Names NOTREcode already offers (`/clear`,\n`/resume`, `/hooks`, `/export`, `/permissions`) need no alias. A Codex name with\nno existing operation is not bound.\n\nIt also selects Codex's permission choices: `approvals.mode` is `auto-edit`\n(Auto: workspace edits run, commands ask), and `approvals.cycle` walks Read\nOnly, Auto and Full Access (`ask`, `auto-edit`, `full-access`) with\n`approvals.cycleFullAccess` set to `always`. The three presets themselves come\nfrom `approvals.presets`: Read Only, Auto and Full Access as data, picked with\n`/approvals` in the TUI (`/permissions` shows the mode in effect and the deny\npolicies).\n\nIt draws Codex's default status line: `tui.statusLine` lists the model,\nthe reasoning effort, the folder and the thread name, as Codex's\n`model-with-reasoning`, `current-dir` and `thread-name`\n(`codex-rs/tui/src/chatwidget.rs`, `DEFAULT_STATUS_LINE_ITEMS`).\n\n## Preview, install and leave\n\nFrom a NOTREcode checkout, run:\n\n    notre packs preview packs/notrecodex\n    notre packs install packs/notrecodex\n    notre packs remove notrecodex\n\n`notre packs install` shows the plan and asks before changing anything; pass\n`--yes` to skip the question in a script. `notre packs remove` undoes every\nitem the pack changed and puts the previous settings back; pass `--yes` to\nskip the question.\n",
+  "plugins": [
+    {
+      "id": "cli-repl",
+      "config": {
+        "aliases": {
+          "btw": "side",
+          "daemon": "serve.status",
+          "debug-config": "config",
+          "delete": "purge",
+          "experimental": "plugins",
+          "goal": "goals",
+          "import": "sessions",
+          "logout": "accounts.disable",
+          "mcp": "mcp.servers.list",
+          "memories": "memory",
+          "ps": "processes",
+          "rename": "threads.rename",
+          "warnings": "health",
+          "worktree": "workspaces.startThread"
+        }
+      }
+    },
+    {
+      "id": "cli-headless"
+    },
+    {
+      "id": "threads"
+    },
+    {
+      "id": "sessions"
+    },
+    {
+      "id": "runs"
+    },
+    {
+      "id": "agent-loop"
+    },
+    {
+      "id": "agent-runtimes"
+    },
+    {
+      "id": "ai-accounts"
+    },
+    {
+      "id": "models"
+    },
+    {
+      "id": "policies"
+    },
+    {
+      "id": "decide"
+    },
+    {
+      "id": "tools"
+    },
+    {
+      "id": "web-tools"
+    },
+    {
+      "id": "artifacts"
+    },
+    {
+      "id": "workspace"
+    },
+    {
+      "id": "reviews"
+    },
+    {
+      "id": "code-viewer"
+    },
+    {
+      "id": "diagrams"
+    },
+    {
+      "id": "processes"
+    },
+    {
+      "id": "processes-supervisor"
+    },
+    {
+      "id": "delegation"
+    },
+    {
+      "id": "agent-presets"
+    },
+    {
+      "id": "side-chat"
+    },
+    {
+      "id": "agent-plan"
+    },
+    {
+      "id": "goals"
+    },
+    {
+      "id": "triggers"
+    },
+    {
+      "id": "instructions"
+    },
+    {
+      "id": "skills"
+    },
+    {
+      "id": "prompt-stash"
+    },
+    {
+      "id": "external-hooks"
+    },
+    {
+      "id": "mcp"
+    },
+    {
+      "id": "memory"
+    },
+    {
+      "id": "usage"
+    },
+    {
+      "id": "thread-titles"
+    },
+    {
+      "id": "config"
+    },
+    {
+      "id": "plugin-manager"
+    },
+    {
+      "id": "doctor"
+    },
+    {
+      "id": "health"
+    },
+    {
+      "id": "secrets"
+    },
+    {
+      "id": "secret-stores"
+    },
+    {
+      "id": "cloud-sessions"
+    },
+    {
+      "id": "web-app"
+    },
+    {
+      "id": "web-auth"
+    },
+    {
+      "id": "web"
+    },
+    {
+      "id": "ui-host"
+    },
+    {
+      "id": "docklayout"
+    },
+    {
+      "id": "themes"
+    },
+    {
+      "id": "acp",
+      "enabled": false
+    },
+    {
+      "id": "activity",
+      "enabled": false
+    },
+    {
+      "id": "advisor",
+      "enabled": false
+    },
+    {
+      "id": "agent-browser",
+      "enabled": false
+    },
+    {
+      "id": "agent-mail",
+      "enabled": false
+    },
+    {
+      "id": "agent-toolkit",
+      "enabled": false
+    },
+    {
+      "id": "agents",
+      "enabled": false
+    },
+    {
+      "id": "annotations",
+      "enabled": false
+    },
+    {
+      "id": "approved-command",
+      "enabled": false
+    },
+    {
+      "id": "assist",
+      "enabled": false
+    },
+    {
+      "id": "backlog",
+      "enabled": false
+    },
+    {
+      "id": "backup",
+      "enabled": false
+    },
+    {
+      "id": "best-of",
+      "enabled": false
+    },
+    {
+      "id": "branch-map",
+      "enabled": false
+    },
+    {
+      "id": "browser-cdp",
+      "enabled": false
+    },
+    {
+      "id": "browser-use",
+      "enabled": false
+    },
+    {
+      "id": "bubblify",
+      "enabled": false
+    },
+    {
+      "id": "budgets",
+      "enabled": false
+    },
+    {
+      "id": "carrier-iroh",
+      "enabled": false
+    },
+    {
+      "id": "carrier-lan",
+      "enabled": false
+    },
+    {
+      "id": "catch-up",
+      "enabled": false
+    },
+    {
+      "id": "chat-bridge",
+      "enabled": false
+    },
+    {
+      "id": "chat-discord",
+      "enabled": false
+    },
+    {
+      "id": "chat-slack",
+      "enabled": false
+    },
+    {
+      "id": "checkpoints",
+      "enabled": false
+    },
+    {
+      "id": "cli-chat",
+      "enabled": false
+    },
+    {
+      "id": "code-intel",
+      "enabled": false
+    },
+    {
+      "id": "codemode",
+      "enabled": false
+    },
+    {
+      "id": "codex-resets",
+      "enabled": false
+    },
+    {
+      "id": "comments",
+      "enabled": false
+    },
+    {
+      "id": "compositions",
+      "enabled": false
+    },
+    {
+      "id": "compute",
+      "enabled": false
+    },
+    {
+      "id": "compute-hetzner",
+      "enabled": false
+    },
+    {
+      "id": "compute-local",
+      "enabled": false
+    },
+    {
+      "id": "compute-microvm",
+      "enabled": false
+    },
+    {
+      "id": "compute-ssh",
+      "enabled": false
+    },
+    {
+      "id": "decisions",
+      "enabled": false
+    },
+    {
+      "id": "device-cockpit",
+      "enabled": false
+    },
+    {
+      "id": "disk",
+      "enabled": false
+    },
+    {
+      "id": "draft-names",
+      "enabled": false
+    },
+    {
+      "id": "drafts",
+      "enabled": false
+    },
+    {
+      "id": "drop",
+      "enabled": false
+    },
+    {
+      "id": "evals",
+      "enabled": false
+    },
+    {
+      "id": "fabric",
+      "enabled": false
+    },
+    {
+      "id": "federation",
+      "enabled": false
+    },
+    {
+      "id": "federation-discovery",
+      "enabled": false
+    },
+    {
+      "id": "fleet",
+      "enabled": false
+    },
+    {
+      "id": "fork-sync",
+      "enabled": false
+    },
+    {
+      "id": "guards",
+      "enabled": false
+    },
+    {
+      "id": "handoff",
+      "enabled": false
+    },
+    {
+      "id": "host-monitor",
+      "enabled": false
+    },
+    {
+      "id": "host-open",
+      "enabled": false
+    },
+    {
+      "id": "inbox",
+      "enabled": false
+    },
+    {
+      "id": "inspect",
+      "enabled": false
+    },
+    {
+      "id": "integration-queue",
+      "enabled": false
+    },
+    {
+      "id": "invites",
+      "enabled": false
+    },
+    {
+      "id": "keep-awake",
+      "enabled": false
+    },
+    {
+      "id": "launcher",
+      "enabled": false
+    },
+    {
+      "id": "leftovers",
+      "enabled": false
+    },
+    {
+      "id": "members",
+      "enabled": false
+    },
+    {
+      "id": "multiplayer",
+      "enabled": false
+    },
+    {
+      "id": "notification-os",
+      "enabled": false
+    },
+    {
+      "id": "notification-routing",
+      "enabled": false
+    },
+    {
+      "id": "notreclaude-themes",
+      "enabled": false
+    },
+    {
+      "id": "notreui",
+      "enabled": false
+    },
+    {
+      "id": "output-styles",
+      "enabled": false
+    },
+    {
+      "id": "paired-servers",
+      "enabled": false
+    },
+    {
+      "id": "pairing",
+      "enabled": false
+    },
+    {
+      "id": "participants",
+      "enabled": false
+    },
+    {
+      "id": "plans",
+      "enabled": false
+    },
+    {
+      "id": "pools",
+      "enabled": false
+    },
+    {
+      "id": "portals",
+      "enabled": false
+    },
+    {
+      "id": "pr-cockpit",
+      "enabled": false
+    },
+    {
+      "id": "pr-cockpit-github",
+      "enabled": false
+    },
+    {
+      "id": "pr-steward",
+      "enabled": false
+    },
+    {
+      "id": "presence",
+      "enabled": false
+    },
+    {
+      "id": "project-checks",
+      "enabled": false
+    },
+    {
+      "id": "project-scripts",
+      "enabled": false
+    },
+    {
+      "id": "projects",
+      "enabled": false
+    },
+    {
+      "id": "pull-requests-github",
+      "enabled": false
+    },
+    {
+      "id": "references",
+      "enabled": false
+    },
+    {
+      "id": "relay",
+      "enabled": false
+    },
+    {
+      "id": "replay",
+      "enabled": false
+    },
+    {
+      "id": "secret-sharing",
+      "enabled": false
+    },
+    {
+      "id": "secret-vaults",
+      "enabled": false
+    },
+    {
+      "id": "self-improve",
+      "enabled": false
+    },
+    {
+      "id": "server-clients",
+      "enabled": false
+    },
+    {
+      "id": "share-links",
+      "enabled": false
+    },
+    {
+      "id": "shared-panels",
+      "enabled": false
+    },
+    {
+      "id": "shared-work",
+      "enabled": false
+    },
+    {
+      "id": "skill-bench",
+      "enabled": false
+    },
+    {
+      "id": "spaces",
+      "enabled": false
+    },
+    {
+      "id": "starters",
+      "enabled": false
+    },
+    {
+      "id": "swarm",
+      "enabled": false
+    },
+    {
+      "id": "tailscale",
+      "enabled": false
+    },
+    {
+      "id": "task-collab",
+      "enabled": false
+    },
+    {
+      "id": "team",
+      "enabled": false
+    },
+    {
+      "id": "terminal",
+      "enabled": false
+    },
+    {
+      "id": "thread-notify",
+      "enabled": false
+    },
+    {
+      "id": "timestamps",
+      "enabled": false
+    },
+    {
+      "id": "title-local",
+      "enabled": false
+    },
+    {
+      "id": "toolchain",
+      "enabled": false
+    },
+    {
+      "id": "tracing",
+      "enabled": false
+    },
+    {
+      "id": "tui-mcp",
+      "enabled": false
+    },
+    {
+      "id": "tunnel",
+      "enabled": false
+    },
+    {
+      "id": "tweet-context",
+      "enabled": false
+    },
+    {
+      "id": "ui-kit",
+      "enabled": false
+    },
+    {
+      "id": "vision",
+      "enabled": false
+    },
+    {
+      "id": "watchtower",
+      "enabled": false
+    },
+    {
+      "id": "webmcp",
+      "enabled": false
+    },
+    {
+      "id": "whiteboard",
+      "enabled": false
+    },
+    {
+      "id": "workflows",
+      "enabled": false
+    },
+    {
+      "id": "workstream",
+      "enabled": false
+    },
+    {
+      "id": "workstream-github",
+      "enabled": false
+    }
+  ],
+  "settings": {
+    "cli.defaultInterface": "tui",
+    "approvals.mode": "auto-edit",
+    "approvals.cycle": ["ask", "auto-edit", "full-access"],
+    "approvals.cycleFullAccess": "always",
+    "tui.statusLine": {
+      "items": ["model", "effort", "folder", "thread-name"]
+    }
+  }
+}

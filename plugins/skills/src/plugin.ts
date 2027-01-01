@@ -7,6 +7,7 @@ import { contribute, contributeEach } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { RuntimeLocations } from '@notrecode/runtime-contracts/profile'
+import { InstallationDirectories } from '@notrecode/runtime-contracts/installation-directories'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { skillsMentionSource, skillsPanel } from './ui-metadata.ts'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
@@ -38,7 +39,7 @@ import {
 } from './contracts.ts'
 import { Frontmatter } from './frontmatter.ts'
 import { makeHistory } from './history.ts'
-import { makeHarnessSkills, type HarnessSkill, type SkillProfiles } from './harness-skills.ts'
+import { loadClaudeCommands, makeHarnessSkills, type HarnessSkill, type SkillProfiles } from './harness-skills.ts'
 import type { SkillsSettings } from './settings.ts'
 
 export interface SkillsOptions {
@@ -60,6 +61,14 @@ export interface SkillsOptions {
   readonly remoteProtocols?: ReadonlyArray<string>
   /** A person's `/<skill>` message loads that skill into the thread's turns (`slash.ts`). Default true. */
   readonly slash?: boolean
+  /** Load Claude Code `.claude/commands` Markdown files (subfolders too) as human `/name` commands. Default false. */
+  readonly claudeCommands?: boolean | undefined
+  /** Claude Code's home (`~/.claude`) for `commands/`; default: resolved from the environment. */
+  readonly claudeHome?: string | undefined
+  /** The project whose `.claude/commands` may load; default none. */
+  readonly claudeProject?: string | null
+  /** Whether that project is trusted; default: ask `trust.status` through the kernel, trusting nothing without it. */
+  readonly projectTrusted?: boolean | undefined
 }
 
 /** The pack name the shipped skills report. */
@@ -79,6 +88,13 @@ const makeSkills = Effect.fn('skills make')(function* (options: SkillsOptions) {
   ]
 
   const harness = yield* makeHarnessSkills(options)
+  const resolvedClaudeHome = Effect.gen(function* () {
+    const env = options.harnessHome === undefined ? yield* InstallationDirectories.environment : { HOME: options.harnessHome }
+    const platform = options.platform ?? (yield* Host).platform
+
+    return InstallationDirectories.harnessesOf({ env, platform, path }).claude ?? null
+  }).pipe(Effect.orElseSucceed(() => null))
+  const claudeHome = options.claudeCommands !== true ? null : (options.claudeHome ?? (yield* resolvedClaudeHome))
 
   const filesOf = (folder: string) =>
     Effect.gen(function* () {
@@ -138,6 +154,62 @@ const makeSkills = Effect.fn('skills make')(function* (options: SkillsOptions) {
     return [...shared, ...options.projectRoots.map(root => ({ root: path.resolve(project, root), origin: 'project' as const, pack: undefined }))]
   })
 
+  const projectFor = Effect.fn('skills claude project')(function* (thread?: string, draftProject?: string) {
+    const fallback =
+      options.claudeProject !== null && options.claudeProject !== undefined && path.isAbsolute(options.claudeProject) ? options.claudeProject : null
+    if (thread !== undefined) {
+      if (Option.isNone(handle)) return fallback
+      const kernel = yield* handle.value.ready
+      const found = yield* Effect.option(kernel.invoke(threadsGet, { thread }))
+      if (Option.isNone(found)) return fallback
+      const project = found.value.folder === 'none' ? '' : (found.value.project ?? '')
+      return path.isAbsolute(project) ? project : null
+    }
+    if (draftProject !== undefined && draftProject !== '') return path.isAbsolute(draftProject) ? draftProject : null
+
+    return fallback
+  })
+
+  const TrustStatus = Schema.Struct({ status: Schema.Literals(['trusted', 'untrusted', 'changed']) })
+  const decodeTrustStatus = Schema.decodeUnknownOption(TrustStatus)
+  const projectIsTrusted = (project: string) =>
+    options.projectTrusted !== undefined
+      ? Effect.succeed(options.projectTrusted)
+      : Effect.gen(function* () {
+          if (Option.isNone(handle)) return false
+          const kernel = yield* handle.value.ready
+          if (Option.isNone(yield* Effect.option(kernel.operation('trust.status')))) return false
+          const report = yield* Effect.option(kernel.invokeEncoded('trust.status', { project }))
+          const verdict = Option.flatMap(report, value => decodeTrustStatus(value))
+
+          return Option.isSome(verdict) && verdict.value.status === 'trusted'
+        }).pipe(Effect.orElseSucceed(() => false))
+
+  const commandsFor = Effect.fn('skills claude commands')(function* (project: string | null) {
+    if (options.claudeCommands !== true) return []
+    const directories: Array<{ readonly directory: string; readonly origin: SkillOrigin }> = []
+    if (claudeHome !== null) directories.push({ directory: path.join(claudeHome, 'commands'), origin: 'installed' })
+    if (project !== null && (yield* projectIsTrusted(project))) directories.push({ directory: path.join(project, '.claude', 'commands'), origin: 'project' })
+    const loaded = yield* Effect.forEach(directories, each =>
+      Effect.map(loadClaudeCommands({ fs, path, directory: each.directory }), commands => commands.map(command => ({ command, origin: each.origin }))),
+    )
+
+    return loaded.flat().map(({ command, origin }) => {
+      const summary: SkillSummary = {
+        name: command.name,
+        description: command.description,
+        origin,
+        path: path.dirname(command.file),
+        files: [path.basename(command.file)],
+        pack: null,
+        ...(command.argumentHint === undefined ? {} : { argumentHint: command.argumentHint }),
+        ...(command.allowedTools === undefined ? {} : { allowedTools: [...command.allowedTools] }),
+        ...(command.model === undefined ? {} : { model: command.model }),
+      }
+      return { summary, instructions: command.instructions, command: true as const }
+    })
+  })
+
   const all = (thread?: string, project?: string) =>
     Effect.gen(function* () {
       const perRoot = yield* Effect.forEach(yield* rootsFor(thread, project), each =>
@@ -150,13 +222,23 @@ const makeSkills = Effect.fn('skills make')(function* (options: SkillsOptions) {
         }),
       )
 
-      // An earlier root wins a name: installed skills, then the project roots in their configured order.
+      // An earlier root wins a name: installed skills, then the project roots in their configured order, then commands.
       const seen = new Set<string>()
-      return perRoot.flat().filter(skill => {
+      const skills: Array<{ summary: SkillSummary; instructions: string; command?: true }> = perRoot.flat().filter(skill => {
         if (seen.has(skill.summary.name)) return false
         seen.add(skill.summary.name)
         return true
       })
+      if (options.claudeCommands === true) {
+        const projectPath = yield* projectFor(thread, project)
+        for (const command of yield* commandsFor(projectPath)) {
+          if (seen.has(command.summary.name)) continue
+          seen.add(command.summary.name)
+          skills.push(command)
+        }
+      }
+
+      return skills
     }).pipe(Effect.mapError(failed('the skill folders could not be read')))
 
   const notFound = (name: string) =>
@@ -187,7 +269,7 @@ const makeSkills = Effect.fn('skills make')(function* (options: SkillsOptions) {
       const detail: SkillDetail = {
         ...skill.summary,
         instructions: skill.instructions,
-        contents: input.files === true ? yield* contentsOf(skill.summary) : null,
+        contents: input.files === true && skill.command !== true ? yield* contentsOf(skill.summary) : null,
       }
 
       return detail
@@ -511,6 +593,8 @@ export const installedSkillsPlugin = (settings: SkillsSettings) =>
       return yield* skillsPlugin({
         bundled,
         menus: settings.menus,
+        claudeCommands: settings.claudeCommands === true,
+        claudeProject: project,
         installed: path.join(locations.home, 'skills'),
         projectRoots,
         project: project === null ? [] : projectRoots.map(root => path.resolve(project, root)),

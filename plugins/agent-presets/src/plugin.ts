@@ -1,3 +1,4 @@
+import { InstallationDirectories } from '@notrecode/runtime-contracts/installation-directories'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { Participants, CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
@@ -76,7 +77,7 @@ const registered = (operationId: string) =>
   Effect.flatMap(Effect.service(Kernel), kernel => Effect.map(Effect.option(kernel.operation(operationId)), Option.isSome))
 
 /** The home, the project and whether it is trusted, from `runtime.info`; without it (a bare kernel), no file layers. */
-const runtimeLocations = Effect.gen(function* () {
+const runtimeLocations: Effect.Effect<PresetLocations, never, Kernel> = Effect.gen(function* () {
   if (!(yield* registered('runtime.info'))) return { home: null, project: null, projectTrusted: false } satisfies PresetLocations
   const kernel = yield* Kernel
   const info = decodeRuntimeWhere(yield* kernel.invokeEncoded('runtime.info', {}))
@@ -190,6 +191,13 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const locate = dependencies.locations ?? runtimeLocations
+      /** Claude Code's home (`~/.claude`, honoring `CLAUDE_CONFIG_DIR`), resolved from the environment once per load. */
+      const claudeHomeNow = Effect.gen(function* () {
+        const env = yield* InstallationDirectories.environment
+        const platform = (env['OS'] ?? '').toLowerCase().includes('windows') ? 'win32' : 'linux'
+
+        return InstallationDirectories.harnessesOf({ env, platform, path }).claude ?? null
+      }).pipe(Effect.orElseSucceed(() => null))
       /** Where a change an agent asks for is kept; absent on a bare kernel, where a yes covers the call itself. */
       const changes = Option.getOrUndefined(yield* Effect.serviceOption(ApprovedChanges))
       /** The kept request the yes on this call covers. */
@@ -259,7 +267,7 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
             Effect.gen(function* () {
               const names = yield* fs.readDirectory(directory).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
               const files = [...names]
-                .filter(name => name.endsWith('.json'))
+                .filter(name => name.endsWith('.json') || name.endsWith('.md'))
                 .sort()
                 .map(name => path.join(directory, name))
               return yield* Effect.forEach(files, file => Effect.map(fs.stat(file).pipe(Effect.option), info => ({ file, info })))
@@ -291,10 +299,11 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
         cached = undefined
       })
       const catalog: Effect.Effect<PresetCatalog, never, Kernel> = Effect.gen(function* () {
-        const locations = yield* locate
+        const found = yield* locate
+        const locations = settings.claudeAgents === true && found.claudeHome === undefined ? { ...found, claudeHome: yield* claudeHomeNow } : found
         // Part of the key: the hidden list is a setting any caller may write, and no file under the stamp holds it.
         const disabled = yield* configDisabled
-        const key = `${keyOf(locations)}\u0000${disabled.join(',')}`
+        const key = `${keyOf(locations)}\u0000${locations.claudeHome ?? ''}\u0000${settings.claudeAgents === true}\u0000${disabled.join(',')}`
         const readAt = yield* Clock.currentTimeMillis
         if (cached !== undefined && cached.key === key) {
           const stamp = yield* stampOf(cached.loaded.directories)
@@ -302,7 +311,14 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
         }
         const loaded: PresetCatalog = {
           locations,
-          ...(yield* loadCatalog({ fs, path, locations, config: settings.presets ?? [], disabled })),
+          ...(yield* loadCatalog({
+            fs,
+            path,
+            locations,
+            config: settings.presets ?? [],
+            disabled,
+            claudeAgents: settings.claudeAgents === true,
+          })),
         }
         cached = { key, stamp: (yield* stampOf(loaded.directories)).stamp, readAt, loaded }
 
@@ -702,6 +718,7 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
             locations: now.source === 'home' ? { ...loaded.locations, home: null } : { ...loaded.locations, project: null },
             config: settings.presets ?? [],
             disabled: yield* configDisabled,
+            claudeAgents: settings.claudeAgents === true,
           })
           const after = presets.find(preset => preset.id === input.id) ?? null
 

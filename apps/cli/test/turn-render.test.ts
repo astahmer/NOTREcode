@@ -249,3 +249,40 @@ describe('the parked-turn hint on a pipe', () => {
     }),
   )
 })
+
+/** The REPL's `transcript` look (`cli-repl.look`): one column, tool lines with their result, the answer under its `●`. */
+describe('the transcript look of a turn', () => {
+  const toolTurn: ReadonlyArray<TurnEvent> = [
+    { type: 'step_start', step: 1 },
+    { type: 'tool_call', callId: 'c1', operationId: 'fs.read', input: { path: 'src/index.ts', limit: 40 } },
+    { type: 'tool_result', callId: 'c1', isError: false },
+    { type: 'step_start', step: 2 },
+    { type: 'delta', text: 'It exports ' },
+    { type: 'delta', text: 'one function.' },
+    { type: 'turn_finish', stopReason: 'stop' },
+  ]
+
+  // Planted fault: drop the `look` argument and the bracketed `[tool fs.read]` / `[step 1: …]` lines come back.
+  live('draws each tool call on a ● line with its result under it, a ✻ Working line, and opens the answer once with ●', () =>
+    Effect.gen(function* () {
+      const buffered = yield* bufferedOutput
+      yield* Effect.gen(function* () {
+        const progress = yield* turnRender.progressIn('transcript')
+        const transcript = turns.transcript()
+        const render = turnRender.textRenderer(transcript.push, progress, true, 'transcript')
+        yield* Effect.forEach(toolTurn, event => render({ runId: 'run-1', event }), { discard: true })
+      }).pipe(Effect.provide(buffered.layer), Effect.provideService(CliSettings, onATerminal))
+      const stderr = yield* buffered.stderr
+      assert.include(stderr, '\r✻ Working… (step 1 · Ctrl-C to interrupt)\u001b[K')
+      assert.include(stderr, '\n● fs.read(src/index.ts)')
+      assert.include(stderr, '  ⎿  done')
+      assert.notInclude(stderr, '[tool')
+      assert.strictEqual(yield* buffered.stdout, '\n● It exports one function.\n')
+    }),
+  )
+
+  it('cuts a long argument and names a call with no text argument by its operation alone', () => {
+    assert.strictEqual(turnRender.toolLine('shell.run', { command: `echo ${'x'.repeat(80)}` }).length, 'shell.run()'.length + 60)
+    assert.strictEqual(turnRender.toolLine('runs.list', { limit: 5 }), 'runs.list')
+  })
+})

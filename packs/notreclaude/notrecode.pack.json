@@ -1,0 +1,794 @@
+{
+  "format": "notrecode.pack",
+  "schema": 2,
+  "name": "notreclaude",
+  "description": "A Claude Code-like NOTREcode setup: the terminal REPL, headless turns, skills, hooks, checkpoints and plan tools, reading .claude/ project files.",
+  "version": "0.1.0",
+  "readme": "# NOTREclaude\n\nNOTREclaude is an unofficial NOTREcode pack that configures NOTREcode to work and look as close as possible to Claude Code: the terminal REPL, headless turns, skills, hooks, checkpoints, plan tools and the `.claude/` project files a Claude Code repository already holds.\n\n**Unofficial.** NOTREclaude is not affiliated with, sponsored by or endorsed by Anthropic. \"Claude\" and \"Claude Code\" are Anthropic trademarks. Nothing is copied from Claude Code's code, which is all rights reserved: the pack configures NOTREcode's own plugins and reads Claude Code's public file formats so an existing project keeps working. It ships no Anthropic logo, mascot or wordmark.\n\n**Claude runs through its official CLI or an API key.** Turns on Claude models use Anthropic's official `claude` CLI through `agent-runtimes` (one profile per account) or an Anthropic API key configured in NOTREcode. The pack never reads or reuses a credential stored by Claude Code itself.\n\n## What it changes\n\nEvery built-in plugin is named once: on, because Claude Code has the feature, or off.\n\nIt enables the 36 plugins Claude Code has an equivalent of. Each row names the feature and the Claude Code page that describes it (read 2026-12-31):\n\n| Plugin | Claude Code feature | Source |\n| --- | --- | --- |\n| `threads` | Conversations you resume, name and branch | [sessions.md](https://code.claude.com/docs/en/sessions.md) |\n| `runs` | Permission prompts that hold a tool call until you answer | [permissions.md](https://code.claude.com/docs/en/permissions.md) |\n| `tools` | Read, Edit, Write, Bash, Glob and Grep tools | [tools-reference.md](https://code.claude.com/docs/en/tools-reference.md) |\n| `web-tools` | WebFetch and WebSearch tools | [tools-reference.md](https://code.claude.com/docs/en/tools-reference.md) |\n| `triggers` | `/loop` and scheduled tasks | [scheduled-tasks.md](https://code.claude.com/docs/en/scheduled-tasks.md) |\n| `models` | `/model` and model aliases | [model-config.md](https://code.claude.com/docs/en/model-config.md) |\n| `agent-loop` | The agentic loop: read, act, check | [how-claude-code-works.md](https://code.claude.com/docs/en/how-claude-code-works.md) |\n| `agent-runtimes` | Turns through the official `claude` CLI | [cli-reference.md](https://code.claude.com/docs/en/cli-reference.md) |\n| `ai-accounts` | `/login`, `/logout`, one account per profile | [authentication.md](https://code.claude.com/docs/en/authentication.md) |\n| `secret-stores` | An Anthropic API key kept on the machine | [authentication.md](https://code.claude.com/docs/en/authentication.md) |\n| `cli-repl` | The interactive REPL and its slash commands | [interactive-mode.md](https://code.claude.com/docs/en/interactive-mode.md) |\n| `cli-headless` | `claude -p` headless turns | [headless.md](https://code.claude.com/docs/en/headless.md) |\n| `instructions` | `CLAUDE.md`, `CLAUDE.local.md`, `.claude/rules` | [memory.md](https://code.claude.com/docs/en/memory.md) |\n| `memory` | Auto memory and `/memory` | [memory.md](https://code.claude.com/docs/en/memory.md) |\n| `skills` | Skills and `.claude/commands` as `/name` | [skills.md](https://code.claude.com/docs/en/skills.md) |\n| `external-hooks` | Hooks from `settings.json` | [hooks.md](https://code.claude.com/docs/en/hooks.md) |\n| `agent-presets` | `.claude/agents` subagents | [sub-agents.md](https://code.claude.com/docs/en/sub-agents.md) |\n| `delegation` | The Task tool that runs subagents | [sub-agents.md](https://code.claude.com/docs/en/sub-agents.md) |\n| `mcp` | MCP servers, `.mcp.json`, `/mcp` | [mcp.md](https://code.claude.com/docs/en/mcp.md) |\n| `checkpoints` | Checkpoints and `/rewind` | [checkpointing.md](https://code.claude.com/docs/en/checkpointing.md) |\n| `agent-plan` | The TodoWrite task list | [tools-reference.md](https://code.claude.com/docs/en/tools-reference.md) |\n| `usage` | `/usage` (`/cost`) | [costs.md](https://code.claude.com/docs/en/costs.md) |\n| `policies` | Allow, ask and deny rules, `/permissions` | [permissions.md](https://code.claude.com/docs/en/permissions.md) |\n| `sessions` | `--continue`, `--resume`, `/resume` | [sessions.md](https://code.claude.com/docs/en/sessions.md) |\n| `workspace` | Git worktrees per session (`--worktree`) | [worktrees.md](https://code.claude.com/docs/en/worktrees.md) |\n| `output-styles` | `/output-style` | [output-styles.md](https://code.claude.com/docs/en/output-styles.md) |\n| `notreclaude-themes` | `/theme` | [terminal-config.md](https://code.claude.com/docs/en/terminal-config.md) |\n| `side-chat` | `/btw` side questions | [interactive-mode.md](https://code.claude.com/docs/en/interactive-mode.md) |\n| `goals` | `/goal` | [goal.md](https://code.claude.com/docs/en/goal.md) |\n| `processes` | Background Bash commands and `/tasks` | [interactive-mode.md](https://code.claude.com/docs/en/interactive-mode.md) |\n| `reviews` | `/code-review` | [code-review-local.md](https://code.claude.com/docs/en/code-review-local.md) |\n| `code-viewer` | `/diff` | [commands.md](https://code.claude.com/docs/en/commands.md) |\n| `thread-titles` | `/rename` with a generated name | [commands.md](https://code.claude.com/docs/en/commands.md) |\n| `artifacts` | Pasted images and files in a prompt | [interactive-mode.md](https://code.claude.com/docs/en/interactive-mode.md) |\n| `doctor` | `/doctor` | [troubleshooting.md](https://code.claude.com/docs/en/troubleshooting.md) |\n| `decide` | Auto mode: a classifier reviews each permission prompt | [permission-modes.md](https://code.claude.com/docs/en/permission-modes.md) |\n\nThese 8 stay as they are: NOTREcode needs them to boot and to serve the web UI, which stands for Claude Code's desktop and web apps:\n\n| Plugin | Claude Code feature | Source |\n| --- | --- | --- |\n| `config` | Settings and `/config` | [settings.md](https://code.claude.com/docs/en/settings.md) |\n| `plugin-manager` | `/plugin`: install, enable and disable plugins | [plugins/overview.md](https://code.claude.com/docs/en/plugins/overview.md) |\n| `participants` | Names on messages in the desktop and web apps | [desktop.md](https://code.claude.com/docs/en/desktop.md) |\n| `ui-host` | The desktop and web app surface | [desktop.md](https://code.claude.com/docs/en/desktop.md) |\n| `docklayout` | The desktop app panes | [desktop.md](https://code.claude.com/docs/en/desktop.md) |\n| `web-app` | The desktop and web app | [desktop.md](https://code.claude.com/docs/en/desktop.md) |\n| `web-auth` | Signing in to the web app | [claude-code-on-the-web.md](https://code.claude.com/docs/en/claude-code-on-the-web.md) |\n| `web` | Preferences of the desktop and web app | [desktop.md](https://code.claude.com/docs/en/desktop.md) |\n\nIt disables the other 117 built-ins, which Claude Code has no equivalent of or leaves off by default (Code Mode is experimental and off upstream; code intelligence is an add-on plugin there):\n\n- `acp`, `activity`, `advisor`, `agent-browser`, `agent-mail`, `agent-toolkit`, `agents`, `annotations`, `approved-command`, `assist`\n- `backlog`, `backup`, `best-of`, `branch-map`, `browser-cdp`, `browser-use`, `bubblify`, `budgets`, `carrier-iroh`, `carrier-lan`, `catch-up`\n- `chat-bridge`, `chat-discord`, `chat-slack`, `cli-chat`, `cloud-sessions`, `code-intel`, `codemode`, `codex-resets`, `comments`, `compositions`\n- `compute`, `compute-hetzner`, `compute-local`, `compute-microvm`, `compute-ssh`, `decisions`, `device-cockpit`, `diagrams`, `disk`, `draft-names`\n- `drafts`, `drop`, `evals`, `fabric`, `federation`, `federation-discovery`, `fleet`, `fork-sync`, `guards`, `handoff`\n- `health`, `host-monitor`, `host-open`, `inbox`, `inspect`, `integration-queue`, `invites`, `keep-awake`, `launcher`, `leftovers`\n- `members`, `multiplayer`, `notification-os`, `notification-routing`, `notreui`, `paired-servers`, `pairing`, `plans`, `pools`, `portals`\n- `pr-cockpit`, `pr-cockpit-github`, `pr-steward`, `presence`, `processes-supervisor`, `project-checks`, `project-scripts`, `projects`, `prompt-stash`, `pull-requests-github`\n- `references`, `relay`, `replay`, `secret-sharing`, `secret-vaults`, `secrets`, `self-improve`, `server-clients`, `share-links`, `shared-panels`\n- `shared-work`, `skill-bench`, `spaces`, `starters`, `swarm`, `tailscale`, `task-collab`, `team`, `terminal`, `themes`\n- `thread-notify`, `timestamps`, `title-local`, `toolchain`, `tracing`, `tui-mcp`, `tunnel`, `tweet-context`, `ui-kit`, `vision`, `watchtower`\n- `webmcp`, `whiteboard`, `workflows`, `workstream`, `workstream-github`\n\nIt also:\n\n- Turns on Claude Code hook and skill sources where a setting exists: `external-hooks` reads `~/.claude/settings.json`, `.claude/settings.json` and `.claude/settings.local.json` beside NOTREcode's own hooks, including the `PreCompact`, `SubagentStop` and `Notification` events (`sources: [\"notrecode\", \"claude\"]`); `skills` reads `.claude/skills` before `.agents/skills`. `instructions` already reads `CLAUDE.md`, `CLAUDE.local.md` and `.claude/rules`.\n- Turns on the Claude Code readers that are off by default: `agent-presets` loads `.claude/agents/*.md` and `~/.claude/agents` as agent presets (`claudeAgents`), `skills` runs `.claude/commands` files as `/name` commands (`claudeCommands`), `policies` applies the allow, ask and deny rules and `defaultMode` of `~/.claude/settings.json` and a trusted project's `.claude/settings.json` (`claudeSettings`), and `mcp` loads a trusted project's `.mcp.json` (`projectMcpJson`) with environment and header values as `secret:ALIAS` references and unsupported SSE or WebSocket transports listed with their reason. Project files load only for a trusted project.\n- Draws the REPL as one column, as Claude Code does (`cli-repl.look: transcript`): a welcome block with the version, model and folder, a `>` prompt, each tool call on a `● tool(argument)` line with its result under it, the answer after a `●`, a `✻ Working…` line while the model thinks, and no thread ids (`/threads` still names them). The REPL stays one `notre repl` away.\n- Opens the full-screen TUI on a bare `notre`, as `claude` opens its own screen (`cli.defaultInterface: tui`), and draws it the way Claude Code does (`tui.look`): one column with no boxes and the list of threads one key away; a welcome block with the version, the model by name and the folder under `~`; the reasoning effort above the composer (`◐ medium · /effort`); the draft after a `❯` between two rules, `Try \"fix lint errors\"` while it is empty; your messages on a shaded row; `●` before each answer; a running shell call as its description with `⎿  $ <command>` under it; a finished run of calls folded to one line such as `Ran 2 shell commands, read 1 file`; `✻ Cogitated for 3s · done 11:54` after each turn; an approval as a `Bash command` panel with `1. Yes`, `2. Yes, and don't ask again for: Bash (this session)`, `3. Yes, and switch to auto mode` and `4. No` (digits, arrows and Enter, Esc cancels); `/model` as a short list under the transcript (the default, the models your accounts can run, `More models`, ←/→ for the effort, its answer kept as `⎿  Kept model as …`); Shift+Tab stepping the open thread through the permission modes; and a dim footer that names the mode (`⏸ manual mode on · ? for shortcuts`, `⏵⏵ accept edits on (shift+tab to cycle)`). Its colours are the terminal's own greys and accent (`tui.look.palette`).\n- Adds `/cost` as another name for `/usage` in the REPL and the TUI (`cli-repl.aliases`).\n- Enables `output-styles`: pick a style with the `output-styles.style` setting from the built-in ones (`concise`, `explanatory`, `learning`, `proactive`), `~/.claude/output-styles` or a trusted project's `.claude/output-styles`; the default is none.\n- Enables `notreclaude-themes`, six web UI themes with our own colour values (dark, light, colour-blind friendly and ANSI variants).\n- Project hooks wait for your approval (`notre hooks approve`), as every hook outside `<home>/hooks.json` does.\n\n- Sets Claude Code's look on the web, after Claude Code on the web and the desktop app's Code view ([claude-code-on-the-web.md](https://code.claude.com/docs/en/claude-code-on-the-web.md), [desktop.md](https://code.claude.com/docs/en/desktop.md)): `web.theme` paints `notreclaude-dark`, a near-black page with neutral greys and the brand's orange accent (`notreclaude-light` is its white twin on an off-white sidebar); `web.hiddenParts` leaves out what those apps do not draw (the activity rail, tabs, the sidebar's header, row marks, the thread header's launchers, model chip and share button, the turn rail, the context column, date dividers, answer receipts, the composer's extras and the status bar), so the page is the session list on the left and one centred conversation with the composer at the bottom; `web.tintOwnMessages` off draws your messages on a grey bubble and the answers as plain text; and a phone keeps one column with `Threads`, `New` and `More` in its bottom bar (`web.phoneBar`) and its thread list newest first (`web.newestAtBottom` off).\n- Draws a session the way the desktop app's Code view does: the list's search, section headings, row buttons and archived link, a message's copy button, the `Approved by` line, the `Worked for` fold, the composer's `⋯` and folder are hidden too; `web.toolCalls` `open` lists each tool call as its own row, and `web.looks` draws each row as `Edit  src/x.ts  +28 -9 ›`, the path in a filled chip on a dark page (`call-chips`), the composer as a flat field with `Type / for commands` (`web.composerPlaceholder`) and its `+`, mode and model on one line under it, on the phone too, the context ring in the accent ink, Stop beside them while a turn runs and, on a phone, Send and Stop as an accent square inside the field (`flat-composer`), the approval mode named as the desktop app does (`Auto accept edits`, `Manual`, `Auto`, `Bypass permissions`: `web.modeLabels`), the model by its name in words such as `Opus 4.6` (`model-names`), and a short conversation from the top of the pane (`top-transcript`); the agent loop's `turnSummary` ends a turn with `✻ 2m 14s` (`footerLine: time`, `footerMark`), its mark drawn as an accent four-point star of our own (`turn-mark`) and no time beside each tool row (`toolTiming` off), with the tokens the turn wrote after its time when they are known (`✻ 2m 14s · ↓ 18.6k tokens`).\n- Lays out the rest the same way: a waiting call reads like a finished one, and its answers stack with the yes first and number keys, borderless with the chosen one tinted, Reject asking for a reason only once pressed, in a card with the composer's corners (`approval-list`); the field and your messages have soft corners on a raised fill, the same on phone and desktop (`soft-corners`); the agent's words are a step quieter and set tighter, flush with its tool rows, with inline code as plain mono (`quiet-prose`); a new session is a tall field under `What should we work on?` (`roomy-start`, `web.newThreadHeading`) that offers `Describe a task or ask a question` while it is empty (`web.newThreadPlaceholder`), its folder and machine as two bordered chips under it and a square accent send button; the session list has a small `Threads` heading over one rule with a quiet `All ⌄` filter on its right, full-colour titles, each row with its folder on a second line and its dot in a gutter, a waiting row saying what it wants (`Wants to edit theme.ts`) at the right end of its second line, and the selected row as a flat tint (`list-heading`, `threads.listDisplay`), and the palette button shows a search glass; the session header has a quiet title, a chevron after it and a line under it once it has a title (`header-rule`); a running turn ends the conversation with one accent line, its spark, `Working…` and the time, the running call a plain row above it, with no status strip, chevron or timer under the field (`live-line`).\n- Sets Claude Code's defaults: `approvals.cycle` walks the permission modes in Claude Code's order (`ask`, `auto-edit`, `plan`, then `full-access` only in a thread that started with it, then `auto-review`, Claude Code's auto mode: `approvals.autoReview.enabled` is on, so `decide` reviews each parked call and only the risky ones still ask; [permission-modes.md](https://code.claude.com/docs/en/permission-modes.md)). Step through them with Shift+Tab in the TUI or `notre approvals cycle-mode --thread <id>` (the `plan` step belongs to a thread, so a call without `--thread` skips it). A `permissions.defaultMode` of `auto` maps onto `auto-review`.\n\nThe pack only switches plugins on or off and sets their configuration; it is not a fork. A status line command is not set: Claude Code leaves it empty by default too.\n\n## Install, preview and leave\n\nFrom a NOTREcode checkout:\n\n```sh\nnotre packs preview packs/notreclaude     # every item and what it would change; writes nothing\nnotre packs install packs/notreclaude --yes\n```\n\nIn an installation that lists the pack by name:\n\n```sh\nnotre packs preview notreclaude\nnotre packs install notreclaude --yes\n```\n\nLeave it and put back the switches and settings it changed:\n\n```sh\nnotre packs remove notreclaude --yes\n```\n\n`notre packs list` shows the pack, its contents and whether it is applied.\n",
+  "plugins": [
+    {
+      "id": "threads"
+    },
+    {
+      "id": "runs"
+    },
+    {
+      "id": "tools"
+    },
+    {
+      "id": "web-tools"
+    },
+    {
+      "id": "triggers"
+    },
+    {
+      "id": "models"
+    },
+    {
+      "id": "agent-loop",
+      "config": {
+        "turnSummary": {
+          "toolTiming": false,
+          "footerLine": "time",
+          "footerMark": "✻"
+        }
+      }
+    },
+    {
+      "id": "agent-runtimes"
+    },
+    {
+      "id": "ai-accounts"
+    },
+    {
+      "id": "secret-stores"
+    },
+    {
+      "id": "cli-repl",
+      "config": {
+        "aliases": {
+          "cost": "usage"
+        },
+        "look": "transcript"
+      }
+    },
+    {
+      "id": "cli-headless"
+    },
+    {
+      "id": "instructions"
+    },
+    {
+      "id": "memory"
+    },
+    {
+      "id": "skills",
+      "config": {
+        "projectRoots": [".claude/skills", ".agents/skills"],
+        "claudeCommands": true
+      }
+    },
+    {
+      "id": "external-hooks",
+      "config": {
+        "sources": ["notrecode", "claude"]
+      }
+    },
+    {
+      "id": "agent-presets",
+      "config": {
+        "claudeAgents": true
+      }
+    },
+    {
+      "id": "delegation"
+    },
+    {
+      "id": "mcp",
+      "config": {
+        "projectMcpJson": true
+      }
+    },
+    {
+      "id": "checkpoints"
+    },
+    {
+      "id": "agent-plan"
+    },
+    {
+      "id": "usage"
+    },
+    {
+      "id": "policies",
+      "config": {
+        "claudeSettings": true
+      }
+    },
+    {
+      "id": "sessions"
+    },
+    {
+      "id": "workspace"
+    },
+    {
+      "id": "output-styles"
+    },
+    {
+      "id": "notreclaude-themes"
+    },
+    {
+      "id": "side-chat"
+    },
+    {
+      "id": "goals"
+    },
+    {
+      "id": "processes"
+    },
+    {
+      "id": "reviews"
+    },
+    {
+      "id": "code-viewer"
+    },
+    {
+      "id": "thread-titles"
+    },
+    {
+      "id": "artifacts"
+    },
+    {
+      "id": "doctor"
+    },
+    {
+      "id": "decide"
+    },
+    {
+      "id": "acp",
+      "enabled": false
+    },
+    {
+      "id": "activity",
+      "enabled": false
+    },
+    {
+      "id": "advisor",
+      "enabled": false
+    },
+    {
+      "id": "agent-browser",
+      "enabled": false
+    },
+    {
+      "id": "agent-mail",
+      "enabled": false
+    },
+    {
+      "id": "agent-toolkit",
+      "enabled": false
+    },
+    {
+      "id": "agents",
+      "enabled": false
+    },
+    {
+      "id": "annotations",
+      "enabled": false
+    },
+    {
+      "id": "approved-command",
+      "enabled": false
+    },
+    {
+      "id": "assist",
+      "enabled": false
+    },
+    {
+      "id": "backlog",
+      "enabled": false
+    },
+    {
+      "id": "backup",
+      "enabled": false
+    },
+    {
+      "id": "best-of",
+      "enabled": false
+    },
+    {
+      "id": "branch-map",
+      "enabled": false
+    },
+    {
+      "id": "browser-cdp",
+      "enabled": false
+    },
+    {
+      "id": "browser-use",
+      "enabled": false
+    },
+    {
+      "id": "bubblify",
+      "enabled": false
+    },
+    {
+      "id": "budgets",
+      "enabled": false
+    },
+    {
+      "id": "carrier-iroh",
+      "enabled": false
+    },
+    {
+      "id": "carrier-lan",
+      "enabled": false
+    },
+    {
+      "id": "catch-up",
+      "enabled": false
+    },
+    {
+      "id": "chat-bridge",
+      "enabled": false
+    },
+    {
+      "id": "chat-discord",
+      "enabled": false
+    },
+    {
+      "id": "chat-slack",
+      "enabled": false
+    },
+    {
+      "id": "cli-chat",
+      "enabled": false
+    },
+    {
+      "id": "cloud-sessions",
+      "enabled": false
+    },
+    {
+      "id": "code-intel",
+      "enabled": false
+    },
+    {
+      "id": "codemode",
+      "enabled": false
+    },
+    {
+      "id": "codex-resets",
+      "enabled": false
+    },
+    {
+      "id": "comments",
+      "enabled": false
+    },
+    {
+      "id": "compositions",
+      "enabled": false
+    },
+    {
+      "id": "compute",
+      "enabled": false
+    },
+    {
+      "id": "compute-hetzner",
+      "enabled": false
+    },
+    {
+      "id": "compute-local",
+      "enabled": false
+    },
+    {
+      "id": "compute-microvm",
+      "enabled": false
+    },
+    {
+      "id": "compute-ssh",
+      "enabled": false
+    },
+    {
+      "id": "decisions",
+      "enabled": false
+    },
+    {
+      "id": "device-cockpit",
+      "enabled": false
+    },
+    {
+      "id": "diagrams",
+      "enabled": false
+    },
+    {
+      "id": "disk",
+      "enabled": false
+    },
+    {
+      "id": "draft-names",
+      "enabled": false
+    },
+    {
+      "id": "drafts",
+      "enabled": false
+    },
+    {
+      "id": "drop",
+      "enabled": false
+    },
+    {
+      "id": "evals",
+      "enabled": false
+    },
+    {
+      "id": "fabric",
+      "enabled": false
+    },
+    {
+      "id": "federation",
+      "enabled": false
+    },
+    {
+      "id": "federation-discovery",
+      "enabled": false
+    },
+    {
+      "id": "fleet",
+      "enabled": false
+    },
+    {
+      "id": "fork-sync",
+      "enabled": false
+    },
+    {
+      "id": "guards",
+      "enabled": false
+    },
+    {
+      "id": "handoff",
+      "enabled": false
+    },
+    {
+      "id": "health",
+      "enabled": false
+    },
+    {
+      "id": "host-monitor",
+      "enabled": false
+    },
+    {
+      "id": "host-open",
+      "enabled": false
+    },
+    {
+      "id": "inbox",
+      "enabled": false
+    },
+    {
+      "id": "inspect",
+      "enabled": false
+    },
+    {
+      "id": "integration-queue",
+      "enabled": false
+    },
+    {
+      "id": "invites",
+      "enabled": false
+    },
+    {
+      "id": "keep-awake",
+      "enabled": false
+    },
+    {
+      "id": "launcher",
+      "enabled": false
+    },
+    {
+      "id": "leftovers",
+      "enabled": false
+    },
+    {
+      "id": "members",
+      "enabled": false
+    },
+    {
+      "id": "multiplayer",
+      "enabled": false
+    },
+    {
+      "id": "notification-os",
+      "enabled": false
+    },
+    {
+      "id": "notification-routing",
+      "enabled": false
+    },
+    {
+      "id": "notreui",
+      "enabled": false
+    },
+    {
+      "id": "paired-servers",
+      "enabled": false
+    },
+    {
+      "id": "pairing",
+      "enabled": false
+    },
+    {
+      "id": "plans",
+      "enabled": false
+    },
+    {
+      "id": "pools",
+      "enabled": false
+    },
+    {
+      "id": "portals",
+      "enabled": false
+    },
+    {
+      "id": "pr-cockpit",
+      "enabled": false
+    },
+    {
+      "id": "pr-cockpit-github",
+      "enabled": false
+    },
+    {
+      "id": "pr-steward",
+      "enabled": false
+    },
+    {
+      "id": "presence",
+      "enabled": false
+    },
+    {
+      "id": "processes-supervisor",
+      "enabled": false
+    },
+    {
+      "id": "project-checks",
+      "enabled": false
+    },
+    {
+      "id": "project-scripts",
+      "enabled": false
+    },
+    {
+      "id": "projects",
+      "enabled": false
+    },
+    {
+      "id": "prompt-stash",
+      "enabled": false
+    },
+    {
+      "id": "pull-requests-github",
+      "enabled": false
+    },
+    {
+      "id": "references",
+      "enabled": false
+    },
+    {
+      "id": "relay",
+      "enabled": false
+    },
+    {
+      "id": "replay",
+      "enabled": false
+    },
+    {
+      "id": "secret-sharing",
+      "enabled": false
+    },
+    {
+      "id": "secret-vaults",
+      "enabled": false
+    },
+    {
+      "id": "secrets",
+      "enabled": false
+    },
+    {
+      "id": "self-improve",
+      "enabled": false
+    },
+    {
+      "id": "server-clients",
+      "enabled": false
+    },
+    {
+      "id": "share-links",
+      "enabled": false
+    },
+    {
+      "id": "shared-panels",
+      "enabled": false
+    },
+    {
+      "id": "shared-work",
+      "enabled": false
+    },
+    {
+      "id": "skill-bench",
+      "enabled": false
+    },
+    {
+      "id": "spaces",
+      "enabled": false
+    },
+    {
+      "id": "starters",
+      "enabled": false
+    },
+    {
+      "id": "swarm",
+      "enabled": false
+    },
+    {
+      "id": "tailscale",
+      "enabled": false
+    },
+    {
+      "id": "task-collab",
+      "enabled": false
+    },
+    {
+      "id": "team",
+      "enabled": false
+    },
+    {
+      "id": "terminal",
+      "enabled": false
+    },
+    {
+      "id": "themes",
+      "enabled": false
+    },
+    {
+      "id": "thread-notify",
+      "enabled": false
+    },
+    {
+      "id": "timestamps",
+      "enabled": false
+    },
+    {
+      "id": "title-local",
+      "enabled": false
+    },
+    {
+      "id": "toolchain",
+      "enabled": false
+    },
+    {
+      "id": "tracing",
+      "enabled": false
+    },
+    {
+      "id": "tui-mcp",
+      "enabled": false
+    },
+    {
+      "id": "tunnel",
+      "enabled": false
+    },
+    {
+      "id": "tweet-context",
+      "enabled": false
+    },
+    {
+      "id": "ui-kit",
+      "enabled": false
+    },
+    {
+      "id": "vision",
+      "enabled": false
+    },
+    {
+      "id": "watchtower",
+      "enabled": false
+    },
+    {
+      "id": "webmcp",
+      "enabled": false
+    },
+    {
+      "id": "whiteboard",
+      "enabled": false
+    },
+    {
+      "id": "workflows",
+      "enabled": false
+    },
+    {
+      "id": "workstream",
+      "enabled": false
+    },
+    {
+      "id": "workstream-github",
+      "enabled": false
+    }
+  ],
+  "settings": {
+    "web.theme": {
+      "mode": "dark",
+      "name": "notreclaude-dark"
+    },
+    "web.tintOwnMessages": false,
+    "web.hiddenParts": [
+      "activity-rail",
+      "history-buttons",
+      "sidebar-header",
+      "thread-row-marks",
+      "tabs",
+      "thread-launchers",
+      "route-chip",
+      "share",
+      "turn-rail",
+      "column-handle",
+      "context-column",
+      "date-dividers",
+      "answer-receipts",
+      "composer-extras",
+      "status-bar",
+      "thread-search",
+      "list-sections",
+      "row-actions",
+      "archived-link",
+      "message-actions",
+      "run-outcome",
+      "work-fold",
+      "composer-more",
+      "folder-chip"
+    ],
+    "web.looks": [
+      "flat-composer",
+      "call-chips",
+      "model-names",
+      "top-transcript",
+      "turn-mark",
+      "approval-list",
+      "soft-corners",
+      "quiet-prose",
+      "roomy-start",
+      "list-heading",
+      "header-rule",
+      "live-line"
+    ],
+    "web.composerPlaceholder": "Type / for commands",
+    "web.newThreadHeading": "What should we work on?",
+    "web.newThreadPlaceholder": "Describe a task or ask a question",
+    "web.modeLabels": {
+      "ask": "Manual",
+      "auto-edit": "Auto accept edits",
+      "auto-review": "Auto",
+      "full-access": "Bypass permissions"
+    },
+    "web.toolCalls": "open",
+    "web.phoneBar": {
+      "places": ["threads", "new", "more"]
+    },
+    "web.newestAtBottom": false,
+    "threads.listDisplay": {
+      "projectName": true,
+      "dense": false
+    },
+    "approvals.cycle": ["ask", "auto-edit", "plan", "full-access", "auto-review"],
+    "tui.look": {
+      "frame": "column",
+      "startPane": "transcript",
+      "prompt": "❯ ",
+      "speakers": "marks",
+      "toolRows": "verbs",
+      "approval": "menu",
+      "status": "footer",
+      "welcome": true,
+      "placeholder": "Try \"fix lint errors\"",
+      "effortRow": true,
+      "hint": "",
+      "modeLabels": {
+        "ask": "⏸ manual mode on · ? for shortcuts",
+        "auto-edit": "⏵⏵ accept edits on (shift+tab to cycle)",
+        "plan": "⏸ plan mode on (shift+tab to cycle)",
+        "full-access": "⏵⏵ bypass permissions on (shift+tab to cycle)",
+        "auto-review": "⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "tools": {
+        "shell.run": {
+          "name": "Bash",
+          "title": "Bash command",
+          "verb": "Ran",
+          "noun": "shell command",
+          "prefix": "$ "
+        },
+        "fs.read": {
+          "name": "Read",
+          "title": "Read file",
+          "verb": "Read",
+          "noun": "file"
+        },
+        "fs.readText": {
+          "name": "Read",
+          "title": "Read file",
+          "verb": "Read",
+          "noun": "file"
+        },
+        "fs.write": {
+          "name": "Write",
+          "title": "Create file",
+          "verb": "Wrote",
+          "noun": "file"
+        },
+        "fs.edit": {
+          "name": "Update",
+          "title": "Edit file",
+          "verb": "Edited",
+          "noun": "file"
+        },
+        "fs.applyPatch": {
+          "name": "Update",
+          "title": "Edit file",
+          "verb": "Edited",
+          "noun": "file"
+        },
+        "fs.glob": {
+          "name": "Search",
+          "title": "Search",
+          "verb": "Searched for",
+          "noun": "pattern"
+        },
+        "fs.grep": {
+          "name": "Search",
+          "title": "Search",
+          "verb": "Searched for",
+          "noun": "pattern"
+        },
+        "fs.list": {
+          "name": "List",
+          "title": "List folder",
+          "verb": "Listed",
+          "noun": "folder"
+        },
+        "web.fetch": {
+          "name": "Fetch",
+          "title": "Fetch",
+          "verb": "Fetched",
+          "noun": "page"
+        }
+      },
+      "keys": {
+        "shift+tab": {
+          "operation": "approvals.cycleMode",
+          "input": {
+            "thread": "{thread}"
+          }
+        }
+      },
+      "approvalRows": [
+        {
+          "label": "Yes, and don't ask again for: {tool} (this session)",
+          "remember": "thread"
+        },
+        {
+          "label": "Yes, and switch to auto mode · auto mode handles these prompts for you",
+          "mode": "auto-review"
+        }
+      ],
+      "approvalHint": "esc to cancel",
+      "modelPicker": "inline",
+      "turnVerbs": ["Baked", "Brewed", "Churned", "Cogitated", "Cooked", "Crunched", "Mulled", "Pondered", "Sautéed", "Worked"],
+      "palette": {
+        "muted": "#a8a8a8",
+        "faint": "#505050",
+        "accent": "#b1b9f9",
+        "warn": "#ffc107",
+        "promptRow": "#323232"
+      }
+    },
+    "cli.defaultInterface": "tui",
+    "approvals.autoReview.enabled": true
+  }
+}

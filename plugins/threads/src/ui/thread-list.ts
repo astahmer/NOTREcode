@@ -6260,7 +6260,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
           if (tool === 'held') return ThreadRow.heldWords(facts?.heldUntrusted)
           if (tool === reviewWait) return reviewWaitWords
           if (pageApprovalViews.asksQuestion(tool)) return 'Asked a question'
-          return tool === '' ? 'Waiting for you' : `Wants to run ${tool}`
+          return tool === '' ? 'Waiting for you' : ThreadRow.wantsWords(tool, facts?.waitingWhat ?? '')
         }
         if (state === 'failed' && facts?.done !== true) return 'The last turn failed'
         return state === 'working' ? (facts?.activity ?? '') : ''

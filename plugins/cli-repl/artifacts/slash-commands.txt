@@ -1,0 +1,134 @@
+NOTREcode REPL · new thread with your first message · /help for commands · Ctrl-D to leave
+notre › effort  default · model scripted/default
+notre › [effort high for the next turns]
+notre › effort  high · model scripted/default
+notre › active      PreToolUse fs.write	echo hook-ran	(<root>/home/hooks.json, on failure continue)
+loaded	<root>/home/hooks.json
+notre › approval mode  ask
+deny policies  1
+  on  no-destructive	shell.run	rm -rf	config	No destructive shell.
+notre › on  coordinator  builtin  Coordinator · Plans the work, delegates every chunk to subagents, reads the history and mail, steers helpers and integrates their results; never edits files.
+on  designer     builtin  Designer · Changes UI, copy and visual polish from screenshots; never pushes, installs or rewrites history.
+on  drawer       builtin  Drawer · Draws a diagram on a whiteboard from the code that answers the question; reads files, changes none.
+on  executor     builtin  Executor · Carries out a written plan in its own workspace; never pushes, changes configuration, installs or reads secrets.
+on  planner      builtin  Planner · Explores the code and answers with a step-by-step plan; never edits.
+on  qa-tester    builtin  QA tester · Drives the real app and CLI like a user and writes ranked findings; never edits product code.
+on  researcher   builtin  Researcher · Reads code, docs and the web, then writes its notes under plans/; changes nothing else.
+on  reviewer     builtin  Reviewer · Reads the change and reports problems ranked by impact; never edits.
+default  (none)
+notre › workspace  <root>/project
+loaded               <root>/project/AGENTS.md	project	Ancestor
+notre › doctor  fail
+ok   home	<root>/home is writable
+ok   database	<root>/home/data/notrecode.sqlite opens and answers a query
+ok   server	no `notre serve` runs for this home
+ok   config	every saved setting applies (<root>/home config decoded)
+skipped plugins	plugin-host is off
+ok   trust	<root>/project is trusted
+warn lkg	no last known good build under <root>/home/lkg
+     `notre lkg promote` stores this build as the last known good one; `notre lkg --help` lists the rest.
+skipped accounts	ai-accounts is off
+skipped clis	ai-accounts is off
+warn model	no model account: nothing answers a turn yet
+     notre setup (adopt a login) or notre accounts adopt
+skipped health	observability is off
+ok   disk	the database is 3 MB of a 1024 MB warning size
+ok   queries	no one-shot query recorded yet
+fail tools	node 24.11.1 is below 24.22.3
+     node: Node 24 runs a `.ts` file directly and answers `node --run`, which is how this repository builds and boots; before 24.22.3, on macOS, a server that closes a new connection ends the process that dialed it (undici 6075) → Install Node 24 with fnm (`.node-version` pins it), or upgrade it through this machine’s package manager (`brew upgrade node`).
+ok   network	the network answers: example.com resolves to 4 addresses
+ok   aliases	no shortcut is claimed by two plugins
+notre › notre › [thread <id>: notes thread]
+human: hello from thread one
+notre bce1a03e › {
+  "format": "notrecode.threads.export",
+  "version": 1,
+  "exportedAt": <time>,
+  "thread": {
+    "id": "<id>",
+    "title": "notes thread",
+    "project": "<root>/project",
+    "createdBy": {
+      "id": "local",
+      "kind": "human",
+      "installation": null
+    },
+    "createdAt": <time>,
+    "updatedAt": <time>,
+    "archivedAt": null,
+    "forkedFrom": null,
+    "importedFrom": null
+  },
+  "messages": [
+    {
+      "id": "<id>",
+      "thread": "<id>",
+      "seq": 1,
+      "parts": [
+        {
+          "_tag": "Text",
+          "text": "hello from thread one"
+        }
+      ],
+      "author": {
+        "id": "local",
+        "kind": "human",
+        "installation": null
+      },
+      "onBehalfOf": null,
+      "correlationId": "local",
+      "at": <time>
+    }
+  ]
+}
+notre bce1a03e › [new thread: it starts with your next message]
+notre › thread  (new with the next message)
+run     (none yet)
+agent   (default) · model (agent default)
+project <root>/project · home <root>/home · approvals ask
+notre › [thread <id>: second thread]
+human: hello from thread two
+notre 0d506016 › unknown command /resme; did you mean /resume? /help lists what you can run.
+notre 0d506016 › unknown command /nope; /help lists what you can run.
+notre 0d506016 › unknown command /init; /help lists what you can run.
+notre 0d506016 › /new [title]                Start a new thread (created with your next message unless a title is given).
+/clear                      Start a new thread: the next message begins one (same as /new with no title).
+/threads                    Threads in this project, newest first.
+/switch <threadId>          Continue another thread.
+/resume [threadId]          Continue a recent thread, or the one named: pick one on a terminal, otherwise the latest.
+/model [id]                 Show the models, or use one for the next turns.
+/effort [default|minimal|low|medium|high|xhigh|max|ultra|persistent]Show or set the reasoning effort for the next turns.
+/agent [id]                 Show the agents, or use one for the next turns.
+/agents                     The agent presets (roles) available, with their source.
+/permissions                The approval mode in effect and the deny policies.
+/hooks [status]             The hooks this installation reads: active, pending approval, unsupported or untrusted.
+/approve                    Approve the call the current run waits for.
+/reject [reason]            Reject the call the current run waits for.
+/stop                       Stop the running turn (Ctrl-C does the same).
+/steer [--now] <message>    Steer the current turn: read at its next step, or with --now interrupt the step in flight. Typing while a turn runs does the same.
+/now <message>              Interrupt the step in flight and continue with this message.
+/tree                       This thread's branches: forks, imports, subagents and handoffs as one tree.
+/diff [otherThreadId]       What this branch and its parent (or another thread) each have after the fork point.
+/plan [off|approve]         Plan mode: the agent only reads and answers with a plan; /plan approve switches back to build and runs it, /plan off just switches back.
+/context                    Where this thread's prompt tokens go: sections, window, cache hit rate, what compaction would drop.
+/status                     Runtime, thread, run, model and agent of this session.
+/doctor                     Check this installation and say what to fix (installation.doctor).
+/export                     Export this thread with its messages as versioned JSON (threads.export).
+/memory                     The instruction files (AGENTS.md, CLAUDE.md, rules) that apply here (instructions.list).
+/project [path]             The projects the shared server hosts, or switch this REPL to one (a thin terminal only).
+/detach                     Leave and keep the runs this terminal started running (`notre runs watch <id>` follows one).
+/help                       This list, then every command you can run as /<command>.
+/exit (or /quit, Ctrl-D)    Leave. A running turn stays durable: `notre runs list` shows it.
+/quit                       Same as /exit.
+/cost                       Alias for /usage.
+/usage                      Cost, tokens and requests by participant, thread or model.
+/archive                    Archive this thread without stopping any running work.
+/settle                     Mark this thread done, as its row menu does, without sending a message.
+/fork                       Branch this thread and continue in the branch; the source keeps its history.
+/compact                    Compact older messages
+!<command>                  Run a shell command in the project (shell.run).
+@path                       Attach a file's content to your message.
+
+Every command runs as /<command> too:
+notre 0d506016 › bye — continue with `notre repl --resume <id>` or `notre -c -p "<prompt>"`.
+

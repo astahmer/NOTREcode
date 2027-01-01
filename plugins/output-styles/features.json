@@ -1,0 +1,60 @@
+{
+  "plugin": "output-styles",
+  "features": [
+    {
+      "id": "pick",
+      "title": "Pick a style from the built-ins, your home or a trusted project",
+      "summary": "Built-in concise, explanatory, learning and proactive styles, plus Markdown files in ~/.claude/output-styles and a trusted project’s .claude/output-styles, listed and read on demand by outputStyles.list and outputStyles.get. A later source wins a name (project over user over built-in); a broken or empty file and an untrusted project are noted instead of silently missing, and the queries reach the CLI, MCP, agents and the palette from one exposure.",
+      "surfaces": ["agent", "mcp"],
+      "operations": ["outputStyles.list", "outputStyles.get"],
+      "settings": ["output-styles.style"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/output-styles/test/output-styles.test.ts",
+          "test": "lists built-in, user and project styles with project winning a name, and reads one with its body"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/output-styles/test/output-styles.test.ts",
+          "test": "reads project styles only when the runtime trusts the project, and says why it skipped them"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/output-styles/test/output-styles.test.ts",
+          "test": "falls back to the file name and first line without front matter, and skips an empty body with a note"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/output-styles/test/output-styles.test.ts",
+          "test": "exposes both queries to the CLI, MCP and the palette"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/output-styles/test/output-styles.test.ts",
+          "test": "is off by default and its style setting accepts a name or nothing"
+        }
+      ]
+    },
+    {
+      "id": "apply",
+      "title": "The picked style changes how every turn writes",
+      "summary": "`output-styles.style` names the style to use. Its body joins the agent’s system prompt as one Contributed document on instructions.resolve, the same seam the instructions plugin fills, so the agent loop needs no change. Empty, `none` or `default` applies no style and leaves the prompt byte for byte unchanged; an unknown name applies none and a list notes it, and a project style waits for the project’s trust.",
+      "surfaces": ["agent"],
+      "operations": [],
+      "settings": ["output-styles.style"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/output-styles/test/output-styles.test.ts",
+          "test": "joins the picked style’s body to instructions.resolve, with the project style only when trusted and unchanged"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/output-styles/test/output-styles.test.ts",
+          "test": "treats none and default as no style and notes a configured style that does not exist"
+        }
+      ]
+    }
+  ]
+}

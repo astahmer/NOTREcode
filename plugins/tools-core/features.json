@@ -4,7 +4,7 @@
     {
       "id": "modes",
       "title": "How much an agent may do without asking",
-      "summary": "`ask` waits on every change an agent makes and never on a read; `auto-edit` lets file changes run and asks for commands; `full-access` asks for nothing, tools, processes, code mode and MCP callers included. A thread setting wins over a project one, which wins over the installation default, and an agent's call is decided as the person it acts for.",
+      "summary": "`ask` waits on every change an agent makes and never on a read; `auto-edit` lets file changes run and asks for commands; `auto-review` sends each call `ask` would park to `decide.ask` (a pass runs it, a fail records the denial in the thread and refuses it) and `full-access` asks for nothing, tools, processes, code mode and MCP callers included. A thread setting wins over a project one, which wins over the installation default, and an agent's call is decided as the person it acts for.",
       "surfaces": ["agent", "mcp", "server"],
       "operations": ["approvals.getMode"],
       "settings": ["approvals.mode"],
@@ -48,7 +48,7 @@
     {
       "id": "humans-only",
       "title": "Only a person can widen the rules",
-      "summary": "`approvals.setMode` refuses a caller that is not a human, so an agent can never widen its own permissions; clearing a mode falls back to the level under it. A thread’s own mode is one of its settings and wins over its project’s; a mode that could not be saved changes nothing.",
+      "summary": "`approvals.setMode` refuses a caller that is not a human, so an agent can never widen its own permissions; clearing a mode falls back to the level under it. A thread\u2019s own mode is one of its settings and wins over its project\u2019s; a mode that could not be saved changes nothing.",
       "surfaces": ["agent", "mcp", "server"],
       "operations": ["approvals.setMode"],
       "proof": [
@@ -60,14 +60,14 @@
         {
           "kind": "unit",
           "file": "plugins/tools-core/test/approvals.test.ts",
-          "test": "a thread’s kept mode wins over its project, and one that could not be written changes nothing"
+          "test": "a thread\u2019s kept mode wins over its project, and one that could not be written changes nothing"
         }
       ]
     },
     {
       "id": "composer-mode",
       "title": "The approval mode, read and changed where the message is written",
-      "summary": "A chip in the composer names the mode this thread runs in; its menu holds the three modes with what each lets run, where the mode comes from, and the way back to the inherited one. Full access asks once more before it is written. A new thread names the mode it will get and a pick there is a draft, written on the thread its first message creates before that turn starts. On a phone or in a half pane an open thread folds the chip into the composer's ⋯ menu, which opens the Approval mode panel. A turn that already runs in a CLI keeps the mode it started with.",
+      "summary": "A chip in the composer names the mode this thread runs in; its menu holds the three modes with what each lets run, where the mode comes from, and the way back to the inherited one. Full access asks once more before it is written. A new thread names the mode it will get and a pick there is a draft, written on the thread its first message creates before that turn starts. On a phone or in a half pane an open thread folds the chip into the composer's \u22ef menu, which opens the Approval mode panel. A turn that already runs in a CLI keeps the mode it started with.",
       "surfaces": ["web"],
       "operations": ["approvals.getMode", "approvals.setMode"],
       "proof": [
@@ -84,7 +84,7 @@
         {
           "kind": "system",
           "file": "plugins/tools-core/test/approval-mode-chip.system.test.ts",
-          "test": "changes the thread’s mode from the message row at 1280, and from ⋯ at 390"
+          "test": "changes the thread\u2019s mode from the message row at 1280, and from \u22ef at 390"
         },
         {
           "kind": "screenshot",
@@ -171,7 +171,7 @@
     {
       "id": "files-panel",
       "title": "Browse, read and edit the thread's files in a panel",
-      "summary": "The thread's checkout beside the conversation, laid out like GitHub's code view and VS Code: the tree in a column beside the file (one at a time in a narrow pane or on a phone, with Back), breadcrumbs whose folders reveal themselves in the tree, and Go to file at the top of the tree (⌘P, ranked paths of the thread, `path:42` and `:42` for a line). The file opens with line numbers and syntax colours; clicking a number selects the line in the panel's address. ⌘F finds in the file (every match marked, `n of m`, Enter / ⇧Enter). What the thread changed against its base shows as status letters in the tree, gutter bars and a removed-lines wedge, `+N −M` that draws the change inline, and a changed-files filter; without the reviews plugin those marks are simply absent. Edit keeps the same view with a text box over the coloured lines; Save (⌘S) writes it, and when an agent changed the file since, Save writes nothing and offers Reload or Overwrite. A person who may comment but not send leaves comments on the lines for the people of the thread. Two Files panels keep their own tree, file and line. On this machine, right-click a file or folder, press Shift+F10 or use its menu to open it in an installed editor or show it in the file manager. The button beside Edit opens the file in the preferred editor.",
+      "summary": "The thread's checkout beside the conversation, laid out like GitHub's code view and VS Code: the tree in a column beside the file (one at a time in a narrow pane or on a phone, with Back), breadcrumbs whose folders reveal themselves in the tree, and Go to file at the top of the tree (\u2318P, ranked paths of the thread, `path:42` and `:42` for a line). The file opens with line numbers and syntax colours; clicking a number selects the line in the panel's address. \u2318F finds in the file (every match marked, `n of m`, Enter / \u21e7Enter). What the thread changed against its base shows as status letters in the tree, gutter bars and a removed-lines wedge, `+N \u2212M` that draws the change inline, and a changed-files filter; without the reviews plugin those marks are simply absent. Edit keeps the same view with a text box over the coloured lines; Save (\u2318S) writes it, and when an agent changed the file since, Save writes nothing and offers Reload or Overwrite. A person who may comment but not send leaves comments on the lines for the people of the thread. Two Files panels keep their own tree, file and line. On this machine, right-click a file or folder, press Shift+F10 or use its menu to open it in an installed editor or show it in the file manager. The button beside Edit opens the file in the preferred editor.",
       "surfaces": ["web", "server"],
       "operations": ["fs.list", "fs.readText", "fs.write", "fs.readImage", "fs.checkImages", "fs.watch", "fs.mentions", "fs.reveal"],
       "proof": [
@@ -188,17 +188,17 @@
         {
           "kind": "unit",
           "file": "plugins/tools-core/test/fs-browse.test.ts",
-          "test": "a page read never hands the named thread’s agent a receipt for a blind write"
+          "test": "a page read never hands the named thread\u2019s agent a receipt for a blind write"
         },
         {
           "kind": "unit",
           "file": "plugins/tools-core/test/fs-browse.test.ts",
-          "test": "ranks paths in the named thread’s workspace for a call without a thread, never for an agent in another thread"
+          "test": "ranks paths in the named thread\u2019s workspace for a call without a thread, never for an agent in another thread"
         },
         {
           "kind": "unit",
           "file": "plugins/tools-core/test/files-panel.effect.test.ts",
-          "test": "two panels keep their own state: opening a file in one leaves the other’s tree and file alone"
+          "test": "two panels keep their own state: opening a file in one leaves the other\u2019s tree and file alone"
         },
         {
           "kind": "unit",
@@ -208,12 +208,12 @@
         {
           "kind": "unit",
           "file": "plugins/tools-core/test/files-panel.effect.test.ts",
-          "test": "goes to a file by name with ⌘P: ranked paths of the thread, arrow keys, Enter opens it at the line typed"
+          "test": "goes to a file by name with \u2318P: ranked paths of the thread, arrow keys, Enter opens it at the line typed"
         },
         {
           "kind": "unit",
           "file": "plugins/tools-core/test/files-panel.effect.test.ts",
-          "test": "finds in the open file with ⌘F: marks every match, counts them, steps and wraps with Enter and ⇧Enter"
+          "test": "finds in the open file with \u2318F: marks every match, counts them, steps and wraps with Enter and \u21e7Enter"
         },
         {
           "kind": "unit",
@@ -228,12 +228,12 @@
         {
           "kind": "unit",
           "file": "plugins/tools-core/test/files-panel.effect.test.ts",
-          "test": "edits in place over the drawn lines, saves with ⌘S, and offers Reload or Overwrite when an agent changed the file since"
+          "test": "edits in place over the drawn lines, saves with \u2318S, and offers Reload or Overwrite when an agent changed the file since"
         },
         {
           "kind": "unit",
           "file": "plugins/tools-core/test/files-text.test.ts",
-          "test": "places a change’s added lines and deleted runs on the file as it is now"
+          "test": "places a change\u2019s added lines and deleted runs on the file as it is now"
         },
         {
           "kind": "system",
@@ -316,7 +316,7 @@
     },
     {
       "id": "working-folder",
-      "title": "File tools work in the thread’s folder",
+      "title": "File tools work in the thread\u2019s folder",
       "summary": "A thread started in a folder runs its file tools in that folder; a thread with a label or no project cannot read the installation root, and its error names the command that sets a folder.",
       "surfaces": [],
       "operations": [],
@@ -375,7 +375,7 @@
     {
       "id": "download-files",
       "title": "Download a file the conversation names or Files shows",
-      "summary": "An archive, installer, document or media path an answer names downloads on click through the browser's own download (VS Code's explorer Download…, GitHub's Download raw file); Files has a Download button in the file bar and on a binary file, and a path chip lists Download. The link is valid five minutes and streams the file in chunks, so size is no limit. A folder is refused with a hint to ask for an archive, `.env` files and hidden folders at the top of home stay closed, and outside the workspace only the owner downloads.",
+      "summary": "An archive, installer, document or media path an answer names downloads on click through the browser's own download (VS Code's explorer Download\u2026, GitHub's Download raw file); Files has a Download button in the file bar and on a binary file, and a path chip lists Download. The link is valid five minutes and streams the file in chunks, so size is no limit. A folder is refused with a hint to ask for an archive, `.env` files and hidden folders at the top of home stay closed, and outside the workspace only the owner downloads.",
       "surfaces": ["web", "server"],
       "operations": ["fs.download", "fs.downloadBytes"],
       "proof": [
@@ -427,6 +427,77 @@
           "recordings": []
         }
       }
+    },
+    {
+      "id": "auto-review-cycle",
+      "title": "Auto-review, one retry, and the permission cycle",
+      "summary": "`approvals.cycleMode` moves the approval mode (or the contributed `plan` step) one entry along `approvals.cycle`; `approvals.autoReview.enabled` adds `auto-review`, where `decide.ask` reviews each call that would ask, a pass runs it, and a fail is recorded in the thread as an `approvals.denial` data part and refused. `approvals.retryDenied` allows exactly one retry of a recent denial. `approvals.cycleFullAccess` decides whether `full-access` joins the cycle. Shift+Tab in the REPL and the web composer's `/permissions` call it, and the approval mode is a status item on every status bar.",
+      "surfaces": ["cli", "agent", "mcp", "server"],
+      "operations": ["approvals.cycleMode", "approvals.cycleSteps", "approvals.retryDenied"],
+      "settings": ["approvals.cycle", "approvals.cycleFullAccess", "approvals.autoReview.enabled"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/tools-core/test/auto-review.test.ts",
+          "test": "auto-review runs a call the judge passes, and only when the mode is chosen and enabled"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tools-core/test/auto-review.test.ts",
+          "test": "auto-review refuses a call the judge fails, records the denial in the thread as data, and lets one retry run"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tools-core/test/auto-review.test.ts",
+          "test": "auto-review parks the call when the judge abstains or no judge is loaded"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tools-core/test/auto-review.test.ts",
+          "test": "the cycle walks ask, auto-edit, plan and auto-review only when enabled and contributed; full-access follows started-with"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tools-core/test/ui-contributions.test.ts",
+          "test": "reach ui.contributions once each: the palette\u2019s Files tab, the @ files source, Go to file, Show in Finder and the folder ask"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/tools-core/artifacts/auto-review-cycle.txt"
+        }
+      ],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/tools-core/artifacts/auto-review-cycle.txt"]
+        }
+      }
+    },
+    {
+      "id": "permission-presets",
+      "title": "Permission presets",
+      "summary": "`approvals.presets` holds the named permission presets as data: each pairs Codex's two axes (`sandboxMode`: read-only, workspace-write, danger-full-access; `approvalPolicy`: untrusted, on-request, never) with the NOTREcode approval mode it applies. The default list is Read Only (ask), Auto (auto-edit) and Full Access (full-access). `approvals.listPresets` lists them with the active one and `approvals.setPreset` switches a thread or project to one; the TUI `/approvals` screen lists them and applies the picked one. Switching a preset changes the approval mode; the OS sandbox itself is not preset-switched (tools-core's `tools.sandbox` enforces it for `shell.run`, and compute-microvm offers VM isolation).",
+      "surfaces": ["agent", "mcp", "server"],
+      "operations": ["approvals.listPresets", "approvals.setPreset"],
+      "settings": ["approvals.presets"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/tools-core/test/permission-presets.test.ts",
+          "test": "lists the three Codex presets as data with both axes and the approval mode each maps to"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tools-core/test/permission-presets.test.ts",
+          "test": "a person switches a thread or project to a preset, an agent cannot, and an unknown preset is refused"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tools-core/test/permission-presets.test.ts",
+          "test": "the TUI permissions screen lists the presets, marks the active one and applies a picked one to the thread"
+        }
+      ]
     }
   ]
 }

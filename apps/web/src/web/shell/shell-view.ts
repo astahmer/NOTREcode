@@ -422,7 +422,7 @@ export const makeShellView = (options: ShellViewOptions) => {
     const key = `${options.panel}:${options.threadId}`
     const item = model.threads[options.panel]
     const input = { threadId: options.threadId }
-    const when = { context: contextPlace({ shown: item?.contextShown ?? true, open: model.contextColumn.open }) }
+    const when = { context: contextPlace({ shown: item?.contextShown ?? true, open: ShellRead.contextColumnDrawn(model.contextColumn, model.contextColumnStartsFolded).open }) }
     return h.div
       .style({ display: 'contents' })
       .children(
@@ -459,7 +459,7 @@ export const makeShellView = (options: ShellViewOptions) => {
     }
     const isCurrent = model.currentPanel === '' || model.threads[model.currentPanel] === item
     // Where the context column stands (one home per fact): the header and the dock draw what it shows only where it does not.
-    const context = contextPlace({ shown: item.contextShown, open: model.contextColumn.open })
+    const context = contextPlace({ shown: item.contextShown, open: ShellRead.contextColumnDrawn(model.contextColumn, model.contextColumnStartsFolded).open })
     // The plan's step line gives way to the column's Plan card while it is on screen: its `when` reads `context`, which
     // stays out of the items' params, so folding the column mounts none of them again.
     // An open thread's settings leave the card's row for the meter line on a wide page (`threadControls`).
@@ -572,7 +572,7 @@ export const makeShellView = (options: ShellViewOptions) => {
           : slot(h, model, { name: shellSlots.threadHeaderLead, input: { threadId }, when: { context }, key: `${panel}:${threadId}`, part: 'shown' }),
       // The column's place, from this device's fold and before any card answers: the panel draws its box (320 px, or the
       // 40 px toggle) on the first paint, so the cards' read never moves the conversation beside it.
-      contextColumn: ShellRead.contextColumnPlace(model.contextColumn),
+      contextColumn: ShellRead.contextColumnPlace(ShellRead.contextColumnDrawn(model.contextColumn, model.contextColumnStartsFolded)),
       contextWidth: ShellRead.contextColumnWidth(model.contextColumn),
       // The context column and its phone strip: what a card asks (its fold, a row's command) runs as the palette runs it.
       context: (part: 'column' | 'strip'): Content | null =>
@@ -585,7 +585,7 @@ export const makeShellView = (options: ShellViewOptions) => {
                 part,
                 threadId,
                 since: threadView.seen.thread === threadId ? threadView.seen.at : null,
-                open: model.contextColumn.open,
+                open: ShellRead.contextColumnDrawn(model.contextColumn, model.contextColumnStartsFolded).open,
                 folds: model.contextColumn.cards,
                 width: ShellRead.contextColumnWidth(model.contextColumn),
                 phone: model.panels.phone,

@@ -34,11 +34,16 @@ export interface PlanInput {
   readonly current: CurrentSettings
 }
 
-const modes = ['ask', 'auto-edit', 'full-access'] as const
+const modes = ['ask', 'auto-edit', 'auto-review', 'full-access'] as const
 type ApprovalMode = (typeof modes)[number]
 
 /** Looser modes rank higher; `full-auto` is `full-access` with a different name. */
-const rankOf = (mode: string): number => (mode === 'full-access' || mode === 'full-auto' ? 2 : mode === 'auto-edit' ? 1 : 0)
+const rankOf = (mode: string): number => {
+  if (mode === 'full-access' || mode === 'full-auto') return 3
+  if (mode === 'auto-review') return 2
+  if (mode === 'auto-edit') return 1
+  return 0
+}
 
 const serverNames = /^[a-z0-9][a-z0-9_-]{0,31}$/u
 
@@ -343,6 +348,7 @@ interface PlannedTransport {
   readonly secrets: ReadonlyArray<string>
 }
 
+/** The mcp server transport a harness file describes, with every environment or header value a `secret:ALIAS` reference. */
 const transportInput = (name: string, transport: HarnessTransport): PlannedTransport => {
   if (transport.kind === 'stdio') {
     const secrets = transport.envKeys.map(key => secretAlias(name, key))
@@ -460,6 +466,11 @@ const reasonOfServer = (status: ImportStatus, bearer: string | null): string | n
   if (status === 'same') return bearer ?? 'an MCP server with the same transport is already configured'
   if (status === 'differs') return bearer ?? 'importing replaces this server configuration and uses all its tools without resource subscriptions'
   return bearer
+}
+
+/** The `mcp.servers.add` transport a harness file's server maps to, shared with the mcp plugin's project `.mcp.json` loader. */
+export class PlannedTransports {
+  static readonly fromHarness = transportInput
 }
 
 /** Everything importing `settings` would do, in a stable order: MCP servers, deny rules, approval mode, model. */

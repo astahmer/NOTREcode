@@ -3,13 +3,14 @@ import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import { InstallationDirectories } from '@notrecode/runtime-contracts/installation-directories'
 import { type Migration, migrate } from '@notrecode/storage'
 import { Clock, Effect, FileSystem, Path, Schema } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import { type ExternalHooksSettings, HooksFailure, hooksApprove, hooksHistory, hooksList, hooksRevoke, operations } from './contracts.ts'
 import { ClaudeHooks, HooksFile, unsupportedEvents } from './format.ts'
-import { type ActiveHook, HookContributions, type HistoryEntry, type HookRuntime } from './hooks.ts'
+import { type ActiveHook, approvalWaitOperations, HookContributions, type HistoryEntry, type HookRuntime } from './hooks.ts'
 import { runHook } from './runner.ts'
 
 export interface ExternalHooksPluginOptions {
@@ -18,6 +19,8 @@ export interface ExternalHooksPluginOptions {
   readonly project: string | null
   readonly projectTrusted?: Effect.Effect<boolean>
   readonly settings?: ExternalHooksSettings
+  /** Claude Code's home (`~/.claude`, or `$CLAUDE_CONFIG_DIR`). Default: resolved from the environment. `null`: no user file. */
+  readonly claudeHome?: string | null
 }
 
 const migrations: ReadonlyArray<Migration> = [
@@ -33,7 +36,7 @@ interface FileSpec {
   readonly path: string
   /** Handlers already decoded (the `hooks` setting) instead of a file to read. */
   readonly inline?: HooksFile
-  readonly scope: 'installation' | 'project'
+  readonly scope: 'installation' | 'project' | 'user'
   /** The installation's own `hooks.json` is written by the person who runs notrecode: its handlers need no approval. */
   readonly preapproved: boolean
 }
@@ -47,7 +50,7 @@ interface Listed {
   readonly async: boolean
   readonly onFailure: 'continue' | 'block'
   readonly source: string
-  readonly scope: 'installation' | 'project'
+  readonly scope: 'installation' | 'project' | 'user'
   readonly status: 'active' | 'pending' | 'unsupported' | 'untrusted'
   readonly why?: string
 }
@@ -148,6 +151,20 @@ export const externalHooksPlugin = (options: ExternalHooksPluginOptions) => {
         const names = (yield* fs.readDirectory(directory).pipe(Effect.orElseSucceed(() => []))).filter(name => name.endsWith('.json')).sort()
         for (const name of names) files.push({ path: path.join(directory, name), scope: 'installation', preapproved: false })
       }
+      if (kinds.has('claude')) {
+        const claudeHome =
+          options.claudeHome !== undefined
+            ? options.claudeHome
+            : yield* Effect.gen(function* () {
+                const env = yield* InstallationDirectories.environment
+                // Claude Code's home is `$CLAUDE_CONFIG_DIR`, else `$HOME/.claude` (`USERPROFILE` on Windows): the layout
+                // family does not change it, so it is read without asking the host for its platform.
+
+                return InstallationDirectories.harnessesOf({ env, platform: 'linux', path }).claude ?? null
+              }).pipe(Effect.orElseSucceed(() => null))
+        // Claude Code reads one user-level file, `~/.claude/settings.json`; `settings.local.json` is project-only.
+        if (claudeHome !== null) files.push({ path: path.join(claudeHome, 'settings.json'), scope: 'user', preapproved: false })
+      }
       if (options.project !== null) {
         if (kinds.has('notrecode')) files.push({ path: path.join(options.project, '.notrecode', 'hooks.json'), scope: 'project', preapproved: false })
         if (kinds.has('claude'))
@@ -195,7 +212,7 @@ export const externalHooksPlugin = (options: ExternalHooksPluginOptions) => {
           continue
         }
         sources.push({ path: file.path, loaded: true })
-        for (const [event, groups] of Object.entries(entry.hooks.hooks)) {
+        for (const [event, groups] of Object.entries(entry.hooks.hooks ?? {})) {
           for (const group of groups) {
             for (const handler of group.hooks) {
               const matcher = group.matcher ?? ''
@@ -212,12 +229,16 @@ export const externalHooksPlugin = (options: ExternalHooksPluginOptions) => {
                 source: file.path,
                 scope: file.scope,
               }
-              if (handler.type !== 'command' || command === '') {
+              if (handler.type !== 'command') {
                 listed.push({
                   ...base,
                   status: 'unsupported',
-                  why: `a "${handler.type}" handler runs inside Claude Code (a model or an agent); notrecode runs command handlers`,
+                  why: `a "${handler.type}" handler is not run: notrecode runs command handlers only (HTTP, MCP-tool, prompt and agent handlers stay unsupported)`,
                 })
+                continue
+              }
+              if (command === '') {
+                listed.push({ ...base, status: 'unsupported', why: 'a command handler has no command' })
                 continue
               }
               if (!ClaudeHooks.isHookEvent(event)) {
@@ -282,9 +303,13 @@ export const externalHooksPlugin = (options: ExternalHooksPluginOptions) => {
           case 'SessionEnd':
             return loaded.filter(id => id === 'threads.archive')
           case 'Stop':
+          case 'SubagentStop':
             return loaded.filter(id => id === 'agent.stopCheck')
+          case 'PreCompact':
           case 'PostCompact':
             return loaded.filter(id => id === 'context.compact')
+          case 'Notification':
+            return loaded.filter(id => id === 'questions.ask' || approvalWaitOperations.includes(id))
         }
       }
 

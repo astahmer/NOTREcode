@@ -225,8 +225,10 @@ const screenHints = (model: Model): ReadonlyArray<KeyHint> => {
 const overlayHints = (model: Model): ReadonlyArray<KeyHint> =>
   Match.valueTags(model.overlay, {
     None: (): ReadonlyArray<KeyHint> => [],
+    ModelMenu: () => [hint(keys.escape, 'cancel'), hint(keys.enter, 'save'), hint(keys.upDown, 'move'), hint(keys.leftRight, 'effort')],
     Palette: () => [hint(keys.escape, 'close'), hint(keys.enter, 'run'), hint(keys.upDown, 'move'), hint(keys.tab, 'move')],
     Picker: () => [hint(keys.escape, 'close'), hint(keys.enter, 'choose'), hint(keys.upDown, 'move'), hint(keys.tab, 'move')],
+    StatusLinePicker: () => [hint(keys.escape, 'close'), hint(keys.enter, 'save'), hint('space', 'toggle'), hint(keys.upDown, 'move')],
     Dialog: () => [hint(keys.tab, 'next'), hint(keys.enter, 'press'), hint('1-3', 'pick'), hint(keys.escape, 'cancel')],
     Help: () => [hint(keys.escape, 'close'), hint(keys.leftRight, 'page'), hint('c a', 'here, context')],
     OpForm: overlay => [hint(keys.escape, 'close'), hint(keys.enter, overlay.confirming ? 'run it' : 'run')],
@@ -287,7 +289,7 @@ const hintsOf = (model: Model, context: KeyContext = contextOf(model)): Readonly
 }
 
 /** Moving a list's selection is what the list is for; its footer says how to leave it, not how to scroll it. */
-const listedOverlay = (model: Model) => model.overlay._tag === 'Palette' || model.overlay._tag === 'Picker'
+const listedOverlay = (model: Model) => model.overlay._tag === 'Palette' || model.overlay._tag === 'Picker' || model.overlay._tag === 'StatusLinePicker'
 
 /** The footer's hints at `width` columns: whole groups only, in priority order, so `enter send` never splits. */
 const footerHints = (model: Model, width: number): ReadonlyArray<KeyHint> => {

@@ -136,6 +136,14 @@ const styles = {
     ':is([data-phone-header="project"], [data-new-page-choosers]) &': {
       '&[data-quiet-placeholder][data-empty="true"]::before': { content: 'attr(data-quiet-placeholder)' },
     },
+    // A setting's own idle line (`web.composerPlaceholder`) in place of the hints, while nothing runs.
+    ':root[data-composer-placeholder] &': {
+      '&[data-quiet-placeholder][data-empty="true"]::before': { content: 'var(--notre-composer-placeholder)' },
+    },
+    // An empty new thread's own line (`web.newThreadPlaceholder`): a task to start from, where nothing was said yet.
+    ':root[data-new-thread-placeholder] [data-thread-empty="true"] &': {
+      '&[data-quiet-placeholder][data-empty="true"]::before': { content: 'var(--notre-new-thread-placeholder)' },
+    },
     // Focus panel's idle composer is one row, whatever height the field was dragged to.
     '[data-wb-focus] [data-part="composer-card"]:not(:focus-within):not(:has([data-holds-draft])) &': { minHeight: '44px' },
     // Its line sits in the middle of that row on a phone too, and stays there when the field opens.

@@ -47,6 +47,44 @@
           "kind": "unit",
           "file": "plugins/cli-repl/test/prompt-before-boot.test.ts",
           "test": "a REPL left at its first prompt starts the boot only after the prompt shows"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/cli-repl/test/line-editor.test.ts",
+          "test": "Shift+Tab asks to cycle the approval mode while Tab still completes"
+        }
+      ]
+    },
+    {
+      "id": "slash-commands",
+      "title": "One slash table and alias setting for the REPL and the TUI",
+      "summary": "Both terminals read the same command table (`@notrecode/cli-plugin/slash-commands`) and the one `cli-repl.aliases` setting (empty by default: today's names only, a pack turns Claude Code names on). `/clear`, `/resume`, `/effort`, `/permissions`, `/hooks`, `/agents`, `/export`, `/memory` and `/doctor` call the operations that already exist (`threads.get/list`, `models.route.get/set`, `approvals.getMode`, `policies.list`, `hooks.list`, `agentPresets.list`, `threads.export`, `instructions.list`, `installation.doctor`); `/help` lists every command with one line, and an unknown command gets a did-you-mean. `/init` is left out: no operation exists for it.",
+      "surfaces": ["cli"],
+      "operations": [
+        "threads.list",
+        "threads.get",
+        "messages.list",
+        "models.route.get",
+        "models.route.set",
+        "approvals.getMode",
+        "policies.list",
+        "hooks.list",
+        "agentPresets.list",
+        "threads.export",
+        "instructions.list",
+        "installation.doctor"
+      ],
+      "settings": ["cli-repl.aliases"],
+      "evidence": {"cli": {"scenes": [], "screenshots": [], "recordings": ["plugins/cli-repl/artifacts/slash-commands.txt"]}},
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/cli-repl/test/slash-commands.test.ts",
+          "test": "each new command calls its operation, the alias reaches /usage, and unknown names get did-you-mean"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/cli-repl/artifacts/slash-commands.txt"
         }
       ]
     }

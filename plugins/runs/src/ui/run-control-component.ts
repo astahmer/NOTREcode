@@ -1,8 +1,8 @@
-import { Mount, Subscription, UiSchema, View } from '@effect/ui'
+import { Component, Mount, Subscription, UiSchema, View } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { RunWaits } from '../contracts.ts'
 import { RunReason } from '../run-control.ts'
-import { Clock, Schedule, Schema, Stream } from 'effect'
+import { Clock, Effect, Schedule, Schema, Stream } from 'effect'
 import { classes, inlineError, srOnly } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { fleetHostOf } from '@notrecode/web-plugin/fleet-link'
@@ -22,6 +22,7 @@ import { RunControlFacts, runControlChannels, type WaitingQuestion } from '@notr
 import { composerAnswers } from '@notrecode/web-plugin/composer-answers'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { longValue, shortFirst } from './long-value.ts'
+import { PageLooks } from '@notrecode/web-plugin/page-looks'
 
 /** What the run control part calls only once the card is drawn: a held run's buttons, and the name on a receipt. */
 export { CardCalls } from './card-calls.ts'
@@ -66,6 +67,8 @@ export const RunControlMessage = UiSchema.TaggedEnum({
   ClickedChoice: { label: Schema.String },
   /** A number key: the choice in that place, from 0. */
   PressedNumber: { index: Schema.Number },
+  /** A number key on the stacked answers (`approval-list` look): the answer in that place, the primary one first, from 0. */
+  PressedAnswer: { index: Schema.Number },
   /** Send: the picked choices answer the question. */
   ClickedSend: {},
   /** A second passed while a wait counts down: the line says the new time left. */
@@ -132,6 +135,10 @@ const RunControlModel = Schema.Struct({
   registry: Schema.Number,
   /** Why the person turns the call down, typed under the answers: Reject sends it to the agent (Orca's deny with words). */
   rejectReason: Schema.String,
+  /** The reason field is open: under the `approval-list` look it waits for a first Reject, the other looks always show it. */
+  reasonOpen: Schema.Boolean,
+  /** The page wears the `approval-list` look (`web.looks`): the answers stack primary first with keys, the reason waits. */
+  listed: Schema.Boolean,
 })
 
 /** Explained and counting down: the wait the card ticks once a second for (`RunWaits.line`). */
@@ -613,6 +620,30 @@ const choose = <S extends { emit(event: typeof RunControlEvents.Type): S }>(
   return $.set({ ...$.model, picked: picked.includes(label) ? picked.filter(each => each !== label) : [...picked, label] })
 }
 
+/** Puts the caret in the reason field the first Reject opened (`approval-list`), as soon as it draws. */
+export const FocusRejectReason = Mount.make('FocusRejectReason', { args: {} }, (node: Element) =>
+  Effect.sync(() => {
+    if (node instanceof HTMLInputElement) node.focus()
+    return Component.noop
+  }),
+)
+
+/** One call (no batch) that may be allowed for the rest of the thread: the stacked answers offer that row too. */
+const offersThreadOf = (model: typeof RunControlModel.Type) => model.pendingApproval?.request?.once !== true
+
+/**
+ * Reject with the words typed. Under the `approval-list` look the first Reject with nothing typed opens the field
+ * instead, so a no can say why without the field sitting under every approval; the next Reject sends.
+ */
+const reject = <S extends { emit(event: typeof RunControlEvents.Type): S }>($: {
+  readonly model: typeof RunControlModel.Type
+  set(model: typeof RunControlModel.Type): S
+}): S => {
+  if ($.model.pendingApproval === null || $.model.answering) return $.set($.model)
+  if ($.model.listed && !$.model.reasonOpen && $.model.rejectReason.trim() === '') return $.set({ ...$.model, reasonOpen: true })
+  return $.set($.model).emit(RunControlEvents.Reject({ reason: $.model.rejectReason.trim() }))
+}
+
 export const RunControl = RunControlDef.make({
   init: $ => {
     const facts = runControlChannels.of($.props.panel).current()
@@ -627,6 +658,8 @@ export const RunControl = RunControlDef.make({
       composerTyping: answer.typing,
       registry: pageSlots.version(),
       rejectReason: '',
+      reasonOpen: false,
+      listed: PageLooks.wears('approval-list'),
     })
   },
   subscriptions: $ => [
@@ -657,6 +690,8 @@ export const RunControl = RunControlDef.make({
         registry: $.model.registry,
         // Another approval starts with an empty reason; the same one keeps the words being typed.
         rejectReason: facts.pendingApproval?.key === $.model.pendingApproval?.key ? $.model.rejectReason : '',
+        reasonOpen: facts.pendingApproval?.key === $.model.pendingApproval?.key && $.model.reasonOpen,
+        listed: PageLooks.wears('approval-list'),
       }),
     RegistryChanged: ($, { version }) => $.set({ ...$.model, registry: version }),
     Ticked: ($, { now }) => $.set({ ...$.model, now }),
@@ -667,7 +702,7 @@ export const RunControl = RunControlDef.make({
     ClickedTrustHeld: $ => ($.model.held === null || $.model.answering ? $ : $.emit(RunControlEvents.TrustHeld())),
     ClickedApprove: $ => ($.model.pendingApproval === null || $.model.answering ? $ : $.emit(RunControlEvents.Approve())),
     ClickedApproveForThread: $ => ($.model.pendingApproval === null || $.model.answering ? $ : $.emit(RunControlEvents.ApproveForThread())),
-    ClickedReject: $ => ($.model.pendingApproval === null || $.model.answering ? $ : $.emit(RunControlEvents.Reject({ reason: $.model.rejectReason.trim() }))),
+    ClickedReject: $ => reject($),
     TypedReason: ($, { value }) => $.set({ ...$.model, rejectReason: value }),
     ClickedRetry: $ => ($.model.state !== 'failed' || $.model.answering ? $ : $.emit(RunControlEvents.Retry())),
     ClickedDeclared: ($, { index }) => {
@@ -678,6 +713,15 @@ export const RunControl = RunControlDef.make({
     },
     ClickedChoice: ($, { label }) => choose($, label),
     PressedNumber: ($, { index }) => choose($, $.model.question?.options[index]?.label ?? ''),
+    // The stacked answers read primary first: Allow, Allow for this thread when offered, then Reject.
+    PressedAnswer: ($, { index }) => {
+      if (!$.model.listed || $.model.pendingApproval === null || $.model.answering) return $
+      const order = ['approve', ...(offersThreadOf($.model) ? ['thread'] : []), 'reject'] as const
+      const picked = order[index]
+      if (picked === 'approve') return $.emit(RunControlEvents.Approve())
+      if (picked === 'thread') return $.emit(RunControlEvents.ApproveForThread())
+      return picked === 'reject' ? reject($) : $
+    },
     // One text input while a question waits: a send under the composer's Answering chip is the own words of this answer.
     ComposerAnswered: ($, { custom, sent, typing }) => {
       if (sent === $.model.answerSent) return typing === $.model.composerTyping ? $ : $.set({ ...$.model, composerTyping: typing })
@@ -1328,17 +1372,53 @@ export const RunControl = RunControlDef.make({
     const yes = alike.length === 0 ? yesOnce : `Allow all ${alike.length + 1}`
     const no = alike.length === 0 ? 'Reject' : 'Reject all'
     const offersThread = pending.request?.once !== true && !asksCloser
+    // The `approval-list` look stacks one call's answers primary first, each with its number key (Claude Code's list).
+    const listed = facts.listed && declared === null && alike.length === 0
+    const keyOf = (place: number) => (listed ? String(place) : undefined)
     const actionButtons =
       declared === null
         ? [
-            answer(facts.rejectReason.trim() === '' ? no : `${no} with reason`, buttonClasses.secondarySm, 'reject', RunControlMessage.ClickedReject()),
+            answer(facts.rejectReason.trim() === '' ? no : `${no} with reason`, buttonClasses.secondarySm, 'reject', RunControlMessage.ClickedReject()).attr(
+              'data-key',
+              keyOf(offersThread ? 3 : 2),
+            ),
             ...(!offersThread
               ? []
-              : [answer('Allow for this thread', buttonClasses.secondarySm, 'approve-thread', RunControlMessage.ClickedApproveForThread())]),
+              : [answer('Allow for this thread', buttonClasses.secondarySm, 'approve-thread', RunControlMessage.ClickedApproveForThread()).attr('data-key', keyOf(2))]),
             // A change stays after the call, so its yes does not say "once".
-            answer(yes, buttonClasses.primarySm, 'approve', RunControlMessage.ClickedApprove(), `${yes} (⌘/Ctrl+Enter)`),
+            answer(yes, buttonClasses.primarySm, 'approve', RunControlMessage.ClickedApprove(), `${yes} (⌘/Ctrl+Enter)`).attr('data-key', keyOf(1)),
           ]
         : declaredAnswers(declared)
+    // Keyed, with the field under it: the call's preview may come in above them while a thumb is on an answer.
+    const answersLine = () => {
+      const row = h.div
+        .key('answers')
+        .class(declared !== null ? styles.declaredActions : change === undefined ? styles.actions : styles.changeActions)
+        .attr('id', id('approval-actions'))
+        .attr('data-ask-choices', listed ? '' : undefined)
+        .children(...actionButtons)
+      return listed ? row.onMount(AskNumbers({}).pipe(Mount.map(index => RunControlMessage.PressedAnswer({ index })))) : row
+    }
+    // Orca's deny with words: what the agent should do instead goes with Reject, so a no is not a dead end.
+    const reasonField = () => {
+      const field = h.input
+        .key('reject-reason')
+        .class(styles.rejectReason)
+        .attr('id', id('reject-reason'))
+        .attr('type', 'text')
+        .attr('enterkeyhint', 'send')
+        .attr('aria-label', 'Why not? Reject sends this to the agent')
+        // The rows' numbers let a no say what may run: the agent reads it and asks again for that.
+        .attr('placeholder', alike.length === 0 ? 'Why not? Reject sends this to the agent' : 'Why not? Or which to keep: “only 1 and 2”')
+        .value(facts.rejectReason)
+        .disabled(facts.answering)
+        .on('input', ({ value }) => RunControlMessage.TypedReason({ value }))
+        // Enter rejects with the words typed; an empty field leaves Enter alone.
+        .on('keydown', event =>
+          event.key === 'Enter' && !(event.meta || event.ctrl) && facts.rejectReason.trim() !== '' ? RunControlMessage.ClickedReject() : undefined,
+        )
+      return listed ? field.onMount(FocusRejectReason({})) : field
+    }
     // A batch's count and an approval keep the quiet card; a single question has the one amber edge.
     const asks = facts.asksQuestion && facts.question?.batch === undefined
     const head = h.div.class(asks ? askCard.head : styles.head).children(
@@ -1443,32 +1523,8 @@ export const RunControl = RunControlDef.make({
                               .attr('id', id('approval-scope'))
                               .class(styles.reason)
                               .children(`“Allow for this thread” covers every later “${readingName}” too, whatever it does.`),
-                          // Keyed, with the field under it: the call's preview may come in above them while a thumb is on an answer.
-                          h.div
-                            .key('answers')
-                            .class(declared !== null ? styles.declaredActions : change === undefined ? styles.actions : styles.changeActions)
-                            .attr('id', id('approval-actions'))
-                            .children(...actionButtons),
-                          // Orca's deny with words: what the agent should do instead goes with Reject, so a no is not a dead end.
-                          declared === null &&
-                            h.input
-                              .key('reject-reason')
-                              .class(styles.rejectReason)
-                              .attr('id', id('reject-reason'))
-                              .attr('type', 'text')
-                              .attr('enterkeyhint', 'send')
-                              .attr('aria-label', 'Why not? Reject sends this to the agent')
-                              // The rows' numbers let a no say what may run: the agent reads it and asks again for that.
-                              .attr('placeholder', alike.length === 0 ? 'Why not? Reject sends this to the agent' : 'Why not? Or which to keep: “only 1 and 2”')
-                              .value(facts.rejectReason)
-                              .disabled(facts.answering)
-                              .on('input', ({ value }) => RunControlMessage.TypedReason({ value }))
-                              // Enter rejects with the words typed; an empty field leaves Enter alone.
-                              .on('keydown', event =>
-                                event.key === 'Enter' && !(event.meta || event.ctrl) && facts.rejectReason.trim() !== ''
-                                  ? RunControlMessage.ClickedReject()
-                                  : undefined,
-                              ),
+                          answersLine(),
+                          declared === null && (!listed || facts.reasonOpen) && reasonField(),
                         ]),
                 ),
             ]),

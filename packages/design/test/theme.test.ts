@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@effect/vitest'
 import { semanticColors } from '../src/tokens.ts'
-import { ThemeColors, type ThemeRoles } from '../src/theme.ts'
+import { ThemeColors, themeQuietMarker, type ThemeRoles } from '../src/theme.ts'
 
 /** dshfiles' warm stone, as its generator paints it: the roles notrecode's own default came from. */
 const warmStone = {
@@ -101,6 +101,17 @@ describe('@notrecode/design theme', () => {
   it('a scheme the theme leaves out keeps the default palette there', () => {
     const css = ThemeColors.css({ id: 'night-reef', dark: warmStone.dark })
     expect(css).not.toContain('[data-scheme="light"]')
+  })
+
+  it('a quiet theme paints the identity tones in its neutral greys and carries the marker; a theme left loud keeps both off', () => {
+    const quiet = ThemeColors.css({ id: 'koi-pond', dark: warmStone.dark, quiet: true })
+    expect(quiet).toContain(themeQuietMarker)
+    for (const slot of [1, 2, 3, 4, 5, 6]) {
+      expect(quiet).toMatch(new RegExp(`--notre-color-agent-${slot}:[^;]+;--notre-color-agent-${slot}-subtle:`))
+    }
+    const loud = ThemeColors.css({ id: 'koi-pond', dark: warmStone.dark })
+    expect(loud).not.toContain(themeQuietMarker)
+    expect(loud).not.toContain('--notre-color-agent-1:')
   })
 
   it('refuses an id that would break out of the selector', () => {

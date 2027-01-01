@@ -4,6 +4,8 @@ import { loadChunk } from '@notrecode/web-plugin/chunk-load'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Density } from '@notrecode/web-plugin/density'
+import { HiddenParts } from '@notrecode/web-plugin/hidden-parts'
+import { PageLooks } from '@notrecode/web-plugin/page-looks'
 import { PhoneLook } from '@notrecode/web-plugin/phone-look'
 import { Effect, Option, Schedule, Stream } from 'effect'
 import { recording } from '../page-recorder.ts'
@@ -35,6 +37,11 @@ const settingsPlacement = followWebSettings(['web.settingsOpensIn']).pipe(
 
 /** Whether a newer build reloads the page by itself (`web.reloadOnUpdate`), followed live. */
 const reloadOnUpdate = followWebSettings(['web.reloadOnUpdate']).pipe(Stream.map(([on]) => ShellMessage.ReceivedReloadOnUpdate({ on: on === true })))
+
+/** Whether a device that kept no open or fold starts the context column folded (`web.contextColumnStartsFolded`), followed live. */
+const contextColumnStartsFolded = followWebSettings(['web.contextColumnStartsFolded']).pipe(
+  Stream.map(([folded]) => ShellMessage.ReceivedContextColumnStartsFolded({ folded: folded === true })),
+)
 
 /**
  * `web.floatingPhoneLook`, followed live. The look's chunk loads before the shell draws its dock, so the bar never shows
@@ -105,6 +112,44 @@ const clockStyle = followWebSettings(['web.clockStyle']).pipe(
   }),
 )
 
+/** `web.hiddenParts`, followed live: a browser hides what it hid last before the first read answers. */
+const hiddenParts = Stream.concat(
+  Stream.suspend(() => Stream.make([HiddenParts.remembered()])),
+  followWebSettings(['web.hiddenParts']),
+).pipe(
+  Stream.mapEffect(([value]) => HiddenParts.set(Option.getOrElse(HiddenParts.decode(value), () => []))),
+  Stream.drain,
+)
+
+/** `web.looks`, followed live like the hidden parts. */
+const looks = Stream.concat(
+  Stream.suspend(() => Stream.make([PageLooks.remembered()])),
+  followWebSettings(['web.looks']),
+).pipe(
+  Stream.mapEffect(([value]) => PageLooks.set(Option.getOrElse(PageLooks.decode(value), () => []))),
+  Stream.drain,
+)
+
+/** A line of words a setting gives the page, followed live: a browser says what it said last before the first read answers. */
+const followLine = (key: string, line: typeof PageLooks.placeholder) =>
+  Stream.concat(Stream.suspend(() => Stream.make([line.remembered()])), followWebSettings([key])).pipe(
+    Stream.mapEffect(([value]) => line.set(Option.getOrElse(line.decode(value), () => ''))),
+    Stream.drain,
+  )
+
+const composerPlaceholder = followLine('web.composerPlaceholder', PageLooks.placeholder)
+const newThreadHeading = followLine('web.newThreadHeading', PageLooks.newThreadHeading)
+const newThreadPlaceholder = followLine('web.newThreadPlaceholder', PageLooks.newThreadPlaceholder)
+
+/** `web.modeLabels`, followed live: the approval mode chip's words per mode. */
+const modeLabels = Stream.concat(
+  Stream.suspend(() => Stream.make([PageLooks.modeLabels.remembered()])),
+  followWebSettings(['web.modeLabels']),
+).pipe(
+  Stream.mapEffect(([value]) => PageLooks.modeLabels.set(Option.getOrElse(PageLooks.modeLabels.decode(value ?? {}), () => ({})))),
+  Stream.drain,
+)
+
 const recorder = followWebSettings(['web.pageFreezeRecorder']).pipe(
   Stream.switchMap(([on]) =>
     recording(on !== false).pipe(
@@ -123,9 +168,16 @@ const recorder = followWebSettings(['web.pageFreezeRecorder']).pipe(
 const pageStreams: ReadonlyArray<Stream.Stream<ShellMessage, never, KernelClient>> = [
   settingsPlacement,
   reloadOnUpdate,
+  contextColumnStartsFolded,
   phoneLook,
   density,
   clockStyle,
+  hiddenParts,
+  looks,
+  composerPlaceholder,
+  newThreadHeading,
+  newThreadPlaceholder,
+  modeLabels,
   recorder,
 ]
 

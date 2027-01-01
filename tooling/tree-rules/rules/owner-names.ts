@@ -3,8 +3,8 @@ import { treeRule } from '../rule.ts'
 
 /**
  * The repository is public: nothing shipped may name the maintainer's accounts, machines or home directory. This
- * guard reads what a build ships and what a person copies — each workspace's `src` and `ui`, and the skills under
- * `packs/notrecode-skills/skills` — and refuses the identifiers that only ever meant one person's setup. Test fixtures, artifacts,
+ * guard reads what a build ships and what a person copies — each workspace's `src` and `ui`, the skills under
+ * `packs/notrecode-skills/skills` and the shipped NOTREcodex and NOTREclaude packs — and refuses the identifiers that only ever meant one person's setup. Test fixtures, artifacts,
  * plans and research notes are out of its reach on purpose: they are evidence of a run, not a default anyone inherits.
  *
  * Add an identifier here only when it is a personal account or machine. The project's own repository identity
@@ -37,8 +37,8 @@ const namesAPerson = (text: string) => (text.match(words) ?? []).some(word => pe
 
 const scannedExtensions = /\.(?:ts|tsx|js|jsx|json|sh|md)$/u
 
-/** `src` is what a build runs, `ui` the browser half a web plugin ships, and the skills are what every installation gets. */
-const shipped = /^(?:(?:apps|packages|plugins)\/[^/]+\/(?:src|ui)|packs\/notrecode-skills\/skills)\//u
+/** `src` is what a build runs, `ui` the browser half a web plugin ships, and the packs are what every installation gets. */
+const shipped = /^(?:(?:apps|packages|plugins)\/[^/]+\/(?:src|ui)|packs\/notrecode-skills\/skills|packs\/notrecodex|packs\/notreclaude)\//u
 
 /** Tests, recorded evidence and notes below a shipped directory. */
 const evidence = /\/(?:test|tests|artifacts|fixtures|bench|plans|verification|docs)\//u

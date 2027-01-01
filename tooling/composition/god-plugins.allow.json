@@ -653,6 +653,18 @@
       "verdict": "keep",
       "concerns": ["shared panel values, their kinds and what the agent hears of them"],
       "reason": "Every write, by a person, a page or an agent, goes through one path that checks the kind's limits and conditions inside the store's transaction, and the agent's notices are one read of that same store. The panels that use it (pages, boards, cards) live in their own plugins and declare kinds as data, so no part here has a second implementation."
+    },
+    {
+      "plugin": "plugins/policies",
+      "verdict": "keep",
+      "concerns": ["permission policies and their store", "Claude Code permission settings reader", "Policies panel"],
+      "reason": "One decision path over one store: configured, saved and Claude Code settings policies are read into the same rows, evaluated by the same deny-ask-allow match, and drawn and edited by one panel. Splitting the Claude reader out would still hand the same policy rows to the same panel and store."
+    },
+    {
+      "plugin": "plugins/external-hooks",
+      "verdict": "keep",
+      "concerns": ["Claude Code and Codex hook file readers", "hook handler approval and execution"],
+      "reason": "Hooks are one record from the file they are read from to the command the matcher runs: the reader produces the handlers, the store pins their approval to their content, and the runner executes that same handler. Splitting the reader out would leave the runner depending on its exact parsed shape."
     }
   ]
 }

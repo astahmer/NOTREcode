@@ -724,7 +724,7 @@ const fixWord = (model: McpServersModel, row: ServerRow, fix: ServerProblem['fix
 
 /** Nothing for a server that works or is off: only a person's problem earns a button beside the switch. */
 const fixOf = (h: H, model: McpServersModel, row: ServerRow) =>
-  !row.enabled || row.state === 'connected' || row.problem === null
+  row.source === 'project' || !row.enabled || row.state === 'connected' || row.problem === null
     ? []
     : Button(h, {
         props: { type: 'button', disabled: model.busy || (row.problem.fix === 'sign-in' && signingIn(model)) },
@@ -824,16 +824,18 @@ const detailsView = McpServersDef.fragment((h, model: McpServersModel, row: Serv
         h.dd.class(styles.targetLine).attr('tabindex', '0').attr('aria-label', row.target).attr('data-tip', row.target).children(row.target),
         row.serverInfo === null ? [] : [h.dt.children('Server'), h.dd.children(`${row.serverInfo.name} ${row.serverInfo.version}`)],
       ),
-      h.div.class(styles.detailsFoot).children(
-        Button(h, { props: { type: 'button', disabled: model.busy }, onPress: McpServersMessage.ClickedEdit({ name: row.name }) })
-          .attr('data-mcp-action', 'edit')
-          .class(classes(buttonClasses.secondarySm, phoneTargets))
-          .children('Edit'),
-        Button(h, { props: { type: 'button', disabled: model.busy }, onPress: McpServersMessage.ClickedRemove({ name: row.name }) })
-          .attr('data-mcp-action', 'remove')
-          .class(classes(buttonClasses.ghost, styles.remove, phoneTargets))
-          .children('Remove'),
-      ),
+      row.source === 'project'
+        ? []
+        : h.div.class(styles.detailsFoot).children(
+            Button(h, { props: { type: 'button', disabled: model.busy }, onPress: McpServersMessage.ClickedEdit({ name: row.name }) })
+              .attr('data-mcp-action', 'edit')
+              .class(classes(buttonClasses.secondarySm, phoneTargets))
+              .children('Edit'),
+            Button(h, { props: { type: 'button', disabled: model.busy }, onPress: McpServersMessage.ClickedRemove({ name: row.name }) })
+              .attr('data-mcp-action', 'remove')
+              .class(classes(buttonClasses.ghost, styles.remove, phoneTargets))
+              .children('Remove'),
+          ),
     )
 })
 
@@ -845,6 +847,7 @@ const serverRow = McpServersDef.fragment((h, model: McpServersModel, row: Server
     .key(row.name)
     .class(styles.row)
     .attr('data-mcp-server', row.name)
+    .attr('data-mcp-source', row.source)
     .attr('data-mcp-state', row.state)
     .attr('data-open', String(open))
     .children(
@@ -878,19 +881,21 @@ const serverRow = McpServersDef.fragment((h, model: McpServersModel, row: Server
         h.div.class(styles.actions).children(
           fixOf(h, model, row),
           // dshfiles' enable switch: off keeps the configuration and takes the tools away; the tip names the command.
-          h.span
-            .attr('data-mcp-switch', row.name)
-            .attr('data-tip', `notre mcp ${row.enabled ? 'disable' : 'enable'} ${row.name}`)
-            .children(
-              switchControl(h, {
-                id: `mcp-switch-${row.name}`,
-                label: `${row.name} ${row.enabled ? 'on' : 'off'}`,
-                checked: row.enabled,
-                disabled: model.busy,
-                showLabel: false,
-                onToggle: McpServersMessage.ClickedSwitch({ name: row.name, enabled: !row.enabled }),
-              }),
-            ),
+          row.source === 'project'
+            ? []
+            : h.span
+                .attr('data-mcp-switch', row.name)
+                .attr('data-tip', `notre mcp ${row.enabled ? 'disable' : 'enable'} ${row.name}`)
+                .children(
+                  switchControl(h, {
+                    id: `mcp-switch-${row.name}`,
+                    label: `${row.name} ${row.enabled ? 'on' : 'off'}`,
+                    checked: row.enabled,
+                    disabled: model.busy,
+                    showLabel: false,
+                    onToggle: McpServersMessage.ClickedSwitch({ name: row.name, enabled: !row.enabled }),
+                  }),
+                ),
         ),
       ),
       open ? detailsView(h, model, row) : [],

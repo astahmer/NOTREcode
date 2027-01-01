@@ -4,7 +4,7 @@
     {
       "id": "claude-hooks",
       "title": "Your Claude Code and Codex hooks run in NOTREcode as they are",
-      "summary": "A `.claude/settings.json` (or Codex `hooks.json`) handler runs unmodified as a typed contribution: PreToolUse, PostToolUse and Stop handlers keep their format, their exit codes and their JSON decisions. Project hooks need trust and a person's approval before they run; a composition wires a command hook to one operation with the `external-hooks/command` block.",
+      "summary": "A `.claude/settings.json`, `~/.claude/settings.json` (or Codex `hooks.json`) command handler runs unmodified as a typed contribution: PreToolUse, PostToolUse, Stop, SubagentStop, PreCompact, Notification and the session and prompt events keep their format, their exit codes and their JSON decisions. User and project hooks wait for a person's approval before they run, and a project's files also need trust; a composition wires a command hook to one operation with the `external-hooks/command` block.",
       "surfaces": ["cli", "agent"],
       "operations": ["hooks.list"],
       "settings": ["external-hooks.timeoutSeconds"],
@@ -25,7 +25,7 @@
     {
       "id": "tool-blocking",
       "title": "A hook can block a call, rewrite it or ask",
-      "summary": "A PreToolUse hook that exits 2 blocks the tool call and the refusal carries the hook's message, PostToolUse's block reasons and additionalContext reach the agent loop's tool feedback, and a Stop hook can keep a turn going once. A JSON decision either rewrites the call (`updatedInput`, run once) or turns it into an approval request.",
+      "summary": "A PreToolUse hook that exits 2 blocks the tool call and the refusal carries the hook's message, PostToolUse's block reasons and additionalContext reach the agent loop's tool feedback, a Stop hook keeps a main turn going and a SubagentStop hook a delegated child's, and a PreCompact hook can skip compaction. A JSON decision either rewrites the call (`updatedInput`, run once) or turns it into an approval request.",
       "surfaces": ["cli", "agent"],
       "operations": ["hooks.list"],
       "proof": [
@@ -62,6 +62,35 @@
           "test": "project hooks (.claude/settings.json) need trust and a person’s approval before they run"
         },
         { "kind": "cli", "recording": "plugins/external-hooks/artifacts/hooks-approve.txt" }
+      ]
+    },
+    {
+      "id": "claude-user-and-events",
+      "title": "Your Claude Code user hooks and lifecycle events work too",
+      "summary": "`~/.claude/settings.json` hooks are read beside the project's settings and wait for a person's approval like any hook outside the installation's own file; `settings.local.json` stays project-only, as in Claude Code. SubagentStop fires when a delegated child's turn ends, PreCompact runs before `context.compact` and can skip it, and Notification fires with `permission_prompt` on an approval wait and `idle_prompt` on a question wait.",
+      "surfaces": ["agent"],
+      "operations": ["hooks.list"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/external-hooks/test/claude-user-and-events.test.ts",
+          "test": "reads ~/.claude/settings.json (never settings.local.json there), waits for approval, and loads it while the project is untrusted"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/external-hooks/test/claude-user-and-events.test.ts",
+          "test": "PreCompact runs before context.compact with its trigger and matcher, and exit 2 or decision block skips the compaction"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/external-hooks/test/claude-user-and-events.test.ts",
+          "test": "SubagentStop runs only when a delegated child’s turn ends; Stop runs only for the main thread, and both can keep the turn going"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/external-hooks/test/claude-user-and-events.test.ts",
+          "test": "Notification runs on an approval wait (permission_prompt) and a question wait (idle_prompt), selected by notification type"
+        }
       ]
     }
   ]
