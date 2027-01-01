@@ -34,6 +34,7 @@ import {
   WriteItems,
 } from '../src/ui/board.ts'
 import { StartRoute, StartRouteEvents } from '../src/ui/start-route.ts'
+import { itemThreadClick } from '../src/ui/thread-link.ts'
 import scenes from '../ui/scenes.ts'
 
 /**
@@ -125,6 +126,42 @@ const refsAsked = (scene: { readonly pending: ReadonlyArray<{ readonly command: 
   scene.pending.map(entry => (entry.command.args as { readonly ref: { readonly key: string } }).ref.key)
 
 describe('the backlog board on Effect UI', () => {
+  it('opens a local Markdown thread link in the item without navigating the browser', () => {
+    const sheet = document.createElement('aside')
+    sheet.id = 'backlog-sheet'
+    const link = document.createElement('a')
+    link.target = '_blank'
+    const label = document.createElement('strong')
+    link.append(label)
+    sheet.append(link)
+    const opened: Array<string> = []
+    let handled = false
+    sheet.addEventListener(
+      'click',
+      event => {
+        const threadId = itemThreadClick(event)
+        if (threadId !== undefined) opened.push(threadId)
+        handled = event.defaultPrevented
+        // Keep native navigation out of the test for the links left to the browser.
+        event.preventDefault()
+      },
+      { capture: true },
+    )
+    const click = (href: string, init: MouseEventInit = {}) => {
+      link.href = href
+      label.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ...init }))
+      return handled
+    }
+    const path = '/?view=thread&thread=t1'
+    assert.isTrue(click(path))
+    assert.isFalse(click(path, { ctrlKey: true }))
+    assert.isFalse(click(path, { metaKey: true }))
+    assert.isFalse(click('https://other.example' + path))
+    assert.isFalse(click('/?view=thread&thread='))
+    assert.isFalse(click('/?view=other&thread=t1'))
+    assert.deepEqual(opened, ['t1'])
+  })
+
   it.effect('scene: the frame waits from the start; a failed first read leaves only why and a Retry that waits again', () =>
     Effect.gen(function* () {
       const waiting = Locator.attr('data-panel-loading')

@@ -63,6 +63,7 @@ import { ItemVersions } from '../changes.ts'
 import { Glyphs } from './glyphs.ts'
 import { ItemHistory } from './history.ts'
 import { StartRoute } from './start-route.ts'
+import { itemThreadClick } from './thread-link.ts'
 import { BoardWords } from './words.ts'
 
 /**
@@ -3823,6 +3824,14 @@ export const LayoutKeys = Mount.makeStream('BacklogLayoutKeys', { args: {} }, (e
         const controller = new AbortController()
         const options = { signal: controller.signal }
         const clear = () => Queue.offerUnsafe(queue, BacklogMessage.LayoutHints({ held: false }))
+        element.addEventListener(
+          'click',
+          event => {
+            const threadId = itemThreadClick(event)
+            if (threadId !== undefined) Queue.offerUnsafe(queue, BacklogMessage.OpenThread({ threadId }))
+          },
+          { ...options, capture: true },
+        )
         owner.defaultView?.addEventListener('blur', clear, options)
         owner.addEventListener(
           'focusout',
