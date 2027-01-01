@@ -1340,6 +1340,13 @@ const styles = {
     maxWidth: 'min(85%, 880px)',
     paneTight: { maxWidth: '100%' },
     ...metaEdgeHost,
+    // `web.replyMeta: hidden` on a wide screen (t3code's thread): the message's Copy row stands beside the bubble's foot,
+    // to its left, instead of a line under it, so the turn under it starts 28 px closer. Beside, never under: it cannot
+    // lie over the next message.
+    '[data-reply-meta="hidden"] &:not([data-phone] *)': {
+      position: 'relative',
+      '& > [data-part="message-actions"]': { position: 'absolute', right: '100%', bottom: 0, marginTop: 0, marginRight: 0.5 },
+    },
   }),
   tintedBubble: css.class({ backgroundColor: 'accent-bubble', color: 'bubble-text' }),
   greyBubble: css.class({ backgroundColor: 'bg-muted' }),
