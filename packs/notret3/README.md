@@ -155,7 +155,8 @@ NOTREcode scripts, and these settings that match t3code:
   with attach, the model, send and nothing under it; no timeline rail; the
   details card instead of the docked thread details; no phone navbar; a
   sidebar top bar with its toggle and the app's name and no header over
-  the thread sidebar; Settings first in the sidebar's foot; the git actions
+  the thread sidebar; Settings, Pull requests and Usage in the sidebar's foot,
+  and nothing else there; the git actions
   of a thread in its project folder (branch, Commit, Push, Create PR) in the
   details card, as t3code draws them
 

@@ -149,7 +149,7 @@ describe('the NOTREt3 pack', () => {
             'thread.composer.dock': { shown: ['workspace.folder-git'], destinations: { 'workspace.folder-git': 'thread.context' } },
             'shell.phone-nav': { hidden: ['core:phone-nav'] },
             'shell.sidebar-top': { hidden: ['core:history', 'core:new-thread', 'core:palette'], shown: ['core:name'] },
-            'shell.rail-foot': { order: ['core:settings'] },
+            'shell.rail-foot': { hidden: ['agent-browser:open-browser', 'web-app:copy-url', 'web-auth:pair-phone', 'webmcp:pair-webmcp'], order: ['core:settings', 'notret3-sidebar:pull-requests', 'notret3-sidebar:usage'] },
           },
           'threads.phoneHeader': 'crumb',
           'web.contextPlacement': 'card',
