@@ -688,6 +688,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 215. ◐ Comments keep their excerpt when a target is gone and follow a file line when edits move it. missing: verification and shared text positions after plan 39 T1.
 
+216. ○ Every text NOTREcode or a plugin shows sits in one catalogue: I change any label, message or hint in one line without touching code, pick my own language, and a plugin, a third-party one included, adds a translation as one file or a language pack. Agents keep reading English. missing: everything; a plan weighs libraries against our own small primitive and starts with one small plugin.
+
 ## 11. Distribution: federation, fleet, relay and pools
 
 1. ✓ Installations and participants have self-certifying identities. A thread's identity never depends on where it is hosted.
