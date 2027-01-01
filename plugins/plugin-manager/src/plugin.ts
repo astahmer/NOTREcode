@@ -75,6 +75,7 @@ import {
   pluginsPublish,
   pluginsCatalog,
   pluginsSuggest,
+  pluginsAddSuggestion,
   suggestionPartKind,
   PluginSuggestionRefused,
   pluginsCatalogAddSource,
@@ -134,6 +135,7 @@ import {
   customizePluginsTab,
   customizeSidebarPlace,
   discoverPanel,
+  suggestionCard,
   joinTeamCommand,
   joinTeamPanel,
   firstRunCard,
@@ -1220,6 +1222,47 @@ export const makePluginManagerPlugin = (options: {
               }),
             ),
         }),
+        contribute(pluginsAddSuggestion).admit({
+          name: 'person-only',
+          guard: () =>
+            Effect.map(callerIsPerson, person =>
+              person ? Verdict.allow : Verdict.deny('Only a person can add a plugin from a suggestion card: press Add on the card.'),
+            ),
+        }),
+        contribute(pluginsAddSuggestion).impl({
+          name: 'manager',
+          run: input =>
+            runSuggestion(
+              Effect.gen(function* () {
+                const kernel = yield* Kernel
+                const whole = yield* catalogOf(false)
+                const entry = whole.entries.find(each => each.id === input.plugin)
+                if (entry === undefined)
+                  return yield* new PluginSuggestionRefused({
+                    plugin: input.plugin,
+                    reason: 'not-in-catalog',
+                    message: `${input.plugin} is not in this installation's plugin catalog`,
+                    hint: 'Run `notre plugins discover` (or plugins.catalog) to see the plugins this installation can add.',
+                  })
+                if (entry.status !== 'available' && entry.status !== 'disabled') return { id: input.plugin, installed: false }
+                let installed = false
+                if (entry.install !== null) {
+                  yield* kernel
+                    .invoke(pluginsInstall, {
+                      source: entry.install,
+                      ...(entry.path === null ? {} : { path: entry.path }),
+                      ...(entry.integrity === null ? {} : { expectedIntegrity: entry.integrity }),
+                      enable: false,
+                    })
+                    .pipe(Effect.mapError(normalize))
+                  installed = true
+                }
+                yield* kernel.invoke(pluginsEnable, { id: input.plugin }).pipe(Effect.mapError(normalize))
+
+                return { id: input.plugin, installed }
+              }),
+            ),
+        }),
         contribute(pluginsCatalog).impl({
           name: 'manager',
           run: input =>
@@ -1368,6 +1411,7 @@ export const makePluginManagerPlugin = (options: {
           customizePluginsTab,
           customizeSidebarPlace,
           packsPanel,
+          suggestionCard,
           pluginPanel,
           whatsNewPanel,
           updatePanel,

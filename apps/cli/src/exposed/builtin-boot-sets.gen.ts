@@ -541,6 +541,7 @@ export const builtinContributors: Contributors = {
   "plans.resume": ["mcp","members","self-improve"],
   "plans.start": ["mcp","members","self-improve"],
   "plans.watch": ["members"],
+  "plugins.addSuggestion": ["mcp","members","self-improve","tools"],
   "plugins.allowNetwork": ["mcp","members","self-improve","tools"],
   "plugins.applyRecommended": ["mcp","members","self-improve","tools"],
   "plugins.catalog.addSource": ["mcp","members","self-improve","tools"],

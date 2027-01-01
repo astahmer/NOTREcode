@@ -56,6 +56,12 @@ export const catalogEntries: ReadonlyArray<Exposure> = [
   },
 
   {
+    _tag: 'View',
+    operation: 'plugins.addSuggestion',
+    reason: 'The plugin suggestion card’s Add button calls it: only a person adds a plugin from a card, and an agent caller is refused.',
+  },
+
+  {
     _tag: 'Internal',
     operation: 'plugins.outcomes',
     reason: 'subscription: the plugin history panels and triggers follow install and revert outcomes as they land; plugins.history is the exposed read',

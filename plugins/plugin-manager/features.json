@@ -1256,6 +1256,42 @@
       ]
     },
     {
+      "id": "suggestion-card",
+      "title": "A plugin suggestion card adds a plugin on one press",
+      "summary": "A plugin-manager.suggestion Extension part draws a card in the thread with the plugin's title and pitch from plugins.catalog and the agent's reason, plus Add and Not now. Add calls plugins.addSuggestion, which refuses an agent caller and installs the plugin when needed then enables it; Added links to the plugin's settings with Open settings, and Not now hides the card for that message in page state until the thread is reopened. Errors show the message with Retry.",
+      "surfaces": ["web"],
+      "operations": ["plugins.addSuggestion"],
+      "settings": [],
+      "vision": ["10.220"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/suggestion-card.effect.test.ts",
+          "test": "is a timeline.part:plugin-manager.suggestion SlotItem and the island module"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/suggestion-card.effect.test.ts",
+          "test": "draws the plugin title, pitch, reason and Add, and Add dispatches the typed AddSuggestion command"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/suggestion-card.effect.test.ts",
+          "test": "After Add shows Added with Open settings, and Not now hides the card for this message"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/suggestion-card.effect.test.ts",
+          "test": "an Add error shows its message and Retry runs the same command again"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/suggestion-card.effect.test.ts",
+          "test": "plugins.addSuggestion installs then enables the plugin on a person’s press, and refuses an agent caller"
+        }
+      ]
+    },
+    {
       "id": "the-authors-update",
       "title": "Read the author's update for a plugin you changed",
       "summary": "plugins.edit.incoming fetches the author's newest version from the source plugins.lock.json records for the plugin — a caller names no address — and reads it as inert files: nothing from it is imported, run or tested. It merges that version with the one that runs, file by file against the author's version the change started from: the author's file where the change touched nothing, the changed file where the author did, either where both changed it the same way, and a three-way text merge where both changed different lines. add/add, delete/edit, binary files and a disagreement about whether a file runs as a program are structured conflicts that name both sides, never markers in a file, and a conflicting file keeps the version that runs. The answer is the version and its tree hash, the author's notes from the CHANGELOG.md it ships, the permissions it asks for beyond the granted ones, the plugins it requires and the running version does not, the size of the author's own change counted from the two author trees, every file's outcome, each conflict with its kind and paths, and the files the source check only flagged; the merge is kept under plugin-updates/<id>/incoming/<hash> so a later step binds an agreement to exactly that version. Nothing that runs changes, and a plugin nobody changed or an author with nothing newer is an answer, not an error.",

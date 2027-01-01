@@ -143,6 +143,7 @@ export const pluginIslands = {
   '@notrecode/plugin-manager/ui/setup-section': () => import('@notrecode/plugin-manager/ui/setup-section'),
   '@notrecode/plugin-manager/ui/share-entry': () => import('@notrecode/plugin-manager/ui/share-entry'),
   '@notrecode/plugin-manager/ui/sharing-settings': () => import('@notrecode/plugin-manager/ui/sharing-settings'),
+  '@notrecode/plugin-manager/ui/suggestion-card': () => import('@notrecode/plugin-manager/ui/suggestion-card'),
   '@notrecode/plugin-manager/ui/update': () => import('@notrecode/plugin-manager/ui/update'),
   '@notrecode/plugin-manager/ui/update-chip': () => import('@notrecode/plugin-manager/ui/update-chip'),
   '@notrecode/plugin-manager/ui/whats-new': () => import('@notrecode/plugin-manager/ui/whats-new'),

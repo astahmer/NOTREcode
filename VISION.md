@@ -700,6 +700,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 220. ◐ An agent can suggest a plugin in a thread without installing it; the card names the plugin, its pitch and the reason, and nothing is installed until a person presses Add. missing: look against the reference, visual review.
 
+221. ◐ A plugin suggestion card in a thread adds the plugin on one press with Add, opens its settings, or hides with Not now for that message; only a person adds it and errors offer Retry. missing: look against the reference, visual review.
+
 ## 11. Distribution: federation, fleet, relay and pools
 
 1. ✓ Installations and participants have self-certifying identities. A thread's identity never depends on where it is hosted.

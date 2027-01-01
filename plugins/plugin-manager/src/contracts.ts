@@ -2225,6 +2225,21 @@ export const pluginsSuggest = defineOperation({
   error: Schema.Union([PluginManagerError, PluginSuggestionRefused]),
 })
 
+/**
+ * Adds a plugin a person pressed Add on in a suggestion card: installs it when it is not installed, then enables it.
+ * Only a person may call it; an agent caller is refused by its admit guard.
+ */
+export const pluginsAddSuggestion = defineOperation({
+  id: 'plugins.addSuggestion',
+  kind: 'mutation',
+  exposure: ['ui'],
+  description:
+    'Add the plugin a suggestion card names: installs it from plugins.catalog when it is not installed, then enables it. Refuses an id not in the catalog. Runs only when the person pressed Add on the suggestion card.',
+  input: Schema.Struct({ plugin: Schema.NonEmptyString.annotate({ description: 'The plugin id from the suggestion card.' }) }),
+  output: Schema.Struct({ id: Schema.String, installed: Schema.Boolean }),
+  error: Schema.Union([PluginManagerError, PluginSuggestionRefused]),
+})
+
 export const pluginsCatalog = defineOperation({
   id: 'plugins.catalog',
   kind: 'query',
@@ -2471,6 +2486,7 @@ export const operations = [
   pluginsPublish,
   pluginsCatalog,
   pluginsSuggest,
+  pluginsAddSuggestion,
   pluginsCatalogSources,
   pluginsCatalogCheckSource,
   pluginsCatalogAddSource,

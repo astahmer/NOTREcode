@@ -88,6 +88,19 @@ export const customizeSidebarPlace = {
 } satisfies UiContribution
 
 /**
+ * A plugin suggestion card in the thread's messages (`timeline.part:plugin-manager.suggestion`): the plugin, its pitch,
+ * the agent's reason, Add and Not now. Only a person presses Add; the part was posted by plugins.suggest.
+ */
+export const suggestionCard = {
+  _tag: 'SlotItem',
+  plugin: 'plugin-manager',
+  slot: 'timeline.part:plugin-manager.suggestion',
+  id: 'plugin-manager.suggestion',
+  title: 'Plugin suggestion',
+  source: { _tag: 'Island', module: '@notrecode/plugin-manager/ui/suggestion-card' },
+} satisfies UiContribution
+
+/**
  * Settings › Plugins (DSH's and VS Code's extension manager): every plugin with its switch, filters, an info sheet with
  * its settings and versions, and install. The section belongs to the plugin that owns the operations it calls, so turning
  * plugin-manager off takes the page with it instead of leaving a section that answers nothing.

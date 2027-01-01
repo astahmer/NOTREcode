@@ -25,6 +25,7 @@
     "./ui/first-visit": "./src/ui/first-visit.ts",
     "./ui/discover": "./src/ui/discover/discover.ts",
     "./ui/customize": "./src/ui/customize.ts",
+    "./ui/suggestion-card": "./src/ui/suggestion-card.ts",
     "./ui/packs": "./src/ui/packs.ts",
     "./ui/manager": "./src/ui/manager.ts",
     "./ui/setup-section": "./src/ui/setup-section.ts",
