@@ -142,7 +142,7 @@ const WebConfig = Schema.Struct({
   replyMeta: Schema.optionalKey(
     Schema.Literals(['shown', 'hidden']).annotate({
       description:
-        'The quiet lines under a finished reply: where and with which model it was answered, and what its tools did and how long they took. `hidden` leaves the reply and its buttons alone. Every open page follows a change.',
+        'The quiet lines under a finished reply: where and with which model it was answered, and what its tools did and how long they took. `hidden` leaves the reply alone, and on a wide screen the Copy under the newest reply shows on hover like the others. Every open page follows a change.',
       default: 'shown',
     }),
   ),

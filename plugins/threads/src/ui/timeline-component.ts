@@ -1869,6 +1869,10 @@ const styles = {
     // A slot item that belongs at the row's right end (a reading mark, `data-meta-end`) goes last, at the right on either side.
     '[data-turn="user"] > &': { justifyContent: 'flex-end', '& > :has([data-meta-end])': { marginLeft: 0 } },
     '& > :has([data-meta-end])': { order: 1, marginLeft: 'auto' },
+    // `web.replyMeta: hidden` on a wide screen: the newest answer's Copy waits for the hover too, as every other message's
+    // does (t3code's replies end with their words).
+    '[data-reply-meta="hidden"] [data-turn]:not(:hover) &[data-last="true"]:not(:focus-within, :has([aria-expanded="true"]), :has([data-meta-pinned]))':
+      { opacity: 0, touch: { opacity: 1 }, phone: { opacity: 1 } },
     // Every message's row keeps its own line under the message, shown or not: a row hung in the gap below (dshfiles'
     // zero-height tail) lay over the next message's first line whenever that line reached the row's edge (owner
     // 2026-12-14, after 2026-12-12's two narrower hangs), and hovering must never move the rows under the pointer.
