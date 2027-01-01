@@ -1,8 +1,10 @@
 import { contribute } from '@notrecode/kernel/contribution'
 import { callerRootedAtOwner, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { threadOrProject } from '@notrecode/runtime-contracts/registered-project'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { makeResolver } from '@notrecode/tools-core/workspace'
+import { FsFailure, PathOutsideWorkspace } from '@notrecode/tools-core/contracts'
+import { insideRoot, makeResolver } from '@notrecode/tools-core/workspace'
 import { Config, Effect, FileSystem, Option, Path, Ref, Schema } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { Host } from '@notrecode/host'
@@ -17,6 +19,7 @@ import {
   openFileMenuItem,
   openInEditorCommand,
   openInEditorPicker,
+  openProjectCommand,
   openPathCommand,
   openPathOpener,
   whereCard,
@@ -124,6 +127,39 @@ export const makeHostOpenPlugin = (options: HostOpenPluginOptions = {}) =>
           return chosen !== undefined && found.some(editor => editor.id === chosen) ? chosen : null
         })
 
+      /**
+       * The folder (or a path inside it) a thread or a registered project names. A thread's goes through the tools' own
+       * resolver; a project's is its registered folder, and a path is confined to it lexically and by its real path.
+       */
+      const targetOf = (input: { readonly thread?: string | undefined; readonly project?: string | undefined }, relative: string) =>
+        Effect.gen(function* () {
+          const on = yield* threadOrProject(input).pipe(Effect.provideService(FileSystem.FileSystem, fs))
+          if (on.kind === 'thread') {
+            const invocation = yield* CurrentInvocation
+            const resolve = yield* makeResolver.pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.provideService(Path.Path, path))
+
+            return (yield* resolve(relative).pipe(withInvocation({ ...invocation, scope: { ...invocation.scope, thread: on.thread } }))).absolute
+          }
+          const root = on.folder
+          const outside = new PathOutsideWorkspace({ path: relative, root, hint: `Use a path inside ${root}, relative to the project folder.` })
+          const absolute = path.resolve(root, relative)
+          if (insideRoot(path, root, absolute) === undefined) return yield* outside
+          const realRoot = yield* fs.realPath(root).pipe(
+            Effect.mapError(
+              () =>
+                new FsFailure({
+                  path: root,
+                  message: `the project folder ${root} does not exist`,
+                  hint: 'Put the folder back, or add it where it is now: notre projects add <folder>',
+                }),
+            ),
+          )
+          const real = yield* fs.realPath(absolute).pipe(Effect.orElseSucceed(() => undefined))
+          if (real !== undefined && insideRoot(path, realRoot, real) === undefined) return yield* outside
+
+          return absolute
+        })
+
       return [
         contribute(hostEditors).impl({
           name: 'host-editors',
@@ -172,10 +208,8 @@ export const makeHostOpenPlugin = (options: HostOpenPluginOptions = {}) =>
                       : `Use one of the editors notrecode found: ${editorLabels(detected)}. \`notre machine editors\` lists them.`,
                 })
               }
-              const invocation = yield* CurrentInvocation
-              const resolve = yield* makeResolver.pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.provideService(Path.Path, path))
-              const target = yield* resolve(input.path ?? '.').pipe(withInvocation({ ...invocation, scope: { ...invocation.scope, thread: input.thread } }))
-              const directory = yield* fs.stat(target.absolute).pipe(
+              const target = yield* targetOf(input, input.path ?? '.')
+              const directory = yield* fs.stat(target).pipe(
                 Effect.map(metadata => metadata.type === 'Directory'),
                 Effect.orElseSucceed(() => false),
               )
@@ -183,14 +217,14 @@ export const makeHostOpenPlugin = (options: HostOpenPluginOptions = {}) =>
                 spawner,
                 editor: definition,
                 found: selected,
-                target: target.absolute,
+                target,
                 line: directory ? undefined : input.line,
                 timeoutMillis: launchTimeoutMillis,
               })
               yield* writePreferred({ ...deps, editor: chosen })
               yield* Effect.annotateCurrentSpan({ editor: chosen })
 
-              return { editor: chosen, target: target.absolute }
+              return { editor: chosen, target }
             }).pipe(Effect.withSpan('editor open')),
         }),
         contribute(hostOpenUrl).impl({
@@ -215,16 +249,14 @@ export const makeHostOpenPlugin = (options: HostOpenPluginOptions = {}) =>
           strength: 'default',
           run: input =>
             Effect.gen(function* () {
-              const invocation = yield* CurrentInvocation
-              const resolve = yield* makeResolver.pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.provideService(Path.Path, path))
-              const target = yield* resolve('.').pipe(withInvocation({ ...invocation, scope: { ...invocation.scope, thread: input.thread } }))
+              const folder = yield* targetOf(input, '.')
               const found = yield* detect
               const chosen = (yield* preferredOf(found)) ?? found.find(editor => editor.id !== 'file-manager')?.id
 
               return {
                 machine: (yield* host.hostname) ?? null,
-                folder: target.absolute,
-                name: folderName(target.absolute),
+                folder,
+                name: folderName(folder),
                 editor: chosen === undefined ? null : (editorById(chosen)?.label ?? chosen),
               }
             }).pipe(Effect.withSpan('host where')),
@@ -234,6 +266,7 @@ export const makeHostOpenPlugin = (options: HostOpenPluginOptions = {}) =>
           entries: [
             openInEditorPicker,
             openInEditorCommand,
+            openProjectCommand,
             openPathCommand,
             openPathOpener,
             openFileMenuItem,

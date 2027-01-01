@@ -76,6 +76,23 @@ export const openPathCommand = {
   run: { _tag: 'Operation', operation: 'machine.open', input: { thread: '{input.thread}', path: '{input.path}', line: '{input.line}' } },
 } satisfies UiContribution
 
+/**
+ * `page.hostopen.project { project, editor? }`: open a registered project's folder in an editor, as the New page's
+ * details card does before a thread exists. Same guard as the thread's: `machine.open` checks the project is registered
+ * and refuses every caller that is not this machine's own user.
+ */
+export const openProjectCommand = {
+  _tag: 'PageCommand',
+  plugin: 'host-open',
+  id: 'page.hostopen.project',
+  title: 'Open project in editor',
+  description:
+    "Open a registered project's folder in an editor installed on the machine notrecode runs on (`machine.open`). Only on that machine; runs only when the person asked.",
+  input: PageCommands.input(Schema.Struct({ project: Schema.NonEmptyString, editor: Schema.optionalKey(EditorId) })),
+  authority: 'human',
+  run: { _tag: 'Operation', operation: 'machine.open', input: { project: '{input.project}', editor: '{input.editor}' } },
+} satisfies UiContribution
+
 /** Links pressed in the installed app open in the default browser (`ui/links.ts`); it draws nothing. */
 export const linksInDefaultBrowser = {
   _tag: 'SlotItem',

@@ -1,4 +1,5 @@
 import { defineOperation } from '@notrecode/kernel/operation'
+import { ThreadOrProjectInvalid } from '@notrecode/runtime-contracts/registered-project'
 import { FsFailure, PathOutsideWorkspace } from '@notrecode/tools-core/contracts'
 import { Schema } from 'effect'
 import { EditorId } from './editors.ts'
@@ -28,6 +29,11 @@ export class OpenRefused extends Schema.TaggedError<OpenRefused>()('OpenRefused'
 
 const FoundEditor = Schema.Struct({ id: EditorId, label: Schema.String })
 
+/** A project instead of a thread: one `notre projects list` prints, resolved on the server; any other folder is refused. */
+const ProjectField = Schema.optionalKey(
+  Schema.String.annotate({ description: 'A registered project folder, as `notre projects list` prints it, instead of a thread (exactly one of the two).' }),
+)
+
 export const hostEditors = defineOperation({
   id: 'machine.editors',
   kind: 'query',
@@ -45,9 +51,10 @@ export const hostOpen = defineOperation({
   id: 'machine.open',
   kind: 'mutation',
   description:
-    "Opens a thread's workspace folder in an editor installed on the machine notrecode runs on, optionally on one file and line; with no editor named, the preferred one (the configured editor, else the last one opened), else the first this machine has. The target is the thread's own workspace, resolved server-side; a path is confined to it, never taken from the browser as an absolute path. A window opens on the machine's screen, so only a person on the installation may open it. Runs only when the person asked.",
+    "Opens a thread's workspace folder, or a registered project's folder, in an editor installed on the machine notrecode runs on, optionally on one file and line; with no editor named, the preferred one (the configured editor, else the last one opened), else the first this machine has. The target is the thread's own workspace or the project's folder, resolved server-side; a path is confined to it, never taken from the browser as an absolute path. A window opens on the machine's screen, so only a person on the installation may open it. Runs only when the person asked.",
   input: Schema.Struct({
-    thread: Schema.String.annotate({ description: 'The thread whose workspace folder opens (its JJ workspace, else its project).' }),
+    thread: Schema.optionalKey(Schema.String.annotate({ description: 'The thread whose workspace folder opens (its JJ workspace, else its project); exactly one of this and `project`.' })),
+    project: ProjectField,
     editor: Schema.optionalKey(
       EditorId.annotate({
         description: 'The editor to open it in, one `notre machine editors` lists (vscode, cursor, zed, idea, file-manager…); default: the preferred one.',
@@ -61,7 +68,7 @@ export const hostOpen = defineOperation({
     /** The absolute path the editor was told to open. */
     target: Schema.String,
   }),
-  error: Schema.Union([OpenRefused, EditorNotFound, PathOutsideWorkspace, FsFailure]),
+  error: Schema.Union([OpenRefused, EditorNotFound, PathOutsideWorkspace, FsFailure, ThreadOrProjectInvalid]),
 })
 
 export const hostOpenUrl = defineOperation({
@@ -87,8 +94,11 @@ export const hostWhere = defineOperation({
   id: 'machine.where',
   kind: 'query',
   description:
-    "Where a thread works: the machine notrecode runs on (its name as the OS reports it, null when unknown), the thread's folder (its JJ workspace, else its project) with the name a person reads it by (\"<project> own workspace\" for a thread's own workspace, else its last segment), and the editor Open in editor would use. What the context column's Where card shows. Read-only: it starts nothing.",
-  input: Schema.Struct({ thread: Schema.String.annotate({ description: 'Thread id, as `notre threads list` prints it.' }) }),
+    "Where a thread, or a registered project, works: the machine notrecode runs on (its name as the OS reports it, null when unknown), the thread's folder (its JJ workspace, else its project) or the project's folder, with the name a person reads it by (\"<project> own workspace\" for a thread's own workspace, else its last segment), and the editor Open in editor would use. What the context column's Where card shows. Read-only: it starts nothing.",
+  input: Schema.Struct({
+    thread: Schema.optionalKey(Schema.String.annotate({ description: 'Thread id, as `notre threads list` prints it; exactly one of this and `project`.' })),
+    project: ProjectField,
+  }),
   output: Schema.Struct({
     machine: Schema.NullOr(Schema.String),
     /** The absolute folder every file and shell tool of the thread resolves against. */
@@ -98,5 +108,5 @@ export const hostWhere = defineOperation({
     /** The label of the editor a bare Open in editor uses; null when this machine has none. */
     editor: Schema.NullOr(Schema.String),
   }),
-  error: Schema.Union([PathOutsideWorkspace, FsFailure]),
+  error: Schema.Union([PathOutsideWorkspace, FsFailure, ThreadOrProjectInvalid]),
 })
