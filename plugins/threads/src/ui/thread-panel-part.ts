@@ -1661,7 +1661,17 @@ const styles = {
     display: 'none',
     stripless: { display: 'inline-flex', alignItems: 'center', gap: 2, flex: 'none', maxWidth: '40%', color: 'fg-muted', fontWeight: 'normal' },
     // `threads.phoneHeader: crumb`: a phone draws the crumb whatever its layout's tab strips are (t3code's phone header).
-    '[data-phone-header="crumb"] &': { display: 'inline-flex', alignItems: 'center', gap: 1, flex: 'none', maxWidth: '40%', color: 'fg-muted', fontWeight: 'normal' },
+    // The project gives way before the title only past half the bar, and a space parts its slash from the title.
+    '[data-phone-header="crumb"] &': {
+      display: 'inline-flex',
+      alignItems: 'center',
+      gap: 1,
+      flex: '0 1 auto',
+      maxWidth: '50%',
+      marginRight: 1,
+      color: 'fg-muted',
+      fontWeight: 'normal',
+    },
     '& > [data-project-mark]': { width: '16px', height: '16px', flex: 'none', borderRadius: 'sm', fontSize: 'xs' },
   }),
   crumbSeparator: css.class({ color: 'fg-subtle', marginLeft: 1 }),
