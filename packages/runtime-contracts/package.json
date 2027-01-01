@@ -26,6 +26,7 @@
     "./cli-aliases": "./src/cli-aliases.ts",
     "./cli-settings": "./src/cli-settings.ts",
     "./command-text": "./src/command-text.ts",
+    "./composer-suggestions": "./src/composer-suggestions.ts",
     "./config-resolve": "./src/config-resolve.ts",
     "./context-cards": "./src/context-cards.ts",
     "./contributions": "./src/contributions.ts",

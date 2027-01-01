@@ -134,6 +134,7 @@
     "./palette-command": "./src/palette-command.ts",
     "./composer-requests": "./src/composer-requests.ts",
     "./composer-answers": "./src/composer-answers.ts",
+    "./composer-offers": "./src/composer-offers.ts",
     "./compact-age": "./src/compact-age.ts",
     "./query-answers": "./src/query-answers.ts",
     "./visibility": "./src/visibility.ts",

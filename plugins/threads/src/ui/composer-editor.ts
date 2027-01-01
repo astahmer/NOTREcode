@@ -27,6 +27,7 @@
  * (`#acrossBlocks`), since a browser would join the two blocks its own way.
  */
 import { Mentions, type MentionSpan } from '@notrecode/runtime-contracts/mention-tokens'
+import { type ComposerOffer, ComposerSuggestions } from '@notrecode/runtime-contracts/composer-suggestions'
 import { CopiedMessages } from '@notrecode/web-plugin/copied-message'
 import { Attachments } from '@notrecode/threads/web/attachments'
 import { composerDrafted, composerEditorTag, composerRecalled, composerSent, mentionClose, mentionOpen } from '@notrecode/threads/web/composer-field'
@@ -182,6 +183,8 @@ export class ComposerEditor extends HTMLElement {
   static readonly drafted = composerDrafted
   static readonly recalled = composerRecalled
   static readonly openedImage = 'draft-open-image'
+  /** Escape left the text a plugin offers (`ComposerSuggestion`): the composer hides it until the run or draft moves on. */
+  static readonly dismissedSuggestion = 'draft-suggestion-dismiss'
 
   /**
    * The draft is an earlier message ↑ recalled and still unedited (DSH's prompt recall): ↑ on its first line goes older,
@@ -211,6 +214,8 @@ export class ComposerEditor extends HTMLElement {
   #gone = 0
   /** The selection when the edit under way began: where Undo puts the caret back. */
   #before: readonly [number, number] | null = null
+  /** The text a plugin offers here (`ComposerSuggestion`), as the composer chose it: drawn grey, Tab or → takes it. */
+  #offer: ComposerOffer | null = null
 
   connectedCallback() {
     // A value the page wrote before the element was defined is an own property that hides the accessor below.
@@ -276,6 +281,70 @@ export class ComposerEditor extends HTMLElement {
     this.#typingWord = false
     this.#current = { value: next, selection: [end, end] }
     if (this.#focused()) this.setSelectionRange(end, end)
+  }
+
+  /**
+   * The offer the composer shows: an `empty` one where the placeholder stands (`data-suggestion`), a `typing` one after
+   * the draft's last letter while the caret is there (`data-suggestion-after`). The field's style draws both.
+   */
+  set suggestion(offer: ComposerOffer | null) {
+    this.#offer = offer
+    this.#drawSuggestion()
+  }
+
+  get suggestion(): ComposerOffer | null {
+    return this.#offer
+  }
+
+  /** Whether the offer is drawn now: not while an IME composes or the `@` or `/` list is open, a completion only at the end. */
+  #suggestionDrawn(): boolean {
+    if (this.#offer === null) return false
+    const value = this.value
+    // The kept selection, which `#onSelection` refreshes: reading the page's one here would take a redraw's passing caret.
+    const [start, end] = this.#selection
+    return ComposerSuggestions.drawn({
+      offer: this.#offer,
+      draft: value,
+      caretAtEnd: start === end && end === value.length,
+      composing: this.#composing,
+      menuOpen: this.getAttribute('aria-expanded') === 'true',
+    })
+  }
+
+  #drawSuggestion() {
+    const offer = this.#suggestionDrawn() ? this.#offer : null
+    this.toggleAttribute('data-suggestion', false)
+    this.toggleAttribute('data-suggestion-after', false)
+    if (offer === null) return
+    this.setAttribute(offer.offers === 'empty' ? 'data-suggestion' : 'data-suggestion-after', offer.text)
+  }
+
+  /** Tab or → takes the drawn offer as typing (one Undo step), Escape leaves it; every other key is the field's. */
+  #suggestionKey(event: KeyboardEvent): boolean {
+    const press = {
+      key: event.key,
+      shift: event.shiftKey,
+      alt: event.altKey,
+      ctrl: event.ctrlKey,
+      meta: event.metaKey,
+      // oxlint-disable-next-line typescript/no-deprecated -- 229 is how some IMEs still say they compose
+      composing: event.isComposing || this.#composing || event.keyCode === 229,
+    }
+    const offer = this.#offer
+    const action = this.recalling || offer === null ? null : ComposerSuggestions.keyAction(press, this.#suggestionDrawn())
+    if (action === null || offer === null) return false
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    if (action === 'dismiss') {
+      this.dispatchEvent(new CustomEvent(ComposerEditor.dismissedSuggestion, { detail: { key: ComposerSuggestions.keyOf(offer) } }))
+      return true
+    }
+    const value = this.value
+    const end = value.length
+    this.setSelectionRange(end, end)
+    this.#before = [end, end]
+    this.#insert(ComposerSuggestions.accept(value, offer).slice(end))
+    return true
   }
 
   /**
@@ -457,6 +526,7 @@ export class ComposerEditor extends HTMLElement {
 
   #markEmpty() {
     this.dataset.empty = this.value === '' ? 'true' : 'false'
+    this.#drawSuggestion()
   }
 
   #faces(value: string, kept: ReadonlySet<string>, typingAt: number): ReadonlyArray<ReferenceFace> {
@@ -695,6 +765,7 @@ export class ComposerEditor extends HTMLElement {
   readonly #onSelection = () => {
     if (!this.#focused()) return
     this.#readSelection()
+    this.#drawSuggestion()
     if (this.#composing) return
     if (this.#wanted(this.value) !== this.#drawn().join(' ')) this.redraw()
   }
@@ -755,6 +826,7 @@ export class ComposerEditor extends HTMLElement {
     if (globalThis.document.querySelector('[data-part="image-gallery"]') !== null) return
     const picked = this.#picked
     if (picked === null) {
+      if (this.#suggestionKey(event)) return
       const step = this.#recallStep(event)
       if (step !== null) {
         event.preventDefault()
@@ -1090,6 +1162,7 @@ export class ComposerEditor extends HTMLElement {
 
   readonly #onCompositionStart = () => {
     this.#composing = true
+    this.#drawSuggestion()
   }
 
   readonly #onCompositionEnd = () => {
