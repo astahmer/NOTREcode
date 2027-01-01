@@ -335,6 +335,8 @@ export const membersRemove = defineOperation({
 export const membersInvite = defineOperation({
   id: 'members.invite',
   kind: 'mutation',
+  // The code it returns is for the caller alone: an observer (a trigger's event) learns only that it ran.
+  confidential: true,
   asksAs: 'invites a member',
   exposure: ['default'],
   description:
@@ -406,6 +408,8 @@ export const membersJoinDecide = defineOperation({
 export const membersCode = defineOperation({
   id: 'members.code',
   kind: 'mutation',
+  // The code it returns is for the caller alone: an observer (a trigger's event) learns only that it ran.
+  confidential: true,
   asksAs: 'shows a code that lets a person join',
   exposure: ['default'],
   description:
@@ -418,6 +422,8 @@ export const membersCode = defineOperation({
 export const membersPassphrase = defineOperation({
   id: 'members.passphrase',
   kind: 'mutation',
+  // The code it returns is for the caller alone: an observer (a trigger's event) learns only that it ran.
+  confidential: true,
   asksAs: 'makes a passphrase that asks to join',
   exposure: ['default'],
   description:
