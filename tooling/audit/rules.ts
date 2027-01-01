@@ -314,8 +314,8 @@ const analyzeFile = (file: SourceFile): FileReport => {
           rule: 'write-consent',
           severity: 'error',
           line,
-          message: `mutation ${id} does not say it runs only when the user asked`,
-          fix: 'end the description with "Runs only when the user asked."',
+          message: `mutation ${id} does not say it runs only when the person asked`,
+          fix: 'end the description with "Runs only when the person asked."',
           principle: 'AGENTS writing plugins 2',
         })
       const verb = id.split('.').at(-1) ?? ''

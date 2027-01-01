@@ -128,7 +128,7 @@ export const sharedPanelsCompact = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Preview permanent removal of changes before a saved sequence. Runs only when the user asked. Only a person who manages the panel can confirm deletion.',
+    'Preview permanent removal of changes before a saved sequence. Runs only when the person asked. Only a person who manages the panel can confirm deletion.',
   input: Schema.Struct({ ...panelOwnerFields, kind: PanelKind, panel: PanelId, seq: PanelCount, confirm: Schema.optionalKey(Schema.Literal(true)) }).check(
     oneOwner,
   ),
@@ -148,7 +148,7 @@ export const sharedPanelsRestore = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Restore keyed values of a shared panel to a seq from sharedPanels.history in one new write. Runs only when the user asked. Only a person with edit rights can restore.',
+    'Restore keyed values of a shared panel to a seq from sharedPanels.history in one new write. Runs only when the person asked. Only a person with edit rights can restore.',
   input: Schema.Struct({ ...panelOwnerFields, kind: PanelKind, id: PanelId, panel: PanelId, seq: PanelCount }).check(oneOwner),
   output: Schema.Struct({ panel: PanelId, seq: PanelCount }),
   error: Schema.Union([SharedPanelRefused, SharedPanelFailure]),
@@ -159,7 +159,7 @@ export const sharedPanelsRevertRun = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    "Revert an agent run's keyed changes to a shared panel, keeping later edits. Runs only when the user asked. Only a person with edit rights can revert.",
+    "Revert an agent run's keyed changes to a shared panel, keeping later edits. Runs only when the person asked. Only a person with edit rights can revert.",
   input: Schema.Struct({ ...panelOwnerFields, kind: PanelKind, id: PanelId, panel: PanelId, runId: Schema.NonEmptyString }).check(oneOwner),
   output: Schema.Struct({ panel: PanelId, reverted: Schema.Array(PanelKey), skipped: Schema.Array(PanelKey) }),
   error: Schema.Union([SharedPanelRefused, SharedPanelFailure]),

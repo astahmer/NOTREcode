@@ -43,7 +43,7 @@ export const foldersCreate = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   invalidates: ['threads.folders.list'],
-  description: "Creates a folder in the caller's thread list, at the top level or inside another folder. Runs only when the user asked.",
+  description: "Creates a folder in the caller's thread list, at the top level or inside another folder. Runs only when the person asked.",
   input: Schema.Struct({
     name: FolderName,
     parent: Schema.optionalKey(Schema.String).annotate({ description: 'The folder to create it in; absent: the top level.' }),
@@ -58,7 +58,7 @@ export const foldersRename = defineOperation({
   idempotent: true,
   exposure: ['ui'],
   invalidates: ['threads.folders.list'],
-  description: 'Renames a thread folder. Runs only when the user asked.',
+  description: 'Renames a thread folder. Runs only when the person asked.',
   input: Schema.Struct({ folder: FolderId, name: FolderName }),
   output: ThreadFolder,
   error: FolderError,
@@ -71,7 +71,7 @@ export const foldersMove = defineOperation({
   exposure: ['ui'],
   invalidates: ['threads.folders.list'],
   description:
-    'Moves a thread folder into another one, or to the top level when `parent` is left out, with everything inside it. A folder never goes inside itself. Runs only when the user asked.',
+    'Moves a thread folder into another one, or to the top level when `parent` is left out, with everything inside it. A folder never goes inside itself. Runs only when the person asked.',
   input: Schema.Struct({
     folder: FolderId,
     parent: Schema.optionalKey(Schema.String).annotate({ description: 'The folder to move it into; absent: the top level.' }),
@@ -87,7 +87,7 @@ export const foldersDelete = defineOperation({
   exposure: ['ui'],
   invalidates: ['threads.folders.list'],
   description:
-    'Deletes a thread folder. No thread is deleted: the threads and folders directly in it move to the folder it was in, or to the top level. Without `confirm: true` it deletes nothing and answers what would move. Runs only when the user asked.',
+    'Deletes a thread folder. No thread is deleted: the threads and folders directly in it move to the folder it was in, or to the top level. Without `confirm: true` it deletes nothing and answers what would move. Runs only when the person asked.',
   input: Schema.Struct({
     folder: FolderId,
     confirm: Schema.optionalKey(Schema.Literal(true).annotate({ description: 'True deletes; absent previews it.' })),
@@ -114,7 +114,7 @@ export const foldersPlace = defineOperation({
   exposure: ['ui'],
   invalidates: ['threads.folders.list'],
   description:
-    "Moves a thread into one of the caller's thread folders, or back to the top level when `folder` is left out. Only the caller's list changes: the thread keeps its project, machine, agent and model. Runs only when the user asked.",
+    "Moves a thread into one of the caller's thread folders, or back to the top level when `folder` is left out. Only the caller's list changes: the thread keeps its project, machine, agent and model. Runs only when the person asked.",
   input: Schema.Struct({
     thread: Schema.String.annotate({ description: 'Thread id, as `notre threads list` prints it.' }),
     folder: Schema.optionalKey(Schema.String).annotate({

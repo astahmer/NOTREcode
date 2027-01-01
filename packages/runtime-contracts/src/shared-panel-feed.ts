@@ -257,7 +257,7 @@ export const sharedPanelsUndo = defineOperation({
   id: 'sharedPanels.undo',
   kind: 'mutation',
   exposure: ['default'],
-  description: 'Undo one of your own shared panel changes by revision. Runs only when the user asked. Appends a change if the key still has that revision.',
+  description: 'Undo one of your own shared panel changes by revision. Runs only when the person asked. Appends a change if the key still has that revision.',
   input: Schema.Struct({
     ...panelOwnerFields,
     kind: PanelKind,

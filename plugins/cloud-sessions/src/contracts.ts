@@ -199,7 +199,7 @@ export const cloudAdd = defineOperation({
   asksAs: 'records a Claude Code cloud session and the account that will send to it',
   exposure: ['ui'],
   description:
-    'Adds a Claude Code cloud session that a person started on claude.ai/code, by its id or its link, to this installation’s record, with the Claude account that will send to it. It contacts no provider and sends nothing: the session stays unfollowed until a message is sent. Adding a session that is already recorded returns that one. Runs only when the user asked.',
+    'Adds a Claude Code cloud session that a person started on claude.ai/code, by its id or its link, to this installation’s record, with the Claude account that will send to it. It contacts no provider and sends nothing: the session stays unfollowed until a message is sent. Adding a session that is already recorded returns that one. Runs only when the person asked.',
   input: Schema.Struct({
     session: Schema.NonEmptyString.check(Schema.isMaxLength(300)).annotate({
       description: 'The session id (`session_…` or `cse_…`) or its `claude.ai/code/<id>` link.',

@@ -51,7 +51,7 @@ export const presenceRoomJoin = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    "Join a presence room: the caller shows in it with `value` (omit for none) until it leaves. The value is never stored. Readers of the room's owner only. Runs only when the user asked (opening the surface counts).",
+    "Join a presence room: the caller shows in it with `value` (omit for none) until it leaves. The value is never stored. Readers of the room's owner only. Runs only when the person asked (opening the surface counts).",
   input: Schema.Struct({
     room: Room,
     session: SessionField,
@@ -66,7 +66,7 @@ export const presenceRoomSet = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    "Replace the caller's value in a room it joined, whole. Sends are coalesced: one pending value per connection, at most the room kind's `maxPerSecond` (the last value always goes out). Refused when the value does not match its room kind. Readers of the room's owner only. Runs only when the user acts in the room.",
+    "Replace the caller's value in a room it joined, whole. Sends are coalesced: one pending value per connection, at most the room kind's `maxPerSecond` (the last value always goes out). Refused when the value does not match its room kind. Readers of the room's owner only. Runs only when the person acts in the room.",
   input: Schema.Struct({ room: Room, session: SessionField, value: Schema.Json }),
   output: RoomState,
   error: RoomError,
@@ -77,7 +77,7 @@ export const presenceRoomLeave = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    "Leave a presence room: the caller's value goes with it, and everyone else watching the room sees it at once. Readers of the room's owner only. Runs only when the user leaves or closes the surface.",
+    "Leave a presence room: the caller's value goes with it, and everyone else watching the room sees it at once. Readers of the room's owner only. Runs only when the person leaves or closes the surface.",
   input: Schema.Struct({ room: Room, session: SessionField }),
   output: RoomState,
   error: RoomError,
@@ -87,7 +87,7 @@ export const presenceRoomBroadcast = defineOperation({
   id: 'presence.room.broadcast',
   kind: 'mutation',
   exposure: ['default'],
-  description: 'Send a short JSON event to other connections watching a joined room. Only readers of the owner may send. Runs only when the user asked.',
+  description: 'Send a short JSON event to other connections watching a joined room. Only readers of the owner may send. Runs only when the person asked.',
   input: Schema.Struct({ room: Room, session: SessionField, event: Schema.Json }),
   output: Schema.Void,
   error: RoomError,

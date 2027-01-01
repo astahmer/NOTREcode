@@ -167,7 +167,7 @@ export const browserHistory = defineOperation({
   id: 'browser.history',
   kind: 'mutation',
   exposure: ['ui'],
-  description: 'Go back or forward in the thread browser, or load its page again. Runs only when the user asked.',
+  description: 'Go back or forward in the thread browser, or load its page again. Runs only when the person asked.',
   input: Schema.Struct({ threadId: Schema.NonEmptyString, step: BrowserStep }),
   output: BrowserDone,
   error: BrowserRefused,
@@ -176,7 +176,7 @@ export const browserTab = defineOperation({
   id: 'browser.tab',
   kind: 'mutation',
   exposure: ['ui'],
-  description: 'Open an empty tab in the thread browser, or show or close one of its tabs. Runs only when the user asked.',
+  description: 'Open an empty tab in the thread browser, or show or close one of its tabs. Runs only when the person asked.',
   input: Schema.Struct({
     threadId: Schema.NonEmptyString,
     action: Schema.Literals(['new', 'select', 'close']),
@@ -197,7 +197,7 @@ export const browserViewport = defineOperation({
   id: 'browser.viewport',
   kind: 'mutation',
   exposure: ['ui'],
-  description: 'Lay the pages of the thread browser out in another size, 390 by 844 for a phone. Runs only when the user asked.',
+  description: 'Lay the pages of the thread browser out in another size, 390 by 844 for a phone. Runs only when the person asked.',
   input: Schema.Struct({
     threadId: Schema.NonEmptyString,
     width: Schema.Int.check(Schema.isBetween(viewportLimits.width)),

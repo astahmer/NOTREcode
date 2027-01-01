@@ -50,7 +50,7 @@ Resume here: bookmark `ux-writing/rewrite`; the next open line below, top to bot
 - [x] d. Onboarding, accounts, plugins page: 5 strings (the rest already read well after the terminology sweep); rewritten, not verified yet ^w971msss
 - [x] e. Every other plugin panel: 16 strings here, plus the panel empty states and confirms counted under b; rewritten, not verified yet ^tz8vkvkf
 - [x] f. CLI help, output and errors; TUI: 17 strings (the longest `serve` help texts, CLI hints, TUI and assist flags); rewritten, not verified yet. Generated copies (`apps/cli/src/contributed-syntax.gen.ts`, `docs/start/quick-start.transcript.txt`, `apps/cli/artifacts/`) wait for regen ^d8abbvcd
-- [ ] g. Operation and field descriptions (agents pay tokens: trim hard, keep every constraint) ^zdde8rne
+- [x] g. Operation and field descriptions: 28 strings (21 write-consent clauses say "person" as the glossary does, the audit hint with them, doubled "Changes nothing. Read-only." and two lines of `questions.ask`); rewritten, not verified yet. The long descriptions were read and kept: each sentence carries a rule, and the `agents.send` one is quoted by a TUI screen snapshot. `apps/web/src/web/shell-actions.ts` keeps "user" (open PR file) ^zdde8rne
 - [ ] h. READMEs and docs/ ^xktr33dq
 
 ## Left alone

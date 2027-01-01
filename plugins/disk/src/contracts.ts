@@ -296,7 +296,7 @@ export const diskPreview = defineOperation({
   id: 'disk.preview',
   kind: 'query',
   description:
-    'The receipt for a shared-store prune: the store, the bytes its own prune would free, what a later install re-downloads, and the free bytes the person will be told. Changes nothing. Read-only.',
+    'The receipt for a shared-store prune: the store, the bytes its own prune would free, what a later install re-downloads, and the free bytes the person is shown. Read-only.',
   input: Schema.Struct({
     kind: ReclaimKind,
     ids: Schema.Array(Schema.NonEmptyString).annotate({ description: 'The shared store ids to prune, as `disk.usage` lists them.' }),

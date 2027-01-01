@@ -617,7 +617,7 @@ export const leftoversPreview = defineOperation({
   id: 'leftovers.preview',
   kind: 'query',
   description:
-    'The receipt of a proposed `land`, `abandon`, `rescue` or `remove` over the ids `leftovers.list` returned: the exact items, the steps in order, the bytes it would free, what is blocked and why, and a token the write takes back so a receipt cannot act on a world that moved. Changes nothing. Read-only.',
+    'The receipt of a proposed `land`, `abandon`, `rescue` or `remove` over the ids `leftovers.list` returned: the exact items, the steps in order, the bytes it would free, what is blocked and why, and a token the write takes back so a receipt cannot act on a world that moved. Read-only.',
   input: Schema.Struct({
     action: LeftoverAction.annotate({
       description: 'What to review: land keeps the work on a bookmark, abandon drops it, keeping a copy saves the ignored files, remove deletes the copy.',

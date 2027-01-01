@@ -733,7 +733,7 @@ export const chatBridgeGuests = defineOperation({
   asksAs: 'lets people in a chat channel talk to a thread',
   exposure: ['admin'],
   description:
-    'Let people who post in a mirrored Discord thread talk to its notrecode thread without an account (off by default): `comment` adds their posts as comments, `queue` as messages the agent answers in the same Discord thread. Each one becomes the guest `bridge:discord:<user>`, shared this thread only with read and that right, on behalf of the person who turned it on; never steer, approve or manage. Each new person first waits for that person to approve a request in their inbox, in every approval mode. `off` stops admitting new people (revoke one with `notre threads unshare`). Needs sharing on. Only a person runs it. Runs only when the user asked.',
+    'Let people who post in a mirrored Discord thread talk to its notrecode thread without an account (off by default): `comment` adds their posts as comments, `queue` as messages the agent answers in the same Discord thread. Each one becomes the guest `bridge:discord:<user>`, shared this thread only with read and that right, on behalf of the person who turned it on; never steer, approve or manage. Each new person first waits for that person to approve a request in their inbox, in every approval mode. `off` stops admitting new people (revoke one with `notre threads unshare`). Needs sharing on. Only a person runs it. Runs only when the person asked.',
   input: Schema.Struct({
     thread: Schema.NonEmptyString.annotate({ description: 'The mirrored notrecode thread.' }),
     rights: ChatGuestRights.annotate({ description: 'off, comment or queue.' }),
@@ -774,7 +774,7 @@ export const chatBridgeApproveGuest = defineOperation({
     stays: 'another-person',
   },
   description:
-    'Let in one chat guest who waits to talk to a mirrored thread, with the right its guests setting gives now; what they posted while waiting is delivered. Also lets in someone denied before. Runs only when the user asked.',
+    'Let in one chat guest who waits to talk to a mirrored thread, with the right its guests setting gives now; what they posted while waiting is delivered. Also lets in someone denied before. Runs only when the person asked.',
   input: WaitingGuest,
   output: GuestAnswer,
   error: errors,
@@ -790,7 +790,7 @@ export const chatBridgeDenyGuest = defineOperation({
     stays: 'another-person',
   },
   description:
-    'Turn away one chat guest who waits to talk to a mirrored thread: a short line in the channel says so, what they posted stays out of the thread, and they are not asked about again until guests are turned off and on. Runs only when the user asked.',
+    'Turn away one chat guest who waits to talk to a mirrored thread: a short line in the channel says so, what they posted stays out of the thread, and they are not asked about again until guests are turned off and on. Runs only when the person asked.',
   input: WaitingGuest,
   output: GuestAnswer,
   error: errors,
