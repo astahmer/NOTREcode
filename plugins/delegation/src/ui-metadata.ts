@@ -82,6 +82,19 @@ export const callSubagentItems = ['Agent', 'Task', 'SendMessage'].map(
 )
 
 /**
+ * A card of follow-up tasks an agent suggests to a person (`delegation.suggestTasks`): each row is started from the card
+ * with Start session, Do it here, Options or Start all; a started row opens its thread in a tab.
+ */
+export const suggestedTasksItem = {
+  _tag: 'SlotItem',
+  plugin: 'delegation',
+  slot: 'timeline.part:delegation.suggestedTasks',
+  id: 'delegation.suggestedTasks',
+  title: 'Suggested tasks',
+  source: { _tag: 'Island', module: '@notrecode/delegation/ui/suggested-tasks' },
+} satisfies UiContribution
+
+/**
  * The subagents' reports in the coordinator's thread (owner 2026-12-16): each `delegation.results` part draws the
  * reporting subagents by title, outcome and one-line result (a failed one says what failed), and consecutive reports group
  * into one row (`group`) instead of a stack of identical "subagent reported back" lines.

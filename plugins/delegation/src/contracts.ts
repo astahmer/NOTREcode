@@ -564,7 +564,9 @@ export const suggestedTasksPartKind = 'delegation.suggestedTasks'
 /** One task an agent suggests to a person: a title, the whole prompt and where it works when it names a folder. */
 export const SuggestedTaskInput = Schema.Struct({
   title: Schema.NonEmptyString.check(Schema.isMaxLength(120)).annotate({ description: 'The task title, at most 120 characters.' }),
-  prompt: Schema.NonEmptyString.check(Schema.isMaxLength(8000)).annotate({ description: 'The prompt sent when a person starts the task, at most 8000 characters.' }),
+  prompt: Schema.NonEmptyString.check(Schema.isMaxLength(8000)).annotate({
+    description: 'The prompt sent when a person starts the task, at most 8000 characters.',
+  }),
   folder: Schema.optionalKey(Schema.String.check(Schema.isStartingWith('/'))).annotate({
     description: 'Absolute path of the folder the task works in; omitted uses the thread’s folder.',
   }),
@@ -595,9 +597,7 @@ export const delegationSuggestTasks = defineOperation({
     'Posts a card of up to 8 follow-up tasks in a thread for a person to start: one message holding a `delegation.suggestedTasks` part with one id per task, each a title, prompt and optional absolute folder. A person starts one from the card, in its own workspace or in this thread. Starts nothing; a person starts a task from the card.',
   input: Schema.Struct({
     thread: Schema.String.annotate({ description: 'The thread the card is posted in.' }),
-    tasks: Schema.NonEmptyArray(SuggestedTaskInput)
-      .check(Schema.isMaxLength(8))
-      .annotate({ description: 'One suggested task per entry; 1 to 8.' }),
+    tasks: Schema.NonEmptyArray(SuggestedTaskInput).check(Schema.isMaxLength(8)).annotate({ description: 'One suggested task per entry; 1 to 8.' }),
   }),
   output: Schema.Struct({ messageId: Schema.String, tasks: Schema.Array(SuggestedTask) }),
   error: DelegationError,

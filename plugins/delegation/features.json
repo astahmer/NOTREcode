@@ -364,6 +364,61 @@
           "phone": "plugins/delegation/artifacts/timeline-groups/phone-04-subagent.png"
         }
       ]
+    },
+    {
+      "id": "suggested-tasks",
+      "title": "Agents suggest follow-up tasks as a card a person starts",
+      "summary": "delegation.suggestTasks posts one message in a thread holding up to eight suggested tasks without starting any of them or spending anything. The timeline draws the delegation.suggestedTasks part as a card: one row per task with its title, the first line of its prompt, Start session, Do it here and an Options menu (Start in its own workspace, Do it here, Copy prompt), plus Start all when two or more tasks are open. Start session and Start all start each task in its own workspace and send its prompt there; Do it here posts the prompt in the same thread as the person's message. delegation.startSuggested runs only when a person pressed a button on the card (an agent is refused) and records started task ids so a second press does nothing; a started row reads Started and opens its thread in a tab. delegation.suggestedState reads what started, and delegation.suggestedTasks.enabled (true by default) turns the suggestTasks tool off.",
+      "surfaces": ["web", "cli", "agent"],
+      "operations": ["delegation.suggestTasks", "delegation.startSuggested", "delegation.suggestedState"],
+      "settings": ["delegation.suggestedTasks.enabled"],
+      "vision": ["3.54"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/delegation/test/suggested-tasks.effect.test.ts",
+          "test": "posts one message with the part and one id per task, and starts nothing"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/delegation/test/suggested-tasks.effect.test.ts",
+          "test": "setting suggestedTasks.enabled off removes the suggestTasks tool"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/delegation/test/start-suggested.effect.test.ts",
+          "test": "starts one task in its own workspace with its prompt sent, and suggestedState reads it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/delegation/test/start-suggested.effect.test.ts",
+          "test": "start all makes one thread per task, each with its own prompt, in the thread’s folder"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/delegation/test/start-suggested.effect.test.ts",
+          "test": "here sends the prompt into the same thread as the person’s message and starts no thread"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/delegation/test/start-suggested.effect.test.ts",
+          "test": "refuses an agent caller and starts nothing"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/delegation/test/suggested-tasks-ui.effect.test.ts",
+          "test": "draws one row per task with its title and first prompt line, and Start all only with two or more open tasks"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/delegation/test/suggested-tasks-ui.effect.test.ts",
+          "test": "every button dispatches its typed command: Start session, Do it here, Start all, Options and Copy prompt"
+        },
+        {
+          "kind": "debt",
+          "id": "SUG1"
+        }
+      ]
     }
   ]
 }

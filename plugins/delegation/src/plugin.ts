@@ -106,6 +106,7 @@ import { Redos } from './redos.ts'
 import {
   callSubagentItems,
   resultsNoticeItem,
+  suggestedTasksItem,
   rowSubagentsItem,
   subagentsBand,
   subagentsCard,
@@ -4174,16 +4175,14 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
       const startedOf = (message: string) =>
         Effect.flatMap(sql`SELECT task, thread FROM delegation_suggested_starts WHERE message = ${message}`, decodeStartedRows).pipe(
           Effect.mapError(storage('read started suggested tasks')),
-          Effect.map(rows => Object.fromEntries(rows.map(row => [row.task, row.thread] as const)) as Record<string, string>),
+          Effect.map(rows => Object.fromEntries(rows.map(row => [row.task, row.thread] as const))),
         )
 
       const recordStarted = (input: { readonly message: string; readonly task: string; readonly thread: string }) =>
         Effect.gen(function* () {
           const at = yield* Clock.currentTimeMillis
           yield* sql`INSERT INTO delegation_suggested_starts (message, task, thread, started_at)
-            VALUES (${input.message}, ${input.task}, ${input.thread}, ${at})`.pipe(
-            Effect.mapError(storage('record a started suggested task')),
-          )
+            VALUES (${input.message}, ${input.task}, ${input.thread}, ${at})`.pipe(Effect.mapError(storage('record a started suggested task')))
         })
 
       const suggestedTasksOf = (input: { readonly thread: string; readonly message: string }) =>
@@ -4193,7 +4192,10 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             .invoke(messagesList, { thread: input.thread, around: input.message, limit: 1 })
             .pipe(
               Effect.mapError(
-                suggestedFailure('delegation.startSuggested could not read the suggested task card', 'Reload the thread, then press the button on the card again.'),
+                suggestedFailure(
+                  'delegation.startSuggested could not read the suggested task card',
+                  'Reload the thread, then press the button on the card again.',
+                ),
               ),
             )
           const message = page.messages.find(each => each.id === input.message)
@@ -4237,21 +4239,31 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             if (pending.length === 0) return { started: before }
             const parent =
               input.where === 'workspace'
-                ? yield* kernel.invoke(threadsGet, { thread: input.thread }).pipe(
-                    Effect.mapError(
-                      suggestedFailure('delegation.startSuggested could not read the thread', 'Check that the thread still exists, then press the button again.'),
-                    ),
-                  )
+                ? yield* kernel
+                    .invoke(threadsGet, { thread: input.thread })
+                    .pipe(
+                      Effect.mapError(
+                        suggestedFailure(
+                          'delegation.startSuggested could not read the thread',
+                          'Check that the thread still exists, then press the button again.',
+                        ),
+                      ),
+                    )
                 : undefined
-            const started: Record<string, string> = { ...before }
+            const started = { ...before }
             for (const task of pending) {
               let thread: string
               if (input.where === 'here') {
-                yield* kernel.invoke(messagesSend, { thread: input.thread, parts: [{ _tag: 'Text', text: task.prompt }] }).pipe(
-                  Effect.mapError(
-                    suggestedFailure('delegation.startSuggested could not post the task in this thread', 'Check that the thread is not archived, then press the button again.'),
-                  ),
-                )
+                yield* kernel
+                  .invoke(messagesSend, { thread: input.thread, parts: [{ _tag: 'Text', text: task.prompt }] })
+                  .pipe(
+                    Effect.mapError(
+                      suggestedFailure(
+                        'delegation.startSuggested could not post the task in this thread',
+                        'Check that the thread is not archived, then press the button again.',
+                      ),
+                    ),
+                  )
                 thread = input.thread
               } else {
                 const project = task.folder ?? parent?.project ?? undefined
@@ -4282,14 +4294,16 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                     ),
                   )
                 thread = created.thread.id
-                yield* kernel.invoke(messagesSend, { thread, parts: [{ _tag: 'Text', text: task.prompt }] }).pipe(
-                  Effect.mapError(
-                    suggestedFailure(
-                      `delegation.startSuggested created thread ${thread} but could not send its prompt`,
-                      'Open that thread and send the task prompt there again.',
+                yield* kernel
+                  .invoke(messagesSend, { thread, parts: [{ _tag: 'Text', text: task.prompt }] })
+                  .pipe(
+                    Effect.mapError(
+                      suggestedFailure(
+                        `delegation.startSuggested created thread ${thread} but could not send its prompt`,
+                        'Open that thread and send the task prompt there again.',
+                      ),
                     ),
-                  ),
-                )
+                  )
               }
               yield* recordStarted({ message: input.message, task: task.id, thread })
               started[task.id] = thread
@@ -4299,8 +4313,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           }),
         )
 
-      const suggestedState = (input: typeof delegationSuggestedState.input.Type) =>
-        Effect.map(startedOf(input.message), started => ({ started }))
+      const suggestedState = (input: typeof delegationSuggestedState.input.Type) => Effect.map(startedOf(input.message), started => ({ started }))
 
       const suggestTasks = (input: typeof delegationSuggestTasks.input.Type) =>
         Effect.gen(function* () {
@@ -4311,18 +4324,20 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             prompt: task.prompt,
             ...(task.folder === undefined ? {} : { folder: task.folder }),
           }))
-          const message = yield* kernel.invoke(messagesSend, {
-            thread: input.thread,
-            parts: [{ _tag: 'Extension', kind: suggestedTasksPartKind, data: { tasks } }],
-          }).pipe(
-            Effect.mapError(
-              (error): DelegationFailure =>
-                new DelegationFailure({
-                  message: `delegation.suggestTasks could not post the suggested tasks: ${error._tag}${'message' in error && typeof error.message === 'string' ? `: ${error.message}` : ''}`,
-                  hint: 'Check that the thread exists and is not archived, then try again.',
-                }),
-            ),
-          )
+          const message = yield* kernel
+            .invoke(messagesSend, {
+              thread: input.thread,
+              parts: [{ _tag: 'Extension', kind: suggestedTasksPartKind, data: { tasks } }],
+            })
+            .pipe(
+              Effect.mapError(
+                (error): DelegationFailure =>
+                  new DelegationFailure({
+                    message: `delegation.suggestTasks could not post the suggested tasks: ${error._tag}${'message' in error && typeof error.message === 'string' ? `: ${error.message}` : ''}`,
+                    hint: 'Check that the thread exists and is not archived, then try again.',
+                  }),
+              ),
+            )
 
           return { messageId: message.id, tasks }
         })
@@ -4457,6 +4472,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             rowSubagentsItem,
             // Among the messages only when asked: off, the results notice is a silent claim (so the message's text is
             // never drawn as raw prose) that draws no row, and the turn's list leaves the slot empty.
+            suggestedTasksItem,
             inMessages ? resultsNoticeItem : { ...resultsNoticeItem, silent: true },
             ...(inMessages ? [turnSubagentsItem] : []),
             subagentsCardBody,

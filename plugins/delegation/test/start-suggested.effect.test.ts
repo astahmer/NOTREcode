@@ -48,8 +48,6 @@ const executable = (name: string) =>
     return yield* Effect.die(new Error(`${name} is not installed on PATH`))
   }).pipe(Effect.provide(NodeServices.layer))
 
-const decodeStarted = Schema.decodeUnknownEffect(Schema.Struct({ thread: Schema.Struct({ id: Schema.String }), workspace: Schema.Struct({ path: Schema.String }) }))
-
 const session = <A, E>(
   use: (context: {
     readonly kernel: KernelShape
@@ -74,6 +72,7 @@ const session = <A, E>(
         yield* fs.writeFileString(path.join(dir, 'README.md'), 'base\n')
         yield* git.text(['add', '-A'], { cwd: dir })
         yield* git.text(['-c', 'commit.gpgsign=false', 'commit', '--no-verify', '-m', 'base'], { cwd: dir })
+
         return dir
       })
     const root = yield* makeRepo('notrecode-suggested-repo-')
@@ -84,11 +83,11 @@ const session = <A, E>(
       delegationPlugin(),
     ])
     const configured = ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } }))
+
     return yield* use({ kernel, root, otherRoot, fs }).pipe(Effect.provide(configured))
   }).pipe(Effect.provide(services), Effect.scoped)
 
-const createParent = (kernel: KernelShape, project: string) =>
-  kernel.invoke(threadsCreate, { title: 'Parent thread', project }).pipe(withInvocation(alice))
+const createParent = (kernel: KernelShape, project: string) => kernel.invoke(threadsCreate, { title: 'Parent thread', project }).pipe(withInvocation(alice))
 
 const suggest = (kernel: KernelShape, thread: string, tasks: ReadonlyArray<{ readonly title: string; readonly prompt: string; readonly folder?: string }>) =>
   kernel.invoke(delegationSuggestTasks, { thread, tasks: [...tasks] }).pipe(withInvocation(lead))
@@ -170,10 +169,7 @@ describe('delegation.startSuggested', () => {
           const created = yield* kernel.invoke(threadsGet, { thread }).pipe(withInvocation(alice))
           assert.strictEqual(created.project, root, 'no task folder: the thread’s project')
           const stored = yield* kernel.invoke(messagesList, { thread }).pipe(withInvocation(alice))
-          assert.deepStrictEqual(
-            stored.messages.map(textOf),
-            [suggested.tasks[index]?.prompt],
-          )
+          assert.deepStrictEqual(stored.messages.map(textOf), [suggested.tasks[index]?.prompt])
         }
         const all = yield* kernel.invoke(threadsList, {}).pipe(withInvocation(alice))
         assert.strictEqual(all.threads.length, 3)
