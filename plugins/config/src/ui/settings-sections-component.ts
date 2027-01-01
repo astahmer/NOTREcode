@@ -190,7 +190,13 @@ const styles = {
     '&[aria-selected="true"]': { backgroundColor: 'bg-active', fontWeight: 'medium' },
     phone: { minHeight: 'tap', fontSize: 'md' },
   }),
-  rowIcon: css.class({ flex: 'none', width: '16px', height: '16px', '[data-settings-chrome="crumb"] &': { color: 'fg-muted' } }),
+  rowIcon: css.class({
+    flex: 'none',
+    width: '16px',
+    height: '16px',
+    '[data-settings-chrome="crumb"] &': { color: 'fg-muted' },
+    '[data-settings-chrome="crumb"] [aria-selected="true"] > &': { color: 'fg' },
+  }),
   // The `/` a crumb Settings' search answers to, at the field's right end (Linear's and GitHub's search hint).
   filterKey: css.class({
     position: 'absolute',
@@ -221,12 +227,13 @@ const styles = {
     borderWidth: 0,
     borderRadius: 'md',
     backgroundColor: 'transparent',
-    color: 'fg',
+    // t3code's rail: muted glyphs, the shown section's in full ink.
+    color: 'fg-muted',
     font: 'inherit',
     fontSize: 'md',
     cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover' },
-    '&[aria-selected="true"]': { backgroundColor: 'bg-active', fontWeight: 'medium' },
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    '&[aria-selected="true"]': { backgroundColor: 'bg-active', color: 'fg', fontWeight: 'medium' },
   }),
   rowLabel: css.class({ flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   kept: css.class({ flex: 'none', width: '12px', height: '12px', color: 'fg-subtle' }),

@@ -168,7 +168,11 @@ export const styles = {
   // A short choice is drawn twice, as buttons and as a select; `web.settingsControls` shows one (t3code's settings: selects).
   choiceWrap: css.class({ display: 'contents' }),
   segmentedChoice: css.class({ '[data-settings-controls="switches"] &': { display: 'none' } }),
-  selectChoice: css.class({ display: 'none', '[data-settings-controls="switches"] &': { display: 'flex' } }),
+  // On a phone the select spans its row, as t3code's settings draw it.
+  selectChoice: css.class({
+    display: 'none',
+    '[data-settings-controls="switches"] &': { display: 'flex', phone: { '& > *': { flex: '1 1 auto', width: '100%' } } },
+  }),
   hint: css.class({ color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }),
   group: css.class({
     display: 'flex',
