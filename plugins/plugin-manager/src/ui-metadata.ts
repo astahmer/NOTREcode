@@ -259,7 +259,7 @@ export const shareThreadMenuItem = {
 
 /**
  * Join a team (multiplayer M39, D105): the form a teammate's invite link is pasted into, from any page. It lives here, not
- * in the team plugin, because a solo home has no team plugin yet: Join turns sharing on and loads it first.
+ * in the team plugin, because a solo home has no team plugin yet: Join enables sharing and loads it first.
  */
 export const joinTeamPanel = {
   _tag: 'PanelKind',
@@ -283,7 +283,7 @@ export const joinTeamCommand = {
   id: 'page.pluginmanager.join',
   title: 'Join with a code',
   description:
-    'Open the Join a team form, where a person pastes the invite link a teammate sent. On an installation only a person uses, Join turns sharing on and loads federation and the Team plugin first; nothing changes until a person presses Join. Runs only when the person asked.',
+    'Open the Join a team form, where a person pastes the invite link a teammate sent. On an installation only a person uses, Join enables sharing and loads federation and the Team plugin first; nothing changes until a person presses Join. Runs only when the person asked.',
   input: PageCommands.input(Schema.Struct({})),
   authority: 'human',
   run: { _tag: 'OpenPanel', kind: 'join-team' },

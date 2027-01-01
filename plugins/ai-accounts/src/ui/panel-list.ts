@@ -372,7 +372,7 @@ const row = <M>(
   const tools = h.div.class(styles.tools).children(
     switchControl(h, {
       id: `account-shown-${key}`,
-      label: `Turn ${on ? 'off' : 'on'} ${laneSwitch === null ? account.displayName : title}`,
+      label: `${on ? 'Disable' : 'Enable'} ${laneSwitch === null ? account.displayName : title}`,
       checked: on,
       onToggle: laneSwitch === null ? input.onToggle(account.id, !account.enabled) : input.onLane(account.id, laneSwitch, !on),
       showLabel: false,

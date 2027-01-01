@@ -8,7 +8,7 @@ import { TuiMcpOptions } from './contracts.ts'
 export const tuiMcpBuiltin = {
   id: 'tui-mcp',
   description:
-    'Terminal channel: a running `notre tui` pairs itself, and an agent drives its screens, threads, composer and palette actions through the terminal’s own registry.',
+    'Terminal channel: a running `notre tui` pairs itself, and an agent drives its screens, threads, composer and palette actions.',
   enabledByDefault: true,
   config: TuiMcpOptions,
   manifest: {

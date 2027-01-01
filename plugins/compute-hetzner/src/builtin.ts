@@ -3,7 +3,7 @@ import { HetznerComputeOptions } from './options.ts'
 /** The `compute-hetzner` built-in entry, as data: provider `hetzner`, a Hetzner Cloud server per machine. */
 export const computeHetznerBuiltin = {
   id: 'compute-hetzner',
-  description: 'Compute provider `hetzner`: a Hetzner Cloud server per machine, billed by the hour with your API token.',
+  description: 'Workers on Hetzner Cloud: one server per machine, billed by the hour to your API token.',
   enabledByDefault: false,
   profiles: ['server'] as const,
   config: HetznerComputeOptions,

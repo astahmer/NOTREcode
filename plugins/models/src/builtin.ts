@@ -23,7 +23,7 @@ export type ModelsEntryConfig = typeof ModelsEntryConfig.Type
 /** The `models` built-in entry, as data. */
 export const modelsBuiltin = {
   id: 'models',
-  description: 'Language-model access and provider plugins; accounts come from plugins.builtin.models.config.accounts.',
+  description: 'Language models and their providers, with the accounts set in the models settings.',
   enabledByDefault: true,
   // Every server surface turns it on (`ServerStarts`); the distribution ships it off.
   startsOnServer: 'always' as const,

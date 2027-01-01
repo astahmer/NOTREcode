@@ -72,7 +72,7 @@ describe('Settings › Notifications on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(PushSettingsNoDeps, {})
       s.resolve(ReadPush, ready({ permission: 'granted' }))
-      s.expect(statusLine).toHaveText('Notifications are allowed; turn push on for this device.')
+      s.expect(statusLine).toHaveText('Notifications are allowed; enable push for this device.')
       s.expect(toggle).toHaveAttribute('aria-checked', 'false')
       s.click(toggle)
       s.expectExact(TurnPush.make({ on: true }))
@@ -110,7 +110,7 @@ describe('Settings › Notifications on Effect UI', () => {
       s.click(toggle)
       s.resolve(TurnPush, PushSettingsMessage.Failed({ error: 'Push could not be turned on: the key is missing.' }))
       s.expect(Locator.attr('id', 'push-error')).toHaveText('Push could not be turned on: the key is missing.')
-      s.expect(statusLine).toHaveText('Notifications are allowed; turn push on for this device.')
+      s.expect(statusLine).toHaveText('Notifications are allowed; enable push for this device.')
       s.expectHas(ReadPush.make())
       s.resolve(ReadPush, ready({ permission: 'granted' }))
     }),

@@ -7,7 +7,7 @@ import { Schema } from 'effect'
 export const cloudSessionsBuiltin = {
   id: 'cloud-sessions',
   description:
-    'cloud.preview: what starting a Codex cloud or Claude Code cloud session from a folder would do, and what would leave this machine. cloud.sessions: the record of each session and its next step. With personal confirmation, start and follow Codex cloud turns through the official CLI.',
+    'Preview what starting a Codex cloud or Claude Code cloud session from a folder would do and what would leave this machine, keep each session’s record and next step, and, once you confirm in person, start and follow Codex cloud turns through the official CLI.',
   enabledByDefault: false,
   personSettings: ['verifiedAccess'],
   config: Schema.Struct({

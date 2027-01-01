@@ -54,7 +54,7 @@ export const sharedPanelsGet = defineOperation({
     ),
     people: Schema.Array(
       Schema.Struct({
-        person: Schema.String.annotate({ description: 'The id in the keys `person/<id>/…` that hold the own values of this person.' }),
+        person: Schema.String.annotate({ description: 'The id in the keys `person/<id>/…` that hold this person’s own values.' }),
         participant: Schema.String.annotate({ description: 'Who the person is.' }),
         installation: Schema.NullOr(Schema.String).annotate({ description: 'The installation they signed in on; null for this one.' }),
       }),

@@ -6,7 +6,7 @@ import { PresenceOptions } from './settings.ts'
  */
 export const presenceBuiltin = {
   id: 'presence',
-  description: 'Who is watching a thread: heartbeat leases, an "N watching" chip in the thread header, live join and leave.',
+  description: 'Who is watching a thread: an “N watching” chip in the thread header, with live join and leave.',
   enabledByDefault: true,
   // Who else is here only matters once a thread is shared: off while the installation is solo (M34).
   people: true as const,

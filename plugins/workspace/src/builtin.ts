@@ -54,7 +54,7 @@ export type WorkspaceConfig = typeof WorkspaceConfig.Type
  */
 export const workspaceBuiltin = {
   id: 'workspace',
-  description: 'One workspace per thread, a jj workspace or a git worktree; file and shell tools resolve inside it. The VCS graph of each thread’s folder.',
+  description: 'One workspace per thread (a jj workspace or a git worktree) where its file and shell tools work, and the history graph of each thread’s folder.',
   enabledByDefault: true,
   // Every server surface turns it on (`ServerStarts`); the distribution ships it off.
   startsOnServer: 'always' as const,

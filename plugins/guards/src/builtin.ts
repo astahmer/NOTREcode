@@ -9,7 +9,7 @@ type GuardsConfig = typeof GuardsConfig.Type
  */
 export const guardsBuiltin = {
   id: 'guards',
-  description: 'Guards: "done when" conditions a program decides with no model, from query reads and clauses (guards.create, guards.eval).',
+  description: 'Guards: “done when” conditions a program checks with no model, from reads and clauses.',
   enabledByDefault: true,
   config: GuardsConfig,
   manifest: { tags: ['agents'] as const, area: 'general' as const, name: 'Guards', capabilities: { operations: ['guards.*'] } },

@@ -37,7 +37,7 @@ type DecideConfig = typeof DecideConfig.Type
  */
 export const decideBuiltin = {
   id: 'decide',
-  description: 'The decision seam: decide.ask returns a pass/fail verdict with a reason, judged by a separate model turn by default.',
+  description: 'Pass or fail verdicts with a reason, judged by a separate model turn by default.',
   enabledByDefault: true,
   config: DecideConfig,
   manifest: {

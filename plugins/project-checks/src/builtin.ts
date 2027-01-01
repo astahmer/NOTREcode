@@ -3,7 +3,7 @@ import { ProjectChecksOptions } from './contracts.ts'
 /** The `project-checks` built-in entry, as data. Off until enabled: checks run commands. */
 export const projectChecksBuiltin = {
   id: 'project-checks',
-  description: 'Project checks: declared typecheck/lint/test commands run on demand or after a turn, with receipts ("done means checks passed").',
+  description: 'Project checks: the project’s typecheck, lint and test commands, run on demand or after a turn, with a receipt (“done means checks passed”).',
   enabledByDefault: false,
   config: ProjectChecksOptions,
   manifest: {

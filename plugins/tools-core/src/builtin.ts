@@ -41,7 +41,7 @@ export type ToolsConfig = typeof ToolsConfig.Type
  */
 export const toolsBuiltin = {
   id: 'tools',
-  description: 'File and shell tools, scoped to the project (or the thread workspace when workspace records one).',
+  description: 'File and shell tools, kept inside the project, or inside the thread’s workspace when it has one.',
   enabledByDefault: true,
   // Every server surface that serves a project turns it on (`ServerStarts`): it reads the project's tree.
   startsOnServer: 'with-project' as const,

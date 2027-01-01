@@ -8,7 +8,7 @@ import { PoolsSettings } from './settings.ts'
 export const poolsBuiltin = {
   id: 'pools',
   description:
-    'Compute and model capacity pools: members offer capacity, leases bound its use, signed receipts feed a given/taken ledger with a reciprocity guard.',
+    'Shared pools of compute and model capacity: members offer it, time-limited leases use it, and signed receipts keep a given and taken ledger so nobody only takes.',
   enabledByDefault: false,
   config: PoolsSettings,
   manifest: { tags: ['remote', 'experimental'] as const, area: 'advanced' as const, name: 'Pools', capabilities: { operations: ['pools.*'] } },

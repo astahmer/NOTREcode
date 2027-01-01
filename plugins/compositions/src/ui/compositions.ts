@@ -457,7 +457,7 @@ export const CompositionsNoDeps = CompositionsDef.make({
             h.h2.class(panelClasses.sectionTitle).children('Proposals'),
             h.p
               .class(panelClasses.sectionNote)
-              .children('An agent proposes a change to how the pieces are composed; a person decides it. Proposals made from a terminal show here too.'),
+              .children('An agent proposes a change; you decide. Proposals from a terminal show here too.'),
             !model.proposalsReady
               ? model.error === ''
                 ? PanelParts.loading(h, { label: 'Reading proposals', marker: 'data-compositions-loading' })
@@ -469,7 +469,7 @@ export const CompositionsNoDeps = CompositionsDef.make({
                       PanelParts.empty(h, {
                         icon: panelIcons.list,
                         title: 'No proposal yet',
-                        text: 'Ask the agent for a change to how the pieces are composed, or propose one from a terminal with notre compositions propose.',
+                        text: 'Ask the agent for a change, or run notre compositions propose.',
                       }),
                     )
                   : []

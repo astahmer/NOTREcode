@@ -995,7 +995,7 @@ export const TeamNoDeps = TeamDef.make({
                       PanelParts.empty(h, {
                         icon: panelIcons.users,
                         title: 'No team yet',
-                        text: 'Make one for a repository with a remote from a terminal with notre team create, then its invite code adds your teammates — or join one with the link a teammate sent.',
+                        text: 'Run notre team create in a repository with a remote and share its invite code, or join one with the link a teammate sent.',
                       }),
                     )
                   : null,

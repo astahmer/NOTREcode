@@ -8,7 +8,7 @@ import { ThreadSettings } from './thread-settings.ts'
  */
 export const agentLoopBuiltin = {
   id: 'agent-loop',
-  description: 'The native agent loop (agent.run and the agent.turn run kind).',
+  description: 'The built-in agent: it runs a thread’s turns on the model you pick.',
   enabledByDefault: true,
   // Every server surface turns it on (`ServerStarts`); the distribution ships it off.
   startsOnServer: 'always' as const,

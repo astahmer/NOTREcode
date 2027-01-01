@@ -8,7 +8,7 @@ import { TweetContextConfig } from './config.ts'
 export const tweetContextBuiltin = {
   id: 'tweet-context',
   description:
-    'tweets.context (a public X post with its photos, quote, same-author thread and sampled video frames, through FxEmbed), animations.save (the video a public page holds, saved as an artifact) and animations.frames (the timing and key frames of a local video or GIF), with images stored as artifacts for vision models. Needs ffmpeg for video.',
+    'Reads a public X post with its photos, quote, same-author thread and sampled video frames (through FxEmbed), saves the video of a public page, and reads the timing and key frames of a local video or GIF; images are stored for vision models. Needs ffmpeg for video.',
   enabledByDefault: false,
   config: TweetContextConfig,
   manifest: {

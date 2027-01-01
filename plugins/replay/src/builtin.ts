@@ -6,7 +6,7 @@ import { ReplayOptions } from './contracts.ts'
  */
 export const replayBuiltin = {
   id: 'replay',
-  description: 'Record a terminal session to a .notrereplay and play one back offline, with no kernel, socket or file reached.',
+  description: 'Record a terminal session to a .notrereplay file and play it back offline, reaching no server, socket or file.',
   enabledByDefault: true,
   config: ReplayOptions,
   manifest: {

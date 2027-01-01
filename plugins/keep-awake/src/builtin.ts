@@ -10,7 +10,7 @@ import { KeepAwakeSettings } from './settings.ts'
 export const keepAwakeBuiltin = {
   id: 'keep-awake',
   description:
-    'Keep this machine from sleeping while notrecode works on it: one OS sleep inhibitor held while a run, a fleet command or a test run is in flight, released when the last one ends, on process exit or when the plugin unloads. keepAwake.status says who holds it and why.',
+    'Keeps this machine awake while a run, a fleet command or a test run is in progress, and lets it sleep when the last one ends or notrecode stops. Shows what keeps it awake and why.',
   enabledByDefault: true,
   config: KeepAwakeSettings,
   manifest: {

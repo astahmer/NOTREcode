@@ -77,7 +77,7 @@ const liveSettings = ['maxChildren', 'maxUncollected'] as const
 /** Coordinator and subagents (`agent.delegate`). On by default: nothing runs until an agent delegates. */
 export const delegationBuiltin = {
   id: 'delegation',
-  description: 'Coordinator and subagents: agent.delegate starts subagent threads and turns; a run trigger wakes the coordinator with their results.',
+  description: 'Subagents: an agent starts subagent threads, and their results wake it.',
   enabledByDefault: true,
   config: DelegationConfig,
   liveSettings,

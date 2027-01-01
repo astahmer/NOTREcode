@@ -6,7 +6,7 @@ import { WhiteboardOptions } from './contracts.ts'
  */
 export const whiteboardBuiltin = {
   id: 'whiteboard',
-  description: 'Excalidraw whiteboards per thread and project: agents draw shapes, text and arrows, read boards back and export PNG/SVG (whiteboard.*).',
+  description: 'Excalidraw whiteboards per thread and project: agents draw shapes, text and arrows, read boards back and export PNG or SVG.',
   enabledByDefault: false,
   config: WhiteboardOptions,
   manifest: {

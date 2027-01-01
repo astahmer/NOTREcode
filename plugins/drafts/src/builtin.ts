@@ -11,7 +11,7 @@ import { DraftsOptions } from './settings.ts'
  */
 export const draftsBuiltin = {
   id: 'drafts',
-  description: 'Shared drafts: several people and agents co-edit one document with a CRDT, with a resumable live feed per draft.',
+  description: 'Shared drafts: several people and agents edit one document at the same time, live.',
   enabledByDefault: true,
   // Not a people built-in (M34): one person needs it alone, for a queued message moved to an idle thread
   // (agent-loop `transfer`) and for spaces' page bodies, so a solo installation keeps it on.

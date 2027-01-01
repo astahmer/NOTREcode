@@ -292,7 +292,7 @@ describe('Spaces panel: media and preview', () => {
         .expect(Locator.attr('data-page-draft'))
         .toHaveValue(without)
         .expect(Locator.attr('data-spaces-notice'))
-        .toHaveText(/The bytes stay held by the page until the page goes/)
+        .toHaveText(/It keeps the bytes until the page itself is removed/)
     }),
   )
 
@@ -310,7 +310,7 @@ describe('Spaces panel: media and preview', () => {
           AskSpaces.make({
             kind: 'media',
             title: `Remove ${stored.name} from the page?`,
-            body: 'The line that shows it goes; the bytes stay held by the page until the page itself goes.',
+            body: 'The line goes; the page keeps the bytes until the page itself is removed.',
             confirmLabel: `Remove ${stored.name}`,
           }),
         )
@@ -322,7 +322,7 @@ describe('Spaces panel: media and preview', () => {
         .expect(Locator.attr('data-media-empty'))
         .toExist()
         .expect(Locator.attr('data-spaces-notice'))
-        .toHaveText(/The bytes stay held by the page until the page goes/)
+        .toHaveText(/It keeps the bytes until the page itself is removed/)
       // Removing is one body edit: the line goes, the rest of the page and every other line stay.
       assert.strictEqual(PageMediaText.without(body, stored.uri), 'Ship the launch.\n')
       assert.strictEqual(

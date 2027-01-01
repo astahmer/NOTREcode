@@ -3022,7 +3022,7 @@ const joinedView = WorkDef.fragment((h, model: WorkModel) => {
         marker: 'data-work-empty',
         icon: panelIcons.list,
         title: 'No work yet',
-        text: 'A checklist line with an id in a work file under plans/ shows here, and so does what other plugins keep.',
+        text: 'Work items show here: checklist lines with an id in plans/, and items other plugins keep.',
       })
     return PanelParts.empty(h, {
       marker: 'data-work-filtered',
@@ -4487,7 +4487,7 @@ const bodyView = WorkDef.fragment((h, model: WorkModel) => {
       marker: 'data-work-empty',
       icon: panelIcons.list,
       title: 'No work items or asks yet',
-      text: 'A checklist line with an id in a work file under plans/ shows here.',
+      text: 'Work items show here: checklist lines with an id in plans/.',
     })
   const rows = kept(model)
   if (rows.length === 0 && Joined.on(model))

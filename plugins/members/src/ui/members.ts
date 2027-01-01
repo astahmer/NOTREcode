@@ -814,7 +814,7 @@ const projectsView = MembersDef.fragment((h, model: MembersModel) =>
     .children(
       h.h3.class(styles.heading).children('Projects'),
       model.projects.length === 0
-        ? h.p.class(settingsNote).children('No project yet: threads of any project fall to the default organization unless one is put here.')
+        ? h.p.class(settingsNote).children('No project yet: every thread goes to the default organization until you add one here.')
         : h.ul.class(styles.chips).children(
             ...model.projects.map(project =>
               h.li

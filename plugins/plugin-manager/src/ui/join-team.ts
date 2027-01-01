@@ -143,7 +143,7 @@ export const joinTeamComponent = Html.component({ name: 'JoinTeam', model: Model
                 .class(settingsNote)
                 .attr('data-join-team', 'note')
                 .children(
-                  'On an installation only you use, Join turns sharing on and loads federation and the Team plugin first. Nothing changes before you press it.',
+                  'On an installation only you use, Join enables sharing and loads federation and the Team plugin first. Nothing changes before you press it.',
                 ),
             )
           : h.div

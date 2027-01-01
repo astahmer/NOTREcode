@@ -42,7 +42,7 @@ type GoalsConfig = typeof GoalsConfig.Type
  */
 export const goalsBuiltin = {
   id: 'goals',
-  description: 'Long-running goals: continuation rounds until complete, a round budget, stall detection and the blocked rule.',
+  description: 'Long-running goals: the agent keeps going, round after round, until done, within a round budget; it stops when it stalls or is blocked.',
   enabledByDefault: true,
   config: GoalsConfig,
   manifest: {

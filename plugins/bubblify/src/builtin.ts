@@ -8,7 +8,7 @@ import { BubblifyOptions } from './settings.ts'
 export const bubblifyBuiltin = {
   id: 'bubblify',
   description:
-    'Project bubbles in the rail: All and one bubble per project choose the project of the panels that follow one (Threads, VCS history), whose own project pickers hide while a layout turns scope on.',
+    'Project bubbles in the rail: All, or one bubble per project, picks the project of panels such as Threads and VCS history.',
   enabledByDefault: false,
   config: BubblifyOptions,
   manifest: { tags: ['ui'] as const, area: 'general' as const, name: 'Bubblify', requires: { plugins: ['threads'] } },

@@ -14,7 +14,7 @@ import { ArtifactsOptions as ArtifactsConfig } from './options.ts'
  */
 export const artifactsBuiltin = {
   id: 'artifacts',
-  description: 'Files and images as content-addressed artifacts: message attachments, tool screenshots, size limits and retention.',
+  description: 'Stored files and images: message attachments and tool screenshots, with size limits and retention.',
   enabledByDefault: true,
   // Imported with the config Schema only; the plugin module loads when the entry is enabled.
   config: ArtifactsConfig,

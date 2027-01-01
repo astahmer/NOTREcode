@@ -11,7 +11,7 @@ const liveSettings = ['minRunningTurns', 'pool'] as const
 /** The `runs` built-in entry, as data (the runtime builds the registry entry from it, `distribution-entries.ts`). */
 export const runsBuiltin = {
   id: 'runs',
-  description: 'Durable runs: journal, approvals, pins, recovery at boot.',
+  description: 'Runs that survive restarts: journal, approvals and pinned plans.',
   enabledByDefault: true,
   config: RunsConfig,
   liveSettings,

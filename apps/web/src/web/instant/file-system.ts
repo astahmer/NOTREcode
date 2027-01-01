@@ -16,7 +16,7 @@ const outsideRoot = (method: string, input: string): PlatformError.PlatformError
   PlatformError.badArgument({
     module: moduleName,
     method,
-    description: `${input} is outside the picked folder: the browser file system is rooted at the folder the person chose and cannot read or write its parent. Use a path inside the picked folder.`,
+    description: `${input} is outside the folder you picked, and the browser reaches only inside it. Use a path inside that folder.`,
   })
 
 const notFound = (method: string, input: string): PlatformError.PlatformError =>

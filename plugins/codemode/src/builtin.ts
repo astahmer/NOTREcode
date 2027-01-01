@@ -8,7 +8,7 @@ import { CodemodeSettings } from './contracts.ts'
  */
 export const codemodeBuiltin = {
   id: 'codemode',
-  description: 'Code mode: agents write one TypeScript program against the typed API of their tools (codemode.run, codemode.api).',
+  description: 'Code mode: an agent writes one TypeScript program that calls its tools through their typed API.',
   enabledByDefault: true,
   config: CodemodeSettings,
   threadSettings: ['toolMode', 'cliTurns'],

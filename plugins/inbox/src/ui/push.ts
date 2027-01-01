@@ -127,7 +127,7 @@ const turnPush = (device: PushDeviceShape, client: Client, on: boolean) =>
     if (!granted)
       return yield* new PushDeviceFailure({
         message: 'notifications are blocked for this site: allow them in the browser site settings, then retry',
-        hint: 'Open this site in the browser’s site settings, allow notifications, then turn push on again.',
+        hint: 'Open this site in the browser’s site settings, allow notifications, then enable push again.',
       })
     const { publicKey } = yield* client.invoke(pushPublicKey, {})
     const subscription = yield* device.subscribe(publicKey)
@@ -182,7 +182,7 @@ const statusLineOf = (model: PushSettingsModel): string => {
   if (model.permission === 'denied') return 'Notifications are blocked for this site: allow them in the browser site settings, then reload.'
   if (model.busy) return 'Working…'
   if (model.subscribed) return 'Subscribed: notifications reach this device.'
-  return model.permission === 'granted' ? 'Notifications are allowed; turn push on for this device.' : 'Notifications are not allowed yet.'
+  return model.permission === 'granted' ? 'Notifications are allowed; enable push for this device.' : 'Notifications are not allowed yet.'
 }
 
 const styles = {
@@ -346,7 +346,7 @@ export class PagePush {
                 if (keys?.p256dh === undefined || keys.auth === undefined)
                   throw new PushDeviceFailure({
                     message: 'the browser minted a subscription without its keys',
-                    hint: 'Unsubscribe this device in the browser’s site settings, then turn push on again.',
+                    hint: 'Unsubscribe this device in the browser’s site settings, then enable push again.',
                   })
                 const label = PagePush.label({
                   userAgent: globalThis.navigator.userAgent,
@@ -359,7 +359,7 @@ export class PagePush {
                   ? error
                   : new PushDeviceFailure({
                       message: `the browser did not mint a subscription: ${error instanceof Error ? error.message : String(error)}`,
-                      hint: 'Allow notifications for this site, then turn push on again; a browser in private mode cannot subscribe.',
+                      hint: 'Allow notifications for this site, then enable push again; a browser in private mode cannot subscribe.',
                     }),
             }),
       unsubscribe: Effect.tryPromise({
@@ -372,7 +372,7 @@ export class PagePush {
         catch: error =>
           new PushDeviceFailure({
             message: `the browser did not drop this device’s subscription: ${error instanceof Error ? error.message : String(error)}`,
-            hint: 'Turn notifications off for this site in the browser, then turn push off here again; `push list` shows the row until it is removed.',
+            hint: 'Turn notifications off for this site in the browser, then disable push here again; `push list` shows the row until it is removed.',
           }),
       }),
     }

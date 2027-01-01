@@ -75,7 +75,7 @@ export const entries: ReadonlyArray<Exposure> = [
       lines: [
         {
           each: 'subscriptions',
-          empty: 'no push subscription for this participant; turn push on in Settings → Notifications.',
+          empty: 'no push subscription for this participant; enable push in Settings › Notifications.',
           lines: ['{id}\t{origin}\t{label|default:-}\t{failures} failures'],
         },
       ],

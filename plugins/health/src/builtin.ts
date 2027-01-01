@@ -26,7 +26,7 @@ const withCatalogRows = <R>(name: string, rows: ReadonlyArray<Exposure>, plugin:
  */
 export const healthBuiltin = {
   id: 'health',
-  description: 'health.list: background failures that would otherwise only be logged, each with a recovery hint; repeated ones notify the inbox.',
+  description: 'Background failures that would otherwise only be logged, each with a next step; repeated ones notify the inbox.',
   enabledByDefault: true,
   config: HealthSettings,
   manifest: { tags: ['observability'] as const, area: 'advanced' as const, capabilities: { operations: ['health.*'] } },

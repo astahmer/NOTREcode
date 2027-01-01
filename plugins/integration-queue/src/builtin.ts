@@ -17,7 +17,7 @@ const loadQueue = async (config: IntegrationQueueOptions) => {
  */
 export const integrationQueueBuiltin = {
   id: 'integration-queue',
-  description: 'Serialize thread landings per target: rebase, run the project checks, land, or leave the entry not landed with the recovery in the thread.',
+  description: 'Lands thread work one at a time per target: rebase, run the project checks, land, or stop and post the fix in the thread.',
   enabledByDefault: true,
   config: IntegrationQueueOptions,
   manifest: {

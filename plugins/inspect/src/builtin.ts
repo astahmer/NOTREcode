@@ -7,7 +7,7 @@ import { Schema } from 'effect'
  */
 export const inspectBuiltin = {
   id: 'inspect',
-  description: '"Why is this here?": Alt+click any item of the page to see the plugin, contribution and config layer behind it (ui.regions, ui.provenance).',
+  description: '“Why is this here?”: Alt+click any item of the page to see the plugin and the settings layer behind it.',
   enabledByDefault: false,
   config: Schema.Struct({}),
   manifest: {

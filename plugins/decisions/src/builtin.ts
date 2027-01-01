@@ -41,7 +41,7 @@ const withCatalogRows = <R>(name: string, rows: ReadonlyArray<Exposure>, plugin:
  */
 export const decisionsBuiltin = {
   id: 'decisions',
-  description: 'decisions.recent: the last guard refusals, and sampled admissions when `allowed` is set.',
+  description: 'The calls a guard refused lately, and a sample of the ones it let through when asked.',
   enabledByDefault: true,
   // Settings names it apart from the judge's section (Decisions, the decide plugin): this one is the guard log.
   manifest: { tags: ['observability', 'security'] as const, name: 'Decision log', area: 'data' as const, capabilities: { operations: ['decisions.recent'] } },

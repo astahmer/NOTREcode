@@ -180,7 +180,7 @@ export const shareEntryComponent = Html.component({ name: 'ShareEntry', model: M
                               .children(h.span.class(styles.name).children(add.name), h.span.class(styles.description).children(add.description)),
                           ),
                         ),
-                      h.p.class(styles.note).children('Nothing is shared until you invite someone. Settings › Plugins turns each one off again.'),
+                      h.p.class(styles.note).children('Nothing is shared until you invite someone. Disable any of them again in Settings › Plugins.'),
                       model.error === '' ? [] : h.p.class(styles.error).attr('role', 'alert').children(model.error),
                     ),
                     h.div.class(anchoredPanel.footer).children(

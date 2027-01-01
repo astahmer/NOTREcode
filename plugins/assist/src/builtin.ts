@@ -6,7 +6,7 @@ import { Schema } from 'effect'
  */
 export const assistBuiltin = {
   id: 'assist',
-  description: 'Lets an agent see the open help sessions, in which this installation helps another machine (assist.list).',
+  description: 'Lets an agent see the open help sessions, where this installation helps another machine.',
   enabledByDefault: true,
   config: Schema.Struct({}),
   manifest: { tags: ['collaboration'] as const, area: 'general' as const, name: 'Help sessions', capabilities: { operations: ['assist.list'] } },

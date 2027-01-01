@@ -586,7 +586,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
           if (!(yield* ConditionProbes.available(kernel, plansStart.id)))
             return yield* refused(
               'the goal waits for an approval or an event, and Plans is off: Plans is what waits',
-              'Turn on Plans with `notre plugins enable plans` or in Settings › Plugins, then retry; or keep doneWhen to Checks, Guard and Judge.',
+              'Enable Plans with `notre plugins enable plans` or in Settings › Plugins, then retry; or keep doneWhen to Checks, Guard and Judge.',
             )
           const started = yield* kernel
             .invoke(plansStart, { threadId: input.threadId, plan })

@@ -10,7 +10,7 @@ import { WorkstreamOptions } from './contracts.ts'
 export const workstreamBuiltin = {
   id: 'workstream',
   description:
-    'Workstreams, phases, plans and checklist items in markdown: a recap and a changelog computed from what landed, the check plans:check runs, and the work each thread is on as a card beside it.',
+    'Workstreams, phases, plans and checklist items in markdown: a recap and a changelog from what landed, a check of the plan files, and each thread’s work as a card beside it.',
   enabledByDefault: true,
   config: WorkstreamOptions,
   manifest: {

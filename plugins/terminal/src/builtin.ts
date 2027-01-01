@@ -14,7 +14,7 @@ const TerminalSettings = Schema.Struct({
 
 export const terminalBuiltin = {
   id: 'terminal',
-  description: 'A terminal panel: a shell in the thread’s workspace, owned by the processes supervisor so it survives reloads and restarts. Owner only.',
+  description: 'A shell in the thread’s workspace that survives reloads and restarts. Owner only.',
   enabledByDefault: true,
   // Every server surface turns it on (`ServerStarts`); the distribution ships it off.
   startsOnServer: 'always' as const,

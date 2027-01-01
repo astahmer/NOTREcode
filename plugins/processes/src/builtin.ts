@@ -40,7 +40,7 @@ export type ProcessesSupervisorConfig = typeof ProcessesSupervisorConfig.Type
 /** The `processes` built-in entry, as data. The supervisor lives under the installation home the runtime resolved. */
 export const processesBuiltin = {
   id: 'processes',
-  description: 'Long-running processes (dev servers, watchers) under a detached supervisor that survives restarts.',
+  description: 'Long-running processes (dev servers, watchers) that keep running across restarts.',
   enabledByDefault: true,
   // Every server surface turns it on (`ServerStarts`); the distribution ships it off.
   startsOnServer: 'always' as const,
@@ -62,7 +62,7 @@ export const processesBuiltin = {
 /** Stays loaded while `processes` is disabled, so the supervisor and what it runs can still be listed and stopped. */
 export const processesSupervisorBuiltin = {
   id: 'processes-supervisor',
-  description: 'Stops the processes supervisor (processes.shutdown) and lists its leftover processes, also while processes is disabled.',
+  description: 'Stops the background process keeper and lists its leftover processes, even while Processes is disabled.',
   enabledByDefault: true,
   // Every server surface turns it on (`ServerStarts`); the distribution ships it off.
   startsOnServer: 'always' as const,

@@ -226,7 +226,7 @@ export class SetPublicPages extends Command.Service<SetPublicPages>()('multiplay
         client.invokeById(on ? 'plugins.enable' : 'plugins.disable', { id: 'share-links' }).pipe(
           Effect.match({
             onSuccess: () => MultiplayerMessage.Changed({ notice: on ? 'Public pages are on.' : 'Public pages are off.' }),
-            onFailure: error => MultiplayerMessage.Failed({ message: `Could not turn public pages ${on ? 'on' : 'off'} (${describeError(error)}).` }),
+            onFailure: error => MultiplayerMessage.Failed({ message: `Could not ${on ? 'enable' : 'disable'} public pages (${describeError(error)}).` }),
           }),
         )
     }),

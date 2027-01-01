@@ -12,7 +12,7 @@ import { ExternalHooksSettings, operations } from './contracts.ts'
  */
 export const externalHooksBuiltin = {
   id: 'external-hooks',
-  description: 'Run Claude Code / Codex hooks.json handlers unmodified as typed contributions, each approved by a person.',
+  description: 'Run Claude Code and Codex hooks.json handlers unchanged, each approved by a person.',
   enabledByDefault: false,
   enabledWhen: (config: Schema.Json) => typeof config === 'object' && config !== null && ('sources' in config || 'hooks' in config),
   config: ExternalHooksSettings,

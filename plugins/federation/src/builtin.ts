@@ -6,7 +6,7 @@ import { FederationSettings } from './settings.ts'
  */
 export const federationBuiltin = {
   id: 'federation',
-  description: "This installation's did:key identity, capabilities granted to other installations, and the app they call.",
+  description: "This installation’s identity, what other installations may do here, and the app they call.",
   enabledByDefault: false,
   config: FederationSettings,
   // Who this installation is to its peers: kept in the installation, never in a person's profile.

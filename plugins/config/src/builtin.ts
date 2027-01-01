@@ -29,7 +29,7 @@ export const withConfigBuiltin = (
   const entry: BuiltinPlugin = builtin({
     id: 'config',
     description:
-      'Settings registry: config.get, config.set, config.unset, config.compare, config.search and config.schema, export and import, and named profiles (profiles.*).',
+      'Settings: read, change, compare, search, export and import them, and keep named profiles.',
     enabledByDefault: options.enabledByDefault ?? true,
     config: ConfigPluginSettings,
     manifest: {

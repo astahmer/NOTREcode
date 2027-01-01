@@ -12,7 +12,7 @@ const encodeHandle = Schema.encodeSync(Handle)
 const decodeHandle = Schema.decodeUnknownOption(Handle)
 
 const configHint =
-  'Turn on compute-ssh with { "sshPath": "/usr/bin/ssh", "machines": [{ "name": "box", "target": "me@box" }] } as its config (notre plugins configure compute-ssh), then retry.'
+  'Enable compute-ssh with { "sshPath": "/usr/bin/ssh", "machines": [{ "name": "box", "target": "me@box" }] } as its config (notre plugins configure compute-ssh), then retry.'
 
 const describeInfo = (options: SshComputeOptions, configured: boolean, hint: string | null): ProviderInfo => ({
   provider: 'ssh',

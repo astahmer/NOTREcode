@@ -20,7 +20,7 @@ const InstructionsConfig = Schema.Struct({
 /** The `instructions` built-in entry, as data: it reads the project's files, so a boot without a project leaves it off. */
 export const instructionsBuiltin = {
   id: 'instructions',
-  description: 'AGENTS.md, CLAUDE.md and rule discovery for the project.',
+  description: 'Finds the project’s AGENTS.md, CLAUDE.md and rule files for its agents.',
   enabledByDefault: true,
   // Every server surface that serves a project turns it on (`ServerStarts`): it reads the project's tree.
   startsOnServer: 'with-project' as const,

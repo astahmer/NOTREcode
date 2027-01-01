@@ -531,7 +531,7 @@ export const noticeOf = (state: PanelState): PanelNotice | null => {
   if (refused !== undefined) return { kind: 'failed', text: `This change is not saved: ${refused}` }
   if (state.silent && (isPending(state) || state.panel === undefined)) {
     if (state.unread !== undefined) {
-      return { kind: 'failed', text: `Changes here are not saved now: ${sentence(state.unread)} This is tried again by itself; keep it open.` }
+      return { kind: 'failed', text: `Changes here are not saved now: ${sentence(state.unread)} It retries on its own; keep this open.` }
     }
     return state.kept
       ? { kind: 'offline', text: 'Not connected. Your changes are kept in this tab and saved when the connection is back.' }

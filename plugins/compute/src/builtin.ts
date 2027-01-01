@@ -6,7 +6,7 @@ import { ComputeSettings } from './settings.ts'
  */
 export const computeBuiltin = {
   id: 'compute',
-  description: 'On-demand workers for the fleet: provision, list, fork and release machines through the provider adapters you enable.',
+  description: 'On-demand workers for the fleet: start, list, fork and release machines through the providers you enable.',
   enabledByDefault: false,
   profiles: ['server'] as const,
   exposes: ['compute.providers', 'compute.list', 'compute.get'],

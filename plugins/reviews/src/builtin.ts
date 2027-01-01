@@ -7,7 +7,7 @@ import { ReviewsSettings } from './settings.ts'
  */
 export const reviewsBuiltin = {
   id: 'reviews',
-  description: 'Reviews (a run ends in review until a human or a reviewer agent decides), line comments on changes, and approval envelopes.',
+  description: 'Reviews: a run waits until a person or a reviewer agent decides, with line comments on its changes and signed approvals.',
   enabledByDefault: true,
   config: ReviewsSettings,
   threadSettings: ['mode'],

@@ -12,7 +12,7 @@ import { LeftoversSettings } from './settings.ts'
 export const leftoversBuiltin = {
   id: 'leftovers',
   description:
-    'What the installation no longer needs: leftover processes, thread workspaces of archived or deleted threads, parked runs, expired artifacts, and anything a starter recorded as owned whose owner is gone. One preview, and a removal that only touches what the preview still shows; processes are stopped through processes.stop, never by pid, and an owned record is only removed on the proof it carries.',
+    'What the installation no longer needs: leftover processes, workspaces of archived or deleted threads, parked runs, expired artifacts and anything whose recorded owner is gone. One preview, then a removal that touches only what the preview still shows; processes stop through the process keeper, never by pid.',
   enabledByDefault: true,
   config: LeftoversSettings,
   manifest: {

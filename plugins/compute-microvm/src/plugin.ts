@@ -50,7 +50,7 @@ const tokenShape = /^[A-Za-z0-9_-]{16,512}$/
 
 const provider = 'microvm'
 const configHint =
-  'Turn on compute-microvm with { "sshPath": "/usr/bin/ssh", "machines": [{ "name": "box", "target": "me@box", "image": "<OCI image with notre>" }] } as its config — or a machine with "transport": "local" — (notre plugins configure compute-microvm), then retry.'
+  'Enable compute-microvm with { "sshPath": "/usr/bin/ssh", "machines": [{ "name": "box", "target": "me@box", "image": "<OCI image with notre>" }] } as its config — or a machine with "transport": "local" — (notre plugins configure compute-microvm), then retry.'
 
 const describeInfo = (options: MicrovmComputeOptions, configured: boolean, hint: string | null): ProviderInfo => ({
   provider,

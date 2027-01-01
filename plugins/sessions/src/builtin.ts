@@ -6,7 +6,7 @@ import { SessionsSettings } from './contracts.ts'
  */
 export const sessionsBuiltin = {
   id: 'sessions',
-  description: 'Search archive of Claude Code, Codex, opencode, pi and DSH sessions and notrecode threads (sessions.*), local only.',
+  description: 'Search your Claude Code, Codex, opencode, pi and DSH sessions and notrecode threads, kept on this machine.',
   enabledByDefault: false,
   config: SessionsSettings,
   manifest: {

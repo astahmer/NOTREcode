@@ -4,7 +4,7 @@ import { CodeIntelSettings } from './contracts.ts'
 export const codeIntelBuiltin = {
   id: 'code-intel',
   description:
-    'Format-on-write and language-server diagnostics on file edits; code.diagnostics and code.symbols; go to definition, references, hover and outline at any commit (code.definition, code.references, code.hover, code.outline).',
+    'Formatting on write and language-server problems on file edits; symbols, go to definition, references, hover and outline at any commit.',
   enabledByDefault: true,
   // Every server surface that serves a project turns it on (`ServerStarts`): it reads the project's tree.
   startsOnServer: 'with-project' as const,

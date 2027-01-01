@@ -136,7 +136,7 @@ export class AskLeave extends Command.Service<AskLeave>()('zen-mode/AskLeave', {
             return askPerson<typeof ZenModeMessage.Type>(dialogs, {
               plugin: 'plugin-manager',
               title: 'Put your changes back too?',
-              body: `${changed.join('\n')}\n\nCancel keeps them. Closing this still turns zen mode off.`,
+              body: `${changed.join('\n')}\n\nCancel keeps them. Closing this still disables zen mode.`,
               confirmLabel: 'Put them back',
               tone: 'primary',
               yes: ZenModeMessage.LeaveRestored(),

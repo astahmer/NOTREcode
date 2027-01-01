@@ -6,7 +6,7 @@ import { Schema } from 'effect'
  */
 export const pairingBuiltin = {
   id: 'pairing',
-  description: 'Pairing contract: which methods this installation has, minting an offer, joining one, and the owner deciding who gets in.',
+  description: 'Pairing: the methods this installation offers, making an offer, joining one, and the owner deciding who gets in.',
   enabledByDefault: false,
   config: Schema.Struct({}),
   manifest: {

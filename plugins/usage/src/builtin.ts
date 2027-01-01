@@ -23,7 +23,7 @@ const withCatalogRows = <R>(name: string, rows: ReadonlyArray<Exposure>, plugin:
  */
 export const usageBuiltin = {
   id: 'usage',
-  description: 'usage.record and usage.report over SQLite.',
+  description: 'Records token and cost usage and reports it.',
   enabledByDefault: true,
   manifest: { tags: ['observability'] as const, area: 'data' as const },
   config: UsageSettings,

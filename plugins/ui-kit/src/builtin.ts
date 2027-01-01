@@ -7,7 +7,7 @@ import { Schema } from 'effect'
  */
 export const uiKitBuiltin = {
   id: 'ui-kit',
-  description: 'The UI kit panel: every shared component in its variants and states, and every design token, searchable (kit.catalog).',
+  description: 'The UI kit panel: every shared component in its variants and states, and every design token, searchable.',
   enabledByDefault: false,
   config: Schema.Struct({}),
   manifest: { tags: ['ui'] as const, area: 'general' as const, name: 'UI kit', capabilities: { operations: ['kit.*'] } },

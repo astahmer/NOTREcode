@@ -7,7 +7,7 @@ import { AiAccountsOptions } from './options.ts'
  */
 export const aiAccountsBuiltin = {
   id: 'ai-accounts',
-  description: 'AI accounts: Claude Code, Codex, OpenCode and Copilot sign-ins (one CLI profile each) and API keys, routed per turn (accounts.*).',
+  description: 'AI accounts: Claude Code, Codex, OpenCode and Copilot sign-ins (one CLI profile each) and API keys, picked per turn.',
   enabledByDefault: false,
   config: AiAccountsOptions,
   // What a person decides: which models a provider's accounts may run (`cli.<kind>.only`) changes what every account of
@@ -54,7 +54,7 @@ export const aiAccountsBuiltin = {
         // Dogfooding F7: an adopted subscription runs turns only as its CLI's agent, and no runtime was loaded.
         id: 'agent-runtimes',
         title: 'Enable the agent CLI of your signed-in subscription',
-        hint: 'A signed-in Claude Code or Codex account runs turns only through its official CLI, as the `claude-code` or `codex` agent: turn on their agent CLIs.',
+        hint: 'A signed-in Claude Code or Codex account runs turns only through its official CLI, as the `claude-code` or `codex` agent: enable their agent CLIs.',
         // Done when no signed-in subscription waits for a runtime (`runtimesMissing` empty) or models are not loaded.
         check: { operation: 'models.recommend', path: 'runtimesMissing', anyOf: [[], null] },
         action: { operation: 'plugins.enable', input: { id: 'agent-runtimes' }, label: 'Enable the agent CLIs' },

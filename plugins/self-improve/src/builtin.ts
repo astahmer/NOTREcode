@@ -9,7 +9,7 @@ import { SelfImproveOptions } from './settings.ts'
  */
 export const selfImproveBuiltin = {
   id: 'self-improve',
-  description: 'Self-improve: records friction (failed and slow calls, rejected approvals, retries, corrections) and proposes fixes; model review off.',
+  description: 'Self-improve: records friction (failed and slow calls, rejected approvals, retries, corrections) and proposes fixes; model review is off by default.',
   enabledByDefault: true,
   config: SelfImproveOptions,
   manifest: {

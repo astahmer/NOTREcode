@@ -332,7 +332,7 @@ export const sharePanel = (options: {
         error =>
           new SharedPanelFailure({
             message: `the plugin "${options.plugin}" could not say which ${options.kind} this is (${labelOf(error)})`,
-            hint: `Retry. If it goes on, look at the plugin with \`notre plugins info ${options.plugin}\`.`,
+            hint: `Retry. If it keeps failing, check the plugin with \`notre plugins info ${options.plugin}\`.`,
           }),
       ),
     )
@@ -350,7 +350,7 @@ export const sharePanel = (options: {
               error =>
                 new SharedPanelFailure({
                   message: `the plugin "${options.plugin}" could not look at this change of a ${options.kind} (${labelOf(error)})`,
-                  hint: `Try again. If it goes on, look at the plugin with \`notre plugins info ${options.plugin}\`.`,
+                  hint: `Retry. If it keeps failing, check the plugin with \`notre plugins info ${options.plugin}\`.`,
                 }),
             ),
           )

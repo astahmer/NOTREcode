@@ -8,7 +8,7 @@ import { VisionConfig } from './config.ts'
 export const visionBuiltin = {
   id: 'vision',
   description:
-    'Vision for blind models: vision.look lets a model that cannot read images ask a cheap model that can (vision.model, else the cheapest available one) to describe an image or answer a question about it.',
+    'Vision for models that cannot read images: they ask a cheap model that can (vision.model, else the cheapest) to describe an image or answer a question about it.',
   enabledByDefault: true,
   config: VisionConfig,
   manifest: {

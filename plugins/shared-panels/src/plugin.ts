@@ -695,7 +695,7 @@ export const sharedPanelsPlugin = (options: SharedPanelsOptions = {}) =>
           return yield* new SharedPanelRefused({
             reason: 'people-only',
             message: yield* PersonGate.refusal(writeStep),
-            hint: 'Ask the user to change it in the thread; read what is set with sharedPanels.get.',
+            hint: 'Ask the person to change it in the thread; read what is set with sharedPanels.get.',
           })
         }
         // From the call itself, never from its input: nobody writes in another's name.
@@ -736,7 +736,7 @@ export const sharedPanelsPlugin = (options: SharedPanelsOptions = {}) =>
         if (personal !== undefined) {
           return yield* new SharedPanelRefused({
             reason: 'people-only',
-            message: `"${personal.key}" holds the own values of a person, which only that person writes, so nothing of this call was saved.`,
+            message: `"${personal.key}" holds a person’s own values, which only that person writes, so nothing of this call was saved.`,
             hint: "Leave the keys under `me/` and `person/` out; read every person's values with sharedPanels.get.",
           })
         }
@@ -745,7 +745,7 @@ export const sharedPanelsPlugin = (options: SharedPanelsOptions = {}) =>
           return yield* new SharedPanelRefused({
             reason: 'people-only',
             message: `Only people change ${theirs.map(each => `"${each.key}"`).join(', ')} in a panel of the kind "${kind}", so nothing of this call was saved.`,
-            hint: `Write your own keys under \`${agentKeys}\`, or ask the user to change it in the thread.`,
+            hint: `Write your own keys under \`${agentKeys}\`, or ask the person to change it in the thread.`,
           })
         }
         const writer = Hearing.writerOf((yield* CurrentInvocation).participant)
@@ -773,14 +773,14 @@ export const sharedPanelsPlugin = (options: SharedPanelsOptions = {}) =>
           return yield* new SharedPanelRefused({
             reason: 'people-only',
             message: `Only a person changes a panel of the kind "${kind}", and this call answers the ${answering.kind} "${answering.id}", not a person.`,
-            hint: 'Ask the user to make the change in the thread; a plugin writes a panel only for a person who asked for it.',
+            hint: 'Ask the person to make the change in the thread; a plugin writes a panel only for a person who asked for it.',
           })
         }
         const personal = input.changes.find(each => each.key.startsWith(mine) || each.key.startsWith('person/'))
         if (personal !== undefined) {
           return yield* new SharedPanelRefused({
             reason: 'people-only',
-            message: `"${personal.key}" holds the own values of a person, which only that person writes, so nothing of this call was saved.`,
+            message: `"${personal.key}" holds a person’s own values, which only that person writes, so nothing of this call was saved.`,
             hint: 'Leave the keys under `me/` and `person/` out; a person changes them in the thread.',
           })
         }
@@ -836,7 +836,7 @@ export const sharedPanelsPlugin = (options: SharedPanelsOptions = {}) =>
           return yield* new SharedPanelRefused({
             reason: 'bad-value',
             message: 'This restore includes SharedText. Nothing was restored.',
-            hint: 'Use the client’s Yjs UndoManager for text undo and redo (plan 38 H5).',
+            hint: 'Use the client’s Yjs UndoManager for text undo and redo.',
           })
         // Keep the earliest inverse and the latest revision of each affected key.
         const inverses = new Map<string, (typeof sharedPanelsSet.input.Type)['changes'][number]>()
@@ -888,7 +888,7 @@ export const sharedPanelsPlugin = (options: SharedPanelsOptions = {}) =>
           return yield* new SharedPanelRefused({
             reason: 'bad-value',
             message: 'This run includes SharedText. Nothing was reverted.',
-            hint: 'Use the client’s Yjs UndoManager for text undo and redo (plan 38 H5).',
+            hint: 'Use the client’s Yjs UndoManager for text undo and redo.',
           })
         const heads = new Map(rows.map(row => [row.key, row.revision] as const))
         const inverses = new Map<string, (typeof sharedPanelsSet.input.Type)['changes'][number]>()
@@ -943,14 +943,14 @@ export const sharedPanelsPlugin = (options: SharedPanelsOptions = {}) =>
           return yield* new SharedPanelRefused({
             reason: 'people-only',
             message: 'Only a person can change this key.',
-            hint: 'Ask the user to open the panel.',
+            hint: 'Ask the person to open the panel.',
           })
         }
         if (yield* store.includesText({ ...ownerOf(namedOf(input)), kind, panel, revision })) {
           return yield* new SharedPanelRefused({
             reason: 'bad-value',
             message: 'This change includes SharedText. Nothing was undone.',
-            hint: 'Use the client’s Yjs UndoManager for text undo and redo (plan 38 H5).',
+            hint: 'Use the client’s Yjs UndoManager for text undo and redo.',
           })
         }
         const inverse = [{ key, from: revision, ...(before === undefined ? {} : { value: before }) }]

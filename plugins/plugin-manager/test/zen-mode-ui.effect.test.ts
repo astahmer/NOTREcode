@@ -239,7 +239,7 @@ describe('Settings › Zen mode', () => {
       assert.strictEqual(second.request.title, 'Put your changes back too?')
       assert.include(textOf(second.request.body), '• threads — listSort, listDisplay')
       assert.include(textOf(second.request.body), 'Cancel keeps them')
-      assert.include(textOf(second.request.body), 'still turns zen mode off')
+      assert.include(textOf(second.request.body), 'still disables zen mode')
       assert.deepInclude(second.request.choices, { id: 'confirm', label: 'Put them back', tone: 'primary' })
       yield* pageDialogs.answer({ id: second.id, choice: 'confirm', by: 'human' })
       assert.deepStrictEqual(yield* Fiber.join(fiber), ZenModeMessage.LeaveRestored())
