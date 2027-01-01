@@ -135,12 +135,14 @@ describe('the NOTREt3 sidebar', () => {
     }),
   )
 
-  it.effect('scene: the phone foot opens Settings and Usage, as t3code’s icon foot under the folds', () =>
+  it.effect('scene: the phone foot opens Settings, Pull requests and Usage, as t3code’s icon foot under the folds', () =>
     Effect.gen(function* () {
       const s = yield* opened
       s.expect(Locator.inside(Locator.attr('data-sidebar-phone-foot', ''), Locator.attr('data-sidebar-settings', ''))).toExist()
       s.click(Locator.attr('data-sidebar-settings', ''))
       s.emitted(IslandEvents.RunCommand({ command: 'settings.open', input: {} }))
+      s.click(Locator.attr('data-sidebar-pull-requests', ''))
+      s.emitted(IslandEvents.RunCommand({ command: 'panel.open', input: { kind: 'pull-requests' } }))
       s.click(Locator.attr('data-sidebar-usage', ''))
       s.emitted(IslandEvents.RunCommand({ command: 'panel.open', input: { kind: 'usage' } }))
     }),

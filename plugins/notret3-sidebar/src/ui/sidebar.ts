@@ -18,7 +18,7 @@ import { FactsList, ListedThread, RowFacts, type SidebarRow, SidebarRows, Thread
  * t3code's thread sidebar (`apps/web/src/components/Sidebar.tsx` at `4ecc20bc`, MIT; reimplemented, no code copied): a
  * search row with a filter and a new-thread button, two-line rows (project and status on top, the title under them,
  * where it runs below) and the Snoozed and Settled folds at its foot. The panel's own foot (settings, links) is the
- * dock's, under it; a phone, with no dock, draws the sidebar toggle above Search and Settings, Usage and Arrange under the folds. Dragging a row (or Alt+Arrow, or the phone's Arrange buttons) places it, as t3code's manual order
+ * dock's, under it; a phone, with no dock, draws the sidebar toggle above Search and Settings, Pull requests, Usage and Arrange under the folds (t3code's foot in its order; its What's new and issue buttons have no page here). Dragging a row (or Alt+Arrow, or the phone's Arrange buttons) places it, as t3code's manual order
  * does: the place is the reader's `orderAt` mark (`threads.mark`), kept on the server. Every other press is a page command.
  */
 
@@ -50,6 +50,7 @@ export const SidebarMessage = UiSchema.TaggedEnum({
   Stepped: { thread: Schema.String, direction: Schema.Literals(['up', 'down']) },
   ArrangePressed: {},
   SettingsPressed: {},
+  PullRequestsPressed: {},
   UsagePressed: {},
   ClosePressed: {},
 })
@@ -152,6 +153,8 @@ const styles = {
     marginTop: '10px',
     marginBottom: '10px',
     flex: 'none',
+    // t3code's phone drawer: Search 4 px closer to the toggle, the first row 11 px higher than the wide page's spacing gives.
+    phoneLayout: { marginTop: '6px', marginBottom: '3px' },
   }),
   searchField: css.class({
     flex: 1,
@@ -162,6 +165,8 @@ const styles = {
     fontSize: 'sm',
     outline: 'none',
     '&::placeholder': { color: 'fg-muted' },
+    // t3code's phone Search reads at the wide page's size; a phone's 16 px field size would draw it larger.
+    '[data-phone] &': { fontSize: 'sm' },
   }),
   glyph: css.class({ width: '16px', height: '16px', flex: 'none', color: 'fg-muted' }),
   small: css.class({ width: '12px', height: '12px', flex: 'none' }),
@@ -426,6 +431,7 @@ export const SidebarNoDeps = SidebarDef.make({
     },
     ArrangePressed: $ => $.evolve({ arranging: !$.model.arranging }),
     SettingsPressed: $ => $.emit(IslandEvents.RunCommand({ command: 'settings.open', input: {} })),
+    PullRequestsPressed: $ => $.emit(IslandEvents.RunCommand({ command: 'panel.open', input: { kind: 'pull-requests' } })),
     UsagePressed: $ => $.emit(IslandEvents.RunCommand({ command: 'panel.open', input: { kind: 'usage' } })),
     // The phone draws this panel over the page it was opened from (the header's sidebar button): its toggle goes back there.
     ClosePressed: $ => $.emit(IslandEvents.RunCommand({ command: 'history.back', input: {} })),
@@ -523,6 +529,13 @@ export const SidebarNoDeps = SidebarDef.make({
               .attr('data-sidebar-settings', '')
               .on('click', SidebarMessage.SettingsPressed())
               .children(glyph(h, model, 'settings', styles.glyph)),
+            h.button
+              .attr('type', 'button')
+              .class(classes(buttonClasses.iconHeader, styles.phoneFootButton))
+              .attr('aria-label', 'Pull requests')
+              .attr('data-sidebar-pull-requests', '')
+              .on('click', SidebarMessage.PullRequestsPressed())
+              .children(glyph(h, model, 'pullRequest', styles.glyph)),
             h.button
               .attr('type', 'button')
               .class(classes(buttonClasses.iconHeader, styles.phoneFootButton))
