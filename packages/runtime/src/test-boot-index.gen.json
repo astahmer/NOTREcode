@@ -3138,7 +3138,7 @@
     "web.fetch": ["policies","tracing"],
     "web.guestCode": ["mcp","policies","self-improve","tracing"],
     "web.guestDecide": ["mcp","policies","self-improve","tracing"],
-    "web.guestRelink": ["mcp","policies","self-improve","tracing"],
+    "web.guestRelink": ["mcp","members","policies","self-improve","tools","tracing"],
     "web.guestRemove": ["mcp","members","policies","self-improve","server-clients","tools","tracing"],
     "web.guestRequests": ["policies","tracing"],
     "web.guestRevoke": ["mcp","members","policies","self-improve","server-clients","tools","tracing"],

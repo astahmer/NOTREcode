@@ -866,7 +866,7 @@ export const builtinContributors: Contributors = {
   "web.extend": ["mcp","self-improve"],
   "web.guestCode": ["mcp","self-improve"],
   "web.guestDecide": ["mcp","self-improve"],
-  "web.guestRelink": ["mcp","self-improve"],
+  "web.guestRelink": ["mcp","members","self-improve","tools"],
   "web.guestRemove": ["mcp","members","self-improve","server-clients","tools"],
   "web.guestRevoke": ["mcp","members","self-improve","server-clients","tools"],
   "web.guestSignIn": ["mcp","members","self-improve","tools"],
