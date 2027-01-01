@@ -1256,6 +1256,8 @@ const styles = {
     '& > [data-turn="user"]:not(:first-child)': { marginTop: 2 },
     $raw: { fontSize: 'var(--notre-conversation-text, 14px)' },
     phone: { minWidth: 0, overflowWrap: 'anywhere', $raw: { fontSize: 'max(var(--notre-conversation-text, 14px), 15px)' } },
+    // `threads.phoneHeader: crumb` (t3code's phone): the prose keeps the thread's own size, as t3code's 14 px.
+    '[data-phone] [data-phone-header="crumb"] &': { $raw: { fontSize: 'var(--notre-conversation-text, 14px)' } },
   }),
   author: css.class({ margin: 0, marginBottom: 0.25, color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium' }),
   // The author line with its face (M20 in the timeline): the face before the name, centred on the line.
@@ -1854,11 +1856,11 @@ const styles = {
     _groupHover: { opacity: 1 },
     // A slot item that must stay readable without hover (a count of open comments) marks itself `data-meta-pinned`.
     '&:focus-within, &[data-last="true"], &:has([aria-expanded="true"]), &:has([data-meta-pinned])': { opacity: 1 },
-    // On a phone under the project header, a message's time and Copy take no height until the message is touched,
+    // On a phone under the project or crumb header, a message's time and Copy take no height until the message is touched,
     // focused or holds its keyboard (an open menu), and the newest answer keeps them; focus reveals them in place, so
     // Tab still reaches Copy and the ⋯.
-    '[data-phone-header="project"] &': { opacity: 0, minHeight: 0, maxHeight: 0, marginTop: 0, overflow: 'hidden' },
-    '[data-phone-header="project"] &:focus-within, [data-phone-header="project"] &[data-last="true"], [data-phone-header="project"] &:active, [data-phone-header="project"] &:has([aria-expanded="true"]), [data-phone-header="project"] &:has([data-meta-pinned]), [data-phone-header="project"] [data-turn]:is(:active, :focus-within) &':
+    ':is([data-phone-header="project"], [data-phone-header="crumb"]) &': { opacity: 0, minHeight: 0, maxHeight: 0, marginTop: 0, overflow: 'hidden' },
+    ':is([data-phone-header="project"], [data-phone-header="crumb"]) &:focus-within, :is([data-phone-header="project"], [data-phone-header="crumb"]) &[data-last="true"], :is([data-phone-header="project"], [data-phone-header="crumb"]) &:active, :is([data-phone-header="project"], [data-phone-header="crumb"]) &:has([aria-expanded="true"]), :is([data-phone-header="project"], [data-phone-header="crumb"]) &:has([data-meta-pinned]), :is([data-phone-header="project"], [data-phone-header="crumb"]) [data-turn]:is(:active, :focus-within) &':
       {
         opacity: 1,
         minHeight: '24px',
