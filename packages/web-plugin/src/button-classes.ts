@@ -117,6 +117,15 @@ export const buttonClasses = {
       color: 'fg-muted',
       '& > span': { width: '20px', height: '20px' },
     },
+    // On a wide screen the paperclip is a small square button with an 8 px corner and a 16 px glyph (t3code's).
+    '[data-composer-start="clip"] &:not([data-phone] *)': {
+      width: '28px',
+      height: '28px',
+      borderRadius: '8px',
+      _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+      '& > span': { width: '16px', height: '16px' },
+      touch: { width: 'tap', height: 'tap' },
+    },
   }),
   /** The main action: the page's ink as the fill, the page as the text. */
   primary: css.class(base, press, sizeMd, raisedEdge, {
