@@ -47,4 +47,43 @@ describe('a project folder’s changes as git and jj print them', () => {
       { path: 'src/new/x.ts', change: 'renamed', from: 'src/old/x.ts' },
     ])
   })
+
+  it('reads a remote that moved as a fetch first, never as the remote’s fault', () => {
+    const git = ' ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs to \'origin\''
+    assert.deepInclude(FolderStatusParse.pushRefusal(git), { kind: 'moved' })
+    assert.match(FolderStatusParse.pushRefusal(git).hint, /git fetch/u)
+    assert.deepInclude(FolderStatusParse.pushRefusal(' ! [rejected] main -> main (non-fast-forward)'), { kind: 'moved' })
+    assert.deepInclude(FolderStatusParse.pushRefusal('Error: The following references unexpectedly moved on the remote:\n  refs/heads/main'), { kind: 'moved' })
+  })
+
+  it('quotes a remote that declined, without its escape codes, and names no fetch', () => {
+    const output = [
+      'remote: \u001b[31mrefusing pushes while the release is frozen\u001b[0m\r',
+      'To /srv/origin.git',
+      ' ! [remote rejected] dark-mode -> dark-mode (pre-receive hook declined)',
+      "error: failed to push some refs to '/srv/origin.git'",
+    ].join('\n')
+    assert.deepStrictEqual(FolderStatusParse.pushRefusal(output), {
+      kind: 'declined',
+      message: 'The remote declined the push: refusing pushes while the release is frozen',
+      hint: 'Fix what the remote names, then push again: this never forces.',
+    })
+    // With no words of its own, the reason git or jj gives in parentheses.
+    assert.strictEqual(FolderStatusParse.pushRefusal(' ! [remote rejected] main -> main (protected branch hook declined)').message, 'The remote declined the push: protected branch hook declined')
+    assert.strictEqual(
+      FolderStatusParse.pushRefusal('Warning: The remote rejected the following updates:\n  refs/heads/main (reason: pre-receive hook declined)\nError: Failed to push some bookmarks').message,
+      'The remote declined the push: pre-receive hook declined',
+    )
+  })
+
+  it('caps a long remote message and keeps any other failure as the first error line', () => {
+    const long = FolderStatusParse.pushRefusal(`remote: ${'x'.repeat(1000)}\n ! [remote rejected] main -> main (pre-receive hook declined)`).message
+    assert.isAtMost(long.length, 'The remote declined the push: '.length + 300)
+    assert.isTrue(long.endsWith('…'))
+    assert.deepStrictEqual(FolderStatusParse.pushRefusal("fatal: could not read Username\nerror: failed to push some refs to 'origin'"), {
+      kind: 'other',
+      message: "The push was refused: error: failed to push some refs to 'origin'",
+      hint: 'Read the words above: the remote may need credentials, then push again.',
+    })
+  })
 })

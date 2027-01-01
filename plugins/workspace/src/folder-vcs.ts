@@ -148,10 +148,57 @@ const stateOf = (files: ReadonlyArray<FolderFile>, busy: FolderBusy | null, conf
   return { state: files.length === 0 ? 'clean' : 'changes', hint: null }
 }
 
-/** The two status readers, one per version control system. */
+/** Terminal escape sequences (colors, cursor moves, titles) and the other control characters a remote may print. */
+// oxlint-disable-next-line no-control-regex -- these are exactly the characters to remove
+const terminalEscapes = /\u001b\[[0-?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)|\u001b[@-_]|[\u0000-\u0008\u000b-\u001f\u007f]/gu
+
+/** The most of a remote's own words a refusal repeats. */
+const remoteWordsLimit = 300
+
+const remoteWords = (text: string) => {
+  const clean = text.replace(terminalEscapes, '').replace(/\s+/gu, ' ').trim()
+
+  return clean.length > remoteWordsLimit ? `${clean.slice(0, remoteWordsLimit - 1).trimEnd()}…` : clean
+}
+
+const fetchFirst = 'Fetch in a terminal (`git fetch`, jj: `jj git fetch`), bring the remote’s commits into your branch, then push again: this never forces.'
+
+/**
+ * Why a push failed, from git's or jj's own words: a remote that moved gets the fetch hint; a remote that declined (a
+ * hook, a protected branch) is quoted, its `remote:` lines first, else the reason git or jj gives; anything else keeps
+ * the first error line.
+ */
+/** A failed push as a person reads it: whether the remote moved, declined or something else went wrong. */
+interface PushRefusal {
+  readonly kind: 'moved' | 'declined' | 'other'
+  readonly message: string
+  readonly hint: string
+}
+
+const parsePushRefusal = (output: string): PushRefusal => {
+  const lines = output.replace(terminalEscapes, '').split('\n')
+  if (/\((?:fetch first|non-fast-forward)\)|unexpectedly moved on the remote|stale info/u.test(output))
+    return { kind: 'moved', message: 'The push was refused: the remote’s branch moved to commits you do not have.', hint: fetchFirst }
+  if (/remote rejected|hook declined|\(reason: /u.test(output)) {
+    const said = lines
+      .filter(line => line.trim().startsWith('remote:'))
+      .map(line => line.trim().replace(/^remote:/u, '').trim())
+      .filter(line => line.length > 0)
+    const reason = lines.filter(line => /remote rejected|\(reason: /u.test(line)).map(line => /\((?:reason: )?([^()]+)\)\s*$/u.exec(line)?.[1]).find(found => found !== undefined)
+    const words = remoteWords(said.length > 0 ? said.join(' ') : (reason ?? 'no reason given'))
+
+    return { kind: 'declined', message: `The remote declined the push: ${words}`, hint: 'Fix what the remote names, then push again: this never forces.' }
+  }
+  const first = lines.find(line => /rejected|error/iu.test(line)) ?? output
+
+  return { kind: 'other', message: `The push was refused: ${remoteWords(first)}`, hint: 'Read the words above: the remote may need credentials, then push again.' }
+}
+
+/** The status readers, one per version control system, and the reader of a failed push. */
 export class FolderStatusParse {
   static readonly git = parseGitStatus
   static readonly jj = parseJjSummary
+  static readonly pushRefusal = parsePushRefusal
 }
 
 export const makeFolderVcs = ({ git, jj, fs, path, jjBackend }: FolderVcsDependencies) => {
@@ -257,8 +304,6 @@ export const makeFolderVcs = ({ git, jj, fs, path, jjBackend }: FolderVcsDepende
     return { commit: made, branch: found.branch, files: found.files.map(file => file.path) }
   })
 
-  const fetchFirst = 'Fetch in a terminal (`git fetch`, jj: `jj git fetch`), bring the remote’s commits into your branch, then push again: this never forces.'
-
   const push = Effect.fn('folder push')(function* (repository: FolderRepository) {
     const found = yield* status(repository)
     yield* writable(found)
@@ -280,11 +325,11 @@ export const makeFolderVcs = ({ git, jj, fs, path, jjBackend }: FolderVcsDepende
       const args = ['push', ...(tracked ? [] : ['--set-upstream']), remote, `refs/heads/${branch}:${target}`]
       const pushed = yield* git.answer(args, { cwd: root }).pipe(Effect.mapError(commandRefusal))
       const output = [pushed.stdout, pushed.stderr].map(stream => stream.trim()).filter(stream => stream.length > 0).join('\n')
-      if (pushed.exitCode !== 0)
-        return yield* refused(
-          `The push was refused: ${output.split('\n').find(line => line.includes('rejected') || line.includes('error')) ?? output}`,
-          /non-fast-forward|fetch first|rejected/.test(output) ? fetchFirst : 'Read git’s words above: the remote may need credentials, then push again.',
-        )
+      if (pushed.exitCode !== 0) {
+        const why = parsePushRefusal(output)
+
+        return yield* refused(why.message, why.hint)
+      }
       return { branch, upstream: `${remote}/${target.replace(/^refs\/heads\//, '')}`, output }
     }
     // jj pushes a bookmark that moved sideways with a lease; a folder push never does, so it first asks whether the
@@ -300,7 +345,14 @@ export const makeFolderVcs = ({ git, jj, fs, path, jjBackend }: FolderVcsDepende
       const under = yield* jjCount(root, `${remote} & ::${jjLocal(branch)}`).pipe(Effect.mapError(commandRefusal))
       if (under === 0) return yield* sideways
     }
-    const output = yield* jj.report(['git', 'push', '--remote', 'origin', '--bookmark', `exact:${branch}`], { cwd: root }).pipe(Effect.mapError(commandRefusal))
+    // A remote that moved or declined is read like git's; any other failure keeps jj's own first line and hint.
+    const output = yield* jj.report(['git', 'push', '--remote', 'origin', '--bookmark', `exact:${branch}`], { cwd: root }).pipe(
+      Effect.mapError(error => {
+        const why = parsePushRefusal(error.stderr)
+
+        return why.kind === 'other' ? commandRefusal(error) : refused(why.message, why.hint)
+      }),
+    )
 
     return { branch, upstream: `origin/${branch}`, output }
   })
