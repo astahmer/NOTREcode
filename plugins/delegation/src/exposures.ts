@@ -97,4 +97,16 @@ export const entries: ReadonlyArray<Exposure> = [
     operation: 'delegation.lineage',
     reason: 'Internal to presence: whose subagent each delegated run is, so it reads as its coordinator’s agent; not a tool of its own',
   },
+
+  {
+    _tag: 'View',
+    operation: 'delegation.startSuggested',
+    reason: 'The suggested task card’s buttons call it; a person starts a task there and an agent caller is refused',
+  },
+
+  {
+    _tag: 'View',
+    operation: 'delegation.suggestedState',
+    reason: 'The suggested task card reads which tasks already started; a card’s own view',
+  },
 ]

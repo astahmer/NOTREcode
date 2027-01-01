@@ -646,9 +646,42 @@ export const delegationSettled = defineOperation({
   error: DelegationError,
 })
 
+export const delegationStartSuggested = defineOperation({
+  id: 'delegation.startSuggested',
+  kind: 'mutation',
+  exposure: ['ui'],
+  description:
+    'Starts tasks from a suggested task card: `workspace` starts each in its own workspace under the parent thread and sends its prompt there; `here` sends the prompt into the thread as the person’s message. A task already started is skipped, so a second press does nothing. Runs only when the person pressed a button on the card.',
+  input: Schema.Struct({
+    thread: Schema.String.annotate({ description: 'The thread the suggested task card was posted in.' }),
+    message: Schema.String.annotate({ description: 'The message that holds the suggested task card.' }),
+    taskIds: Schema.NonEmptyArray(Schema.NonEmptyString).annotate({ description: 'The suggested task ids to start.' }),
+    where: Schema.Literals(['workspace', 'here']).annotate({
+      description: '`workspace` starts each task in its own workspace; `here` posts its prompt in this thread.',
+    }),
+    base: Schema.optionalKey(Schema.NonEmptyString).annotate({
+      description: 'The bookmark or branch a task’s own workspace starts from; omitted uses the workspace plugin’s base.',
+    }),
+  }),
+  output: SuggestedStarted,
+  error: DelegationError,
+})
+
+export const delegationSuggestedState = defineOperation({
+  id: 'delegation.suggestedState',
+  kind: 'query',
+  exposure: ['ui'],
+  description: 'What started from one suggested task card: each started task id mapped to the thread it started in, keyed by the card’s message. Read-only.',
+  input: Schema.Struct({ message: Schema.String.annotate({ description: 'The message that holds the suggested task card.' }) }),
+  output: SuggestedStarted,
+  error: DelegationError,
+})
+
 export const operations = [
   agentDelegate,
   delegationSuggestTasks,
+  delegationStartSuggested,
+  delegationSuggestedState,
   agentChildren,
   delegationChildCounts,
   delegationChildThreads,
