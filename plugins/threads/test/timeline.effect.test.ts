@@ -7,6 +7,7 @@ import { Menu, MenuEvents, PreviewCard, PreviewCardEvents } from '@effect/ui-kit
 import { Effect, Option, Queue, Schema, Stream } from 'effect'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import type { AuthorName, Item, SteerStatus, SteerWait } from '@notrecode/threads/timeline'
+import type { MenuItem } from '@notrecode/runtime-contracts/ui'
 import { NearView, ReachEdge } from '@notrecode/web-plugin/reach-edge'
 import { pageSlots, slotSource } from '@notrecode/web-plugin/page-sources'
 import { CopiedMessages } from '@notrecode/web-plugin/copied-message'
@@ -1281,6 +1282,92 @@ describe("a message's ⋯ lists the plugins' entries", () => {
         TimelineMessage.SentCommand(),
       )
       s.expect(Locator.attr('data-message-menu-item', 'plugin:backlog/add-message')).toBeAbsent()
+    }).pipe(Effect.scoped),
+  )
+})
+
+/**
+ * `web.answerActions` (t3code's answer row, Claude's copy, fork and time): the listed actions draw beside Copy in their
+ * order, a plugin's action as its own icon; the ⋯ keeps the rest, and an action whose plugin is off leaves no gap.
+ */
+describe('an answer draws the actions web.answerActions lists', () => {
+  const answer: Item = {
+    _tag: 'Prose',
+    key: 'm3:0',
+    messageId: 'm3',
+    seq: 7,
+    author: undefined,
+    authorName: undefined,
+    text: 'Fixed the loop.',
+    live: false,
+    at: 1,
+    media: {},
+    unshown: {},
+    sizes: {},
+  }
+  const items: ReadonlyArray<MenuItem> = [
+    {
+      _tag: 'MenuItem',
+      plugin: 'threads',
+      id: 'fork',
+      menu: 'message',
+      title: 'Fork from here',
+      icon: 'fork',
+      command: 'page.threads.forkFrom',
+      input: { threadId: '{threadId}', atSeq: '{seq}' },
+    },
+    {
+      _tag: 'MenuItem',
+      plugin: 'annotations',
+      id: 'reply',
+      menu: 'message',
+      title: 'Reply',
+      icon: 'reply',
+      command: 'page.annotations.add',
+      input: { text: '{text}', messageId: '{messageId}' },
+    },
+    { _tag: 'MenuItem', plugin: 'backlog', id: 'add-message', menu: 'message', title: 'Add to backlog', command: 'page.backlog.add', input: { title: '{title}' } },
+  ]
+  const listed = ['copy', 'threads/fork', 'annotations/reply', 'voice/read-aloud', 'more', 'time']
+
+  it.effect('the listed icons run their commands, the seq as a number; the ⋯ holds only the rest', () =>
+    Effect.gen(function* () {
+      const disposers = items.map(registerMenuItem)
+      yield* Effect.addFinalizer(() => Effect.sync(() => disposers.forEach(dispose => dispose())))
+      const s = yield* opened('t-answer-row', { items: [answer] })
+      s.expect(Locator.attr('data-action', 'threads/fork')).toBeAbsent()
+      s.subscription('answer-actions', TimelineMessage.LoadedAnswerActions({ actions: listed }))
+      s.expect(Locator.attr('data-answer-actions', '')).toExist()
+      s.expect(Locator.attr('data-action', 'threads/fork')).toHaveAttribute('aria-label', 'Fork from here')
+      s.expect(Locator.attr('data-action', 'annotations/reply')).toHaveAttribute('aria-label', 'Reply')
+      // A plugin that is off has no entry: nothing is drawn for it.
+      s.expect(Locator.attr('data-action', 'voice/read-aloud')).toBeAbsent()
+      s.click(Locator.attr('data-action', 'threads/fork'))
+      s.expectHas(RunPageCommand.make({ command: 'threads.forkFrom', input: { threadId: 't1', atSeq: 7 } })).resolve(RunPageCommand, TimelineMessage.SentCommand())
+      s.click(Locator.attr('data-action', 'annotations/reply'))
+      s.expectHas(RunPageCommand.make({ command: 'annotations.add', input: { text: 'Fixed the loop.', messageId: 'm3' } })).resolve(
+        RunPageCommand,
+        TimelineMessage.SentCommand(),
+      )
+      s.click(Locator.attr('data-message-menu', 'm3:0'))
+      s.expect(Locator.attr('data-message-menu-item', 'plugin:backlog/add-message')).toExist()
+      s.expect(Locator.attr('data-message-menu-item', 'plugin:threads/fork')).toBeAbsent()
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('an answer still streaming has no seq, so it offers no fork; an empty list draws Copy and the ⋯ again', () =>
+    Effect.gen(function* () {
+      const disposers = items.map(registerMenuItem)
+      yield* Effect.addFinalizer(() => Effect.sync(() => disposers.forEach(dispose => dispose())))
+      const { seq: _seq, ...unposted } = answer
+      const s = yield* opened('t-answer-unposted', { items: [unposted] })
+      s.subscription('answer-actions', TimelineMessage.LoadedAnswerActions({ actions: listed }))
+      s.expect(Locator.attr('data-action', 'annotations/reply')).toExist()
+      s.expect(Locator.attr('data-action', 'threads/fork')).toBeAbsent()
+      s.subscription('answer-actions', TimelineMessage.LoadedAnswerActions({ actions: [] }))
+      s.expect(Locator.attr('data-answer-actions', '')).toBeAbsent()
+      s.expect(Locator.attr('data-action', 'annotations/reply')).toBeAbsent()
+      s.expect(Locator.attr('data-message-menu', 'm3:0')).toExist()
     }).pipe(Effect.scoped),
   )
 })

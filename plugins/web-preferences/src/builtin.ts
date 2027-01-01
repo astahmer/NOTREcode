@@ -151,6 +151,15 @@ const WebConfig = Schema.Struct({
       default: 'shown',
     }),
   ),
+  answerActions: Schema.optionalKey(
+    Schema.Array(Schema.String.check(Schema.isPattern(/^(copy|more|time|[a-z][a-z0-9-]*\/[A-Za-z0-9._-]+)$/u)))
+      .check(Schema.isMaxLength(12))
+      .annotate({
+        description:
+          "The icons under an answer, in order: `copy`, `time`, `more` (the ⋯ holding every other action), or a plugin's message action by `<plugin>/<id>` (`threads/fork` Fork from here, `annotations/reply` Reply, `backlog/add-message` Add to backlog). An action whose plugin is off is left out, with no gap. Empty keeps Copy, the ⋯ and the time. Every open page follows a change.",
+        default: [],
+      }),
+  ),
   workSummary: Schema.optionalKey(
     Schema.Literals(['counts', 'actions']).annotate({
       description:
@@ -514,6 +523,7 @@ export const webBuiltin = {
     'settingsOpensIn',
     'contextPlacement',
     'replyMeta',
+    'answerActions',
     'workSummary',
     'composerStart',
     'settingsFrame',

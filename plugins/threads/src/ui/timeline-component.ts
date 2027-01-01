@@ -8,7 +8,8 @@ import type { ToolView } from '@notrecode/runtime-contracts/ui'
 import { Html } from '@effect/ui/html'
 import { MenuTrigger, PreviewCard, type PreviewCardTriggerElement } from '@effect/ui-kit'
 import { Menu } from '@notrecode/web-plugin/menu'
-import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
+import { type MenuEntry, pageMenuItems } from '@notrecode/web-plugin/menu-items'
+import { pageSettings } from '@notrecode/web-plugin/page-settings'
 import { textShimmer } from '@notrecode/web-plugin/text-shimmer'
 import { Clock, Effect, Match, Option, Queue, Record, Schema, Stream } from 'effect'
 import { classes, phoneTargets, srOnly, truncate } from '@notrecode/web-plugin/design'
@@ -165,6 +166,8 @@ export const TimelineMessage = UiSchema.TaggedEnum({
   /** A message's ⋯ pressed (shown while a plugin adds an entry to its menu): its menu opens, or closes. */
   ToggledMessageMenu: { key: Schema.String },
   ClosedMessageMenu: {},
+  /** `web.answerActions` as the page holds it now: the icons under an answer, in order; empty for Copy, ⋯ and the time. */
+  LoadedAnswerActions: { actions: Schema.Array(Schema.String) },
   /** The pointer or focus reached an image a message names: the preview card shows that one. */
   HoveredImage: { uri: Schema.String, name: Schema.String, trigger: Schema.String },
   /** The pointer left an image's link, maybe on its way to the preview card. */
@@ -2468,6 +2471,8 @@ const TimelineModel = Schema.Struct({
   copying: Schema.String,
   /** The message whose ⋯ menu is open, by its row key; `''` for none. */
   menu: Schema.String,
+  /** `web.answerActions`: the icons under an answer, in order (`copy`, `time`, `more`, `<plugin>/<id>`); empty keeps Copy, ⋯ and the time. */
+  answerActions: Schema.Array(Schema.String),
   registry: Schema.Number,
   /** The presses under way on the page, by `commandPresses.of` (`command-presses.ts`). */
   presses: Schema.Array(Schema.String),
@@ -2776,6 +2781,7 @@ export const Timeline = TimelineDef.make({
       copied: '',
       copying: '',
       menu: '',
+      answerActions: [],
       registry: pageVersion(),
       presses: [...commandPresses.current()],
       preview: { uri: '', name: '', open: false, trigger: null, drawn: '', from: null, crossed: null },
@@ -2804,6 +2810,14 @@ export const Timeline = TimelineDef.make({
       Subscription.make('command-presses', commandPresses.changes.pipe(Stream.map(presses => TimelineMessage.ReceivedPresses({ presses: [...presses] })))),
       Subscription.make('facts', timelineChannels.of($.props.panel).changes.pipe(Stream.map(facts => TimelineMessage.Received({ facts })))),
       Subscription.make('since', sinceFactsChannels.of($.props.panel).changes.pipe(Stream.map(since => TimelineMessage.SinceRead({ since })))),
+      Subscription.make(
+        'answer-actions',
+        Stream.suspend(() => pageSettings.of().follow(['web.answerActions'])).pipe(
+          Stream.map(([value]) =>
+            TimelineMessage.LoadedAnswerActions({ actions: Array.isArray(value) ? value.filter(each => typeof each === 'string') : [] }),
+          ),
+        ),
+      ),
       // The clock runs only while a turn works, or while a queued steer says what it waits for: an idle thread costs no
       // timer.
       clockRuns($.model.facts.items)
@@ -2876,6 +2890,7 @@ export const Timeline = TimelineDef.make({
     CopyAnswered: ($, { key, copied }) => $.evolve({ copied: copied ? key : '' }),
     ToggledMessageMenu: ($, { key }) => $.evolve({ menu: $.model.menu === key ? '' : key }),
     ClosedMessageMenu: $ => $.evolve({ menu: '' }),
+    LoadedAnswerActions: ($, { actions }) => $.evolve({ answerActions: actions }),
     SetWorkFolds: ($, { open }) => $.emit(TimelineEvents.SetWorkFolds({ open })),
     ToggledTool: ($, { callId }) => $.emit(TimelineEvents.ToggledTool({ callId })),
     ToggledCalls: ($, { callId }) => $.emit(TimelineEvents.ToggledCalls({ callId })),
@@ -3898,28 +3913,62 @@ export const Timeline = TimelineDef.make({
             : TimelineMessage.Copied({ key: item.key, text: copy.text, image: copy.image, message: copy.message }),
         )
         .children(h.span.class(copied ? iconMasks.check : iconMasks.copy).attr('aria-hidden', 'true'), copied ? 'Copied' : '')
-      const more = messageMenu(item, side)
-      return h.div
-        .class(styles.actions)
-        .attr('data-part', 'message-actions')
-        .attr('data-last', item.key === lastProse ? 'true' : 'false')
-        .children(...(side === 'user' ? [...clock, copyButton, ...more] : [copyButton, ...more, ...clock]))
+      const entries = messageEntries(item)
+      const chosen = side === 'agent' ? model.answerActions : []
+      const row = h.div.class(styles.actions).attr('data-part', 'message-actions').attr('data-last', item.key === lastProse ? 'true' : 'false')
+      if (chosen.length === 0) {
+        const more = messageMenu(item, side, entries)
+        return row.children(...(side === 'user' ? [...clock, copyButton, ...more] : [copyButton, ...more, ...clock]))
+      }
+      // `web.answerActions`: the listed icons in their order, a plugin's action as its own button; the ⋯ keeps the rest.
+      // An action whose plugin is off has no entry, so it leaves no gap.
+      const inline = new Set(chosen.map(name => `plugin:${name}`))
+      return row.attr('data-answer-actions', '').children(
+        ...chosen.flatMap(name => {
+          if (name === 'copy') return [copyButton]
+          if (name === 'time') return clock
+          if (name === 'more') return messageMenu(item, side, entries.filter(entry => !inline.has(entry.value)))
+          const entry = entries.find(each => each.value === `plugin:${name}`)
+          return entry === undefined ? [] : [entryButton(item, entry)]
+        }),
+      )
     }
 
-    /**
-     * The ⋯ beside Copy and its menu: the entries plugins add to a message (`MenuItem` on `message`, VS Code's `menus`),
-     * filled with this message. Nothing is drawn while no plugin adds one: Copy is the icon beside it, never a menu row.
-     */
-    const messageMenu = (item: Extract<Item, { readonly _tag: 'User' }> | Extract<Item, { readonly _tag: 'Prose' }>, side: 'user' | 'agent') => {
-      const entries = pageMenuItems.entries({
+    /** A message's plugin actions (`MenuItem` on `message`), filled with it: its seq only once it is posted. */
+    const messageEntries = (item: Extract<Item, { readonly _tag: 'User' }> | Extract<Item, { readonly _tag: 'Prose' }>) =>
+      pageMenuItems.entries({
         menu: 'message',
         facts: {
           threadId: facts.threadId,
           messageId: item.messageId,
           text: item.text.slice(0, 500),
           title: (item.text.trim().split('\n')[0] ?? '').trim().slice(0, 120),
+          ...(item.seq === undefined ? {} : { seq: item.seq }),
         },
       })
+
+    /** One plugin action drawn beside Copy (`web.answerActions`): its icon, its title as the tip and the name. */
+    const entryButton = (item: Extract<Item, { readonly _tag: 'User' }> | Extract<Item, { readonly _tag: 'Prose' }>, entry: MenuEntry) =>
+      h.button
+        .key(`${item.key}:${entry.value}`)
+        .attr('type', 'button')
+        .class(styles.action)
+        .attr('data-part', 'message-action')
+        .attr('data-action', entry.value.slice('plugin:'.length))
+        .attr('aria-label', entry.label)
+        .attr('data-tip', entry.label)
+        .on('click', TimelineMessage.RanCommand(pageMenuItems.runArgs(entry)))
+        .children(h.span.class(iconMasks[entry.icon !== undefined && isMask(entry.icon) ? entry.icon : 'command']).attr('aria-hidden', 'true'))
+
+    /**
+     * The ⋯ beside Copy and its menu: the entries plugins add to a message (`MenuItem` on `message`, VS Code's `menus`),
+     * filled with this message. Nothing is drawn while no plugin adds one: Copy is the icon beside it, never a menu row.
+     */
+    const messageMenu = (
+      item: Extract<Item, { readonly _tag: 'User' }> | Extract<Item, { readonly _tag: 'Prose' }>,
+      side: 'user' | 'agent',
+      entries: ReadonlyArray<MenuEntry>,
+    ) => {
       if (entries.length === 0) return []
       const open = model.menu === item.key
       const trigger = id(`message-menu-${domId(item.key)}`)

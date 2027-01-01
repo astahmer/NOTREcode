@@ -29,7 +29,7 @@ import {
 import { makeDrafts } from './drafts.ts'
 import { exposures } from './exposures.ts'
 import { makeStore, migrations } from './store.ts'
-import { annotationsCard, annotationsPanel, composerChip, pageCommands, selectionLayer } from './ui-metadata.ts'
+import { annotationsCard, annotationsPanel, composerChip, pageCommands, replyMenuItem, selectionLayer } from './ui-metadata.ts'
 
 /** The step stamp an agent message carries: the prompt it answered read the thread through `promptThrough`. */
 const StepStamp = Schema.Struct({ promptThrough: Schema.Number })
@@ -236,7 +236,7 @@ export const annotationsPlugin = () =>
           }),
         ),
         exposures,
-        contributeUi({ plugin: 'annotations', entries: [selectionLayer, composerChip, annotationsPanel, annotationsCard, ...pageCommands] }),
+        contributeUi({ plugin: 'annotations', entries: [selectionLayer, composerChip, annotationsPanel, annotationsCard, ...pageCommands, replyMenuItem] }),
       ]
     }),
   })

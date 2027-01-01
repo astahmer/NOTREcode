@@ -179,6 +179,8 @@ export const TimelineItem = Schema.Union([
     key: Schema.String,
     /** The posted message it is part of; `''` for the streamed preview. */
     messageId: Schema.String,
+    /** That message's place in the thread, where a fork from it cuts (`threads.fork` `atSeq`); absent while it streams. */
+    seq: Schema.optionalKey(Schema.Number),
     author: Schema.UndefinedOr(Schema.String),
     authorName: Schema.UndefinedOr(AuthorName),
     text: Schema.String,
@@ -784,7 +786,7 @@ const postedRows = (input: PostedInput) => {
       if (part._tag === 'Extension' && drawsPart(part))
         items.push({ _tag: 'Part', key: `part:${key}`, kind: part.kind, messageId: message.id, data: part.data, at: message.at, text })
       if (part._tag === 'Text' && part.audience === undefined && part.text.trim() !== '' && !viewed) {
-        items.push({ _tag: 'Prose', key, messageId: message.id, author, authorName, text: part.text, live: false, at: message.at, ...mediaNamed })
+        items.push({ _tag: 'Prose', key, messageId: message.id, seq: message.seq, author, authorName, text: part.text, live: false, at: message.at, ...mediaNamed })
         if (runId !== '') runOfItem.set(key, runId)
         author = undefined
         authorName = undefined

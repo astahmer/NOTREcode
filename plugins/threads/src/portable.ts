@@ -2,6 +2,8 @@ import { contributeUi, uiContributionsId } from '@notrecode/runtime-contracts/ui
 import type { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import {
   draftThreadFallback,
+  forkFromCommand,
+  forkMessageMenuItem,
   messagesPaletteScope,
   phoneLandingThreads,
   projectImage,
@@ -882,6 +884,8 @@ export const makePortableThreadsPlugin = (
             setupProjectPicker,
             projectImage,
             startMenuCommand,
+            forkFromCommand,
+            forkMessageMenuItem,
             threadBreadcrumb,
             threadsPaletteScope,
             messagesPaletteScope,

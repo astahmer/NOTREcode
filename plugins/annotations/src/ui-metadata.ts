@@ -99,6 +99,23 @@ export const annotationsCard = {
 
 const thread = { threadId: '{threadId}' }
 
+/**
+ * Reply on a message's ⋯ (and beside Copy under `web.answerActions`): its opening quoted as a draft attachment of the
+ * next message, as t3code's "Reply to this response" and a chat app's reply do. Nothing is sent: the person writes and
+ * sends.
+ */
+export const replyMenuItem = {
+  _tag: 'MenuItem',
+  plugin: 'annotations',
+  id: 'reply',
+  menu: 'message',
+  title: 'Reply',
+  icon: 'reply',
+  group: 'open',
+  command: 'page.annotations.add',
+  input: { text: '{text}', messageId: '{messageId}' },
+} satisfies UiContribution
+
 export const pageCommands = [
   {
     _tag: 'PageCommand',

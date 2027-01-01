@@ -22,12 +22,19 @@ const groupOrder: ReadonlyArray<MenuEntry['group']> = ['open', 'copy', 'move', '
 /** The row value of a plugin's entry, which a menu's own values never start with. */
 const valuePrefix = 'plugin:'
 
+/** What a menu is open on: words, or a number (a message's seq) that a template naming it alone keeps a number. */
+type Facts = Readonly<Record<string, string | number>>
+
+const wholeFact = /^\{([A-Za-z]+)\}$/u
+
 /** `value` with every `{fact}` filled, or undefined when one it names is empty for this menu right now. */
-const fill = (value: Schema.Json, facts: Readonly<Record<string, string>>): Schema.Json | undefined => {
+const fill = (value: Schema.Json, facts: Facts): Schema.Json | undefined => {
   if (typeof value === 'string') {
+    const whole = facts[wholeFact.exec(value)?.[1] ?? '']
+    if (typeof whole === 'number') return whole
     let missing = false
     const filled = value.replace(/\{([A-Za-z]+)\}/gu, (_, name: string) => {
-      const fact = facts[name] ?? ''
+      const fact = String(facts[name] ?? '')
       if (fact === '') missing = true
       return fact
     })
@@ -46,7 +53,7 @@ const isList = (value: Schema.JsonArray | Schema.JsonObject): value is Schema.Js
 /** An input with every `{fact}` filled from `facts`, or undefined when one it names is empty: a code block action's too. */
 export const filledInput = (
   value: Readonly<Record<string, Schema.Json>>,
-  facts: Readonly<Record<string, string>>,
+  facts: Facts,
 ): Readonly<Record<string, Schema.Json>> | undefined => {
   const filled: Record<string, Schema.Json> = {}
   for (const [key, item] of Object.entries(value)) {
@@ -61,7 +68,7 @@ export const filledInput = (
 export const menuEntries = (options: {
   readonly items: ReadonlyArray<MenuItem>
   readonly menu: MenuName
-  readonly facts: Readonly<Record<string, string>>
+  readonly facts: Facts
 }): ReadonlyArray<MenuEntry> =>
   options.items
     .filter(item => item.menu === options.menu)
@@ -88,7 +95,7 @@ let source = (): ReadonlyArray<MenuItem> => []
 
 /** The page's menu entries: the shell names the source once at boot; before that, and outside a page, there are none. */
 export const pageMenuItems = {
-  entries: (options: { readonly menu: MenuName; readonly facts: Readonly<Record<string, string>> }) => menuEntries({ ...options, items: source() }),
+  entries: (options: { readonly menu: MenuName; readonly facts: Facts }) => menuEntries({ ...options, items: source() }),
   provide: (items: () => ReadonlyArray<MenuItem>): void => {
     source = items
   },

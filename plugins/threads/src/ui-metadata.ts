@@ -326,3 +326,37 @@ export const startMenuCommand = {
   readOnly: true,
   run: { _tag: 'PageEvent', event: startMenuEvent, input: { panel: '{panel}', menu: '{input.menu}' } },
 } satisfies UiContribution
+
+/**
+ * `page.threads.forkFrom { threadId, atSeq }`: a new thread with the messages up to `atSeq`, opened in a tab once the
+ * server answers; the thread it forks is left as it was. t3code's "Fork from this response" and Claude's fork under an
+ * answer; the message's ⋯ and `web.answerActions` reach it through `forkMessageMenuItem`.
+ */
+export const forkFromCommand = {
+  _tag: 'PageCommand',
+  plugin: 'threads',
+  id: 'page.threads.forkFrom',
+  title: 'Fork from a message',
+  description:
+    'Fork the thread `threadId` at the message numbered `atSeq`: a new thread with the messages up to it, opened in a tab. The thread it forks does not change. Runs only when the person asked.',
+  input: PageCommands.input(Schema.Struct({ threadId: Schema.NonEmptyString, atSeq: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) })),
+  authority: 'human',
+  run: {
+    _tag: 'OpenPanel',
+    kind: 'thread',
+    from: { operation: 'threads.fork', input: { threadId: '{input.threadId}', atSeq: '{input.atSeq}' }, params: { threadId: 'id' } },
+  },
+} satisfies UiContribution
+
+/** Fork from here on a message's ⋯ (and beside Copy under `web.answerActions`): only on a posted message, which has a seq. */
+export const forkMessageMenuItem = {
+  _tag: 'MenuItem',
+  plugin: 'threads',
+  id: 'fork',
+  menu: 'message',
+  title: 'Fork from here',
+  icon: 'fork',
+  group: 'open',
+  command: 'page.threads.forkFrom',
+  input: { threadId: '{threadId}', atSeq: '{seq}' },
+} satisfies UiContribution

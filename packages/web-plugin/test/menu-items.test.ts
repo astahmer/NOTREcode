@@ -40,6 +40,12 @@ describe('menuEntries', () => {
     assert.strictEqual(menuEntries({ items: [tab], menu: 'tab', facts: { panel: 'p1', threadId: 't1' } }).length, 1)
   })
 
+  it('keeps a number fact a number where the template names it alone, and words where it sits in text', () => {
+    const fork = item({ id: 'fork', input: { threadId: '{threadId}', atSeq: '{seq}', label: 'at {seq}' } })
+    const [entry] = menuEntries({ items: [fork], menu: 'message', facts: { threadId: 't1', seq: 12 } })
+    assert.deepStrictEqual(entry?.input, { threadId: 't1', atSeq: 12, label: 'at 12' })
+  })
+
   it('sorts by group, then rank, then id', () => {
     const entries = menuEntries({
       items: [
