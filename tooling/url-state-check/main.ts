@@ -108,6 +108,10 @@ const outsideTheUrl: ReadonlyMap<string, string> = new Map([
     'plugins/secret-stores/src/ui/secrets.ts',
     'Settings › Secrets is a section of the Settings page, not a panel: it has no panel instance to name URL keys under, and `settingsQ` already opens the section',
   ],
+  [
+    'plugins/config/src/ui/keybindings.ts',
+    'Settings › Keybindings is a section of the Settings page, not a panel: it has no panel instance to name URL keys under, and `configQ` already narrows the Settings page',
+  ],
 ])
 
 /** The hint a module that keeps a shareable choice to itself gets. */

@@ -5,7 +5,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
 import type { PromptLinkDraft } from '../src/contracts.ts'
-import { DraftMessage, DraftNoDeps, PromptLinkDraftApplier } from '../src/ui/draft.ts'
+import { DraftMessage, DraftNoDeps } from '../src/ui/draft.ts'
 import { LandingMessage, LandingNoDeps, PromptLinkNotice, ReadPromptLink } from '../src/ui/landing.ts'
 import { pendingDrafts } from '../src/ui/pending.ts'
 import { promptLinksEntries } from '../src/ui-metadata.ts'
@@ -36,7 +36,6 @@ describe('the prompt link notice', () => {
       ],
     )
     assert.strictEqual(PromptLinkNotice, PromptLinkNotice)
-    assert.strictEqual(PromptLinkDraftApplier, PromptLinkDraftApplier)
   })
 
   it.effect('draws the opened draft notice with its notes, opens a new-thread page and never emits a send', () =>

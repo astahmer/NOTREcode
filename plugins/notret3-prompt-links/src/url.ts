@@ -3,7 +3,7 @@ import { Option, Schema } from 'effect'
 import { PromptLinkParams, type PromptLinkParams as PromptLinkFields } from './contracts.ts'
 
 /** The URL parameter names a prompt link carries, in the order a made link writes them. */
-export const promptLinkParamNames = ['prompt', 'repo', 'provider', 'model', 'pr'] as const
+const promptLinkParamNames = ['prompt', 'repo', 'provider', 'model', 'pr'] as const
 
 const decodeParams = Schema.decodeUnknownOption(PromptLinkParams)
 

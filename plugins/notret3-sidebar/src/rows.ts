@@ -32,10 +32,10 @@ export type RowFacts = typeof RowFacts.Type
 export const FactsList = Schema.Struct({ facts: Schema.Array(RowFacts) })
 
 /** Where a row sits: the list itself, or one of the two folds at the sidebar's foot. */
-export type Shelf = 'list' | 'snoozed' | 'settled'
+type Shelf = 'list' | 'snoozed' | 'settled'
 
 /** The status at a row's top right, in t3code's words: a state when there is one, else the age of the last write. */
-export type RowStatus =
+type RowStatus =
   | { readonly _tag: 'state'; readonly label: string; readonly tone: 'success' | 'accent' | 'warning' | 'danger' }
   | { readonly _tag: 'age'; readonly label: string }
 

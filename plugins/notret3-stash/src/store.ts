@@ -149,5 +149,3 @@ export const makeStashStore = (sql: SqlClient.SqlClient) => {
     }),
   }
 }
-
-export type StashStore = ReturnType<typeof makeStashStore>

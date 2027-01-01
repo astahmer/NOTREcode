@@ -1,5 +1,5 @@
+import { RunWaits } from '@notrecode/runtime-contracts/run-waits'
 import type { StatusLineSession } from '@notrecode/runtime-contracts/status-line'
-import { RunWaits } from '@notrecode/runs/contracts'
 import { ModelChanges } from '@notrecode/threads/contracts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import type { Model } from './model.ts'

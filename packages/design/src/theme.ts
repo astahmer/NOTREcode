@@ -287,7 +287,7 @@ const rule = (id: string, scheme: ThemeScheme, roles: ThemeRoles) => {
  * A theme's shape: the radii and type it gives the design tokens of the same names, in both schemes. The contract
  * (`ThemeShape` in `@notrecode/runtime-contracts`) has already refused a value that is not a plain length or font stack.
  */
-export interface ThemeShape {
+interface ThemeShape {
   readonly radii?: Readonly<Partial<Record<'xs' | 'sm' | 'md' | 'lg' | 'xl', string>>> | undefined
   readonly fonts?: Readonly<Partial<Record<'sans' | 'mono', string>>> | undefined
   readonly fontSizes?: Readonly<Partial<Record<'xs' | 'sm' | 'md' | 'base', string>>> | undefined

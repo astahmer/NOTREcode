@@ -65,6 +65,7 @@ describe('thread view preferences', () => {
         setThread: () => Effect.void,
         unsetThread: () => Effect.void,
         setInstallation: () => Effect.void,
+        unsetInstallation: () => Effect.void,
       })
       try {
         const model = openThread(ThreadViewPart.init().model, 't1', 'Fix login', undefined)

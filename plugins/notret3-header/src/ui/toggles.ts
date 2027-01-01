@@ -53,7 +53,7 @@ export const HeaderToggles = Html.component({
             .class(buttonClasses.iconHeader)
             .attr('data-part', `notret3-toggle-${toggle.part}`)
             .attr('aria-label', toggle.label)
-            .attr('title', toggle.label)
+            .attr('data-tip', toggle.label)
             .on('click', TogglesMessage.Pressed({ index }))
             .children(h.span.class(classes(iconMasks[toggle.icon], styles.icon)).attr('aria-hidden', 'true')),
         ),

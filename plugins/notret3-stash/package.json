@@ -21,9 +21,6 @@
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
   },
-  "devDependencies": {
-    "@effect/platform-node": "catalog:"
-  },
   "notrecode": {
     "id": "notret3-stash"
   }

@@ -43,11 +43,10 @@ export const PromptLinkNote = Schema.Struct({
 export type PromptLinkNote = typeof PromptLinkNote.Type
 
 /** The project a link resolved to. */
-export const PromptLinkProject = Schema.Struct({
+const PromptLinkProject = Schema.Struct({
   path: Schema.String,
   name: Schema.String,
 })
-export type PromptLinkProject = typeof PromptLinkProject.Type
 
 /** The model route a link resolved to: the model id a turn names and the agent runtime it runs on (`''` for a native model). */
 export const PromptLinkModel = Schema.Struct({
@@ -79,7 +78,7 @@ export const promptLinksOpen = defineOperation({
 })
 
 /** Draft fields a link is built from. */
-export const PromptLinkMakeInput = Schema.Struct({
+const PromptLinkMakeInput = Schema.Struct({
   prompt: Schema.String.annotate({ description: 'The draft text to carry in the link.' }),
   repo: Schema.optionalKey(Schema.String).annotate({ description: 'Repository: `owner/name` on GitHub, or a repository URL.' }),
   provider: Schema.optionalKey(Schema.String).annotate({ description: 'Provider id for the link.' }),
@@ -90,13 +89,11 @@ export const PromptLinkMakeInput = Schema.Struct({
       'The origin the link opens on (`https://notre.example`). Omitted: this installation’s public origin when it has one, else a root-relative link.',
   }),
 })
-export type PromptLinkMakeInput = typeof PromptLinkMakeInput.Type
 
 /** The link `promptLinks.make` built. */
-export const PromptLinkMade = Schema.Struct({
+const PromptLinkMade = Schema.Struct({
   url: Schema.String,
 })
-export type PromptLinkMade = typeof PromptLinkMade.Type
 
 export const promptLinksMake = defineOperation({
   id: 'promptLinks.make',
@@ -108,5 +105,3 @@ export const promptLinksMake = defineOperation({
   output: PromptLinkMade,
   error: PromptLinkInvalid,
 })
-
-export const promptLinksOperations = [promptLinksOpen, promptLinksMake] as const

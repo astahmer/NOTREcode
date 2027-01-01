@@ -18,9 +18,9 @@ may push or take it, an agent is refused, and its text never appears in errors, 
 
 | Entry                            | Exports                                                                                                    |
 | -------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `@notrecode/notret3-stash`       | `makeStashPlugin`, `stashPlugin`                                                                           |
+| `@notrecode/notret3-stash`       | `makeStashPlugin`                                                                                          |
 | `@notrecode/notret3-stash/contracts` | `composerStash.push`, `composerStash.take`, `StashEntry`, `StashAttachment`, errors, `operations`     |
-| `@notrecode/notret3-stash/settings`  | `StashOptions` and the default bounds                                                                 |
+| `@notrecode/notret3-stash/settings`  | `StashOptions`, `stashDefaults`                                                                        |
 | `@notrecode/notret3-stash/ui-metadata` | the `thread.composer.lead` item and the `page.notret3stash.stash` typed web command                 |
 | `@notrecode/notret3-stash/ui/stash`  | the hidden composer island                                                                             |
 

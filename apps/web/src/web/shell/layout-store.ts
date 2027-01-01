@@ -1,11 +1,12 @@
 import { browserStore, kernelStore, LayoutStore, type KernelLayoutStore, type LayoutStoreShape } from '@notrecode/docklayout'
-import { Context, Deferred, Effect, Layer, Option, Schema } from 'effect'
+import { Context, Deferred, Effect, Layer, Option } from 'effect'
 import { KernelClient } from '../kernel-client.ts'
 import { applyThreadUrl, landedSettings } from '../layout-url.ts'
 import { PageUrl, type PageUrlState } from '../url-state.ts'
 import { builtinLayoutPresets, decodeLayoutPresets, type LayoutDocument, layoutPresetDocument } from '@notrecode/runtime-contracts/layout'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { BrowserDevice } from '@notrecode/web-plugin/browser-device'
+import { readSettings } from '@notrecode/web-plugin/setting-reads'
 import { ShellLayout } from './shell-layout.ts'
 import { DrawnLayout } from './drawn-layout.ts'
 import { KeepaliveInvoke } from '../keepalive-invoke.ts'
@@ -21,19 +22,15 @@ const guestLayoutKeyPrefix = 'notrecode.layout'
  */
 const guestStore = (participant: string, storage: Storage) => browserStore({ key: `${guestLayoutKeyPrefix}.${participant}`, storage })
 
-const ConfiguredSettings = Schema.Struct({ settings: Schema.Array(Schema.Struct({ key: Schema.optionalKey(Schema.String), value: Schema.Json })) })
-
 /**
  * The layout document `web.layoutPreset` / `web.layoutPresets` select, for a device with no saved layout: the layout a
  * new browser profile starts on. The answer is kept in `ShellLayout` too, so Restore default layout uses the same
  * document; a missing preset or a failure keeps today’s layout.
  */
 const configuredDefaultLayout = (client: Context.Service.Shape<typeof KernelClient>): Effect.Effect<LayoutDocument | null> =>
-  client.invokeById('config.get', { keys: ['web.layoutPreset', 'web.layoutPresets'] }, { readOnly: true }).pipe(
-    Effect.flatMap(Schema.decodeUnknownEffect(ConfiguredSettings)),
-    Effect.map(({ settings }) => {
-      const selected = settings.find(setting => setting.key === 'web.layoutPreset')?.value
-      const declared = settings.find(setting => setting.key === 'web.layoutPresets')?.value
+  readSettings(['web.layoutPreset', 'web.layoutPresets']).pipe(
+    Effect.provideService(KernelClient, client),
+    Effect.map(([selected, declared]) => {
       const layout = layoutPresetDocument(
         [...builtinLayoutPresets, ...decodeLayoutPresets(declared)],
         typeof selected === 'string' ? selected : undefined,

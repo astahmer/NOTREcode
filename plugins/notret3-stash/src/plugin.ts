@@ -123,5 +123,3 @@ export const makeStashPlugin = (options: StashOptions = {}) =>
     }),
   })
 
-/** The stash plugin with every bound at its default. */
-export const stashPlugin = makeStashPlugin()

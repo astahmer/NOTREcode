@@ -9,8 +9,10 @@ import { StatusLine, StatusLineSetting, TerminalTitleSetting } from '@notrecode/
 import { toolsList } from '@notrecode/runtime-contracts/exposure'
 import { renderedFromFormatter, renderOutput } from '@notrecode/runtime-contracts/render'
 import { RenderFormatterOutput } from '@notrecode/runtime-contracts/render-formatter-output'
+import { workspacesChanges } from '@notrecode/runtime-contracts/workspace-operations'
 import { runsApprove, runsGet, runsList, runsReject, runsWatch } from '@notrecode/runs/contracts'
 import { type Connection, errorHint, OperationDenied, ResolutionError } from '@notrecode/sdk/client'
+import { configSet } from '@notrecode/sdk/config-operations'
 import { messagesList, messagesSend, messagesWatch, type Thread, threadsCreate, threadsList, threadsSearch, threadsWatch } from '@notrecode/threads/contracts'
 import { Cause, Clock, Effect, Match, Option, Result, Schema, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
@@ -410,11 +412,11 @@ const body = (connection: Connection, command: Command, emit: Emit, settings: Co
     // Solo, shared or team: a solo home offers the first Share. A server that does not say (no plugin manager, an older
     // one, a remote that does not expose it) leaves it unknown, and nothing is offered on a guess.
     SaveStatusLine: (command): Effect.Effect<void, unknown> =>
-      connection.invokeEncoded('config.set', { key: 'tui.statusLine', value: Schema.encodeSync(StatusLineSetting)(command.setting) }).pipe(
+      connection.invokeEncoded(configSet.id, { key: 'tui.statusLine', value: Schema.encodeSync(StatusLineSetting)(command.setting) }).pipe(
         Effect.andThen(emit({ _tag: 'StatusLineSaved', setting: command.setting })),
       ),
     SaveTerminalTitle: (command): Effect.Effect<void, unknown> =>
-      connection.invokeEncoded('config.set', { key: 'tui.terminalTitle', value: Schema.encodeSync(TerminalTitleSetting)(command.setting) }).pipe(
+      connection.invokeEncoded(configSet.id, { key: 'tui.terminalTitle', value: Schema.encodeSync(TerminalTitleSetting)(command.setting) }).pipe(
         Effect.andThen(emit({ _tag: 'TerminalTitleSaved', setting: command.setting })),
       ),
     LoadStatusLineFacts: (command): Effect.Effect<void, unknown> =>
@@ -432,7 +434,7 @@ const body = (connection: Connection, command: Command, emit: Emit, settings: Co
             readSetting('approvals.mode'),
             command.thread === null
               ? Effect.succeed<Schema.Json>(null)
-              : connection.invokeEncoded('workspaces.changes', { thread: command.thread }).pipe(
+              : connection.invokeEncoded(workspacesChanges.id, { thread: command.thread }).pipe(
                   Effect.flatMap(decodeBranchChanges),
                   Effect.map(answer => answer.branch),
                   Effect.orElseSucceed(() => null),
@@ -658,7 +660,7 @@ const body = (connection: Connection, command: Command, emit: Emit, settings: Co
     // `/vim` and `tui.composer.vim` write one boolean setting; a refused write puts the old mode back and shows why.
     SetVimSetting: (command): Effect.Effect<void, unknown> =>
       Effect.gen(function* () {
-        const result = yield* connection.invokeEncoded('config.set', { key: 'tui.composer.vim', value: command.enabled }).pipe(Effect.result)
+        const result = yield* connection.invokeEncoded(configSet.id, { key: 'tui.composer.vim', value: command.enabled }).pipe(Effect.result)
         if (result._tag === 'Failure') {
           yield* emit({ _tag: 'VimSet', enabled: command.previous })
           yield* emit({ _tag: 'Failed', message: describe(result.failure) })

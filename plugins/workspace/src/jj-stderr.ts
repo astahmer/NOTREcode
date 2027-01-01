@@ -1,8 +1,4 @@
-import { Schema } from 'effect'
-
-/** What a failed `jj` command's stderr says went wrong, as far as its first error line tells. */
-export const JjFailureCause = Schema.Literals(['immutable', 'missing-revision', 'conflicted-bookmark', 'stale-working-copy', 'other'])
-export type JjFailureCause = typeof JjFailureCause.Type
+import { JjFailureCause } from '@notrecode/runtime-contracts/workspace-operations'
 
 /** Each cause jj's first error line names, and the one step that fixes it. */
 const known: ReadonlyArray<{ readonly cause: JjFailureCause; readonly pattern: RegExp; readonly step: (subject: string) => string }> = [

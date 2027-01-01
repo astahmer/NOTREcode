@@ -18,7 +18,7 @@ export const stashBuiltin = {
     capabilities: { operations: ['composerStash.*'] },
   },
   load: async (config: StashOptions) => {
-    const { makeStashPlugin } = await import('./plugin.ts')
+    const { makeStashPlugin } = await import('./index.ts')
     return [makeStashPlugin(config)]
   },
 }
