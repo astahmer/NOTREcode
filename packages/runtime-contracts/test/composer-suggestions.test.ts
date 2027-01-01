@@ -48,6 +48,16 @@ describe('ComposerSuggestions', () => {
     assert.deepStrictEqual(ComposerSuggestions.ask({ ...idle, draft: 'fix the', busy: true }), { offers: 'typing', for: 'fix the' })
   })
 
+  it('keeps a completion while the person types its first letters, and drops it when they type something else', () => {
+    const shown = offer({ offers: 'typing', for: 'fix the', text: ' failing test' })
+    const typed = (draft: string) => ComposerSuggestions.current({ offer: shown, ask: ComposerSuggestions.ask({ ...idle, draft }), dismissed: '' })
+    assert.deepStrictEqual(typed('fix the fai'), { ...shown, for: 'fix the fai', text: 'ling test' })
+    assert.strictEqual(typed('fix the faz'), null)
+    assert.strictEqual(typed('fix the failing test'), null)
+    assert.strictEqual(typed('fix th'), null)
+    assert.strictEqual(ComposerSuggestions.current({ offer: shown, ask: ComposerSuggestions.ask({ ...idle, draft: 'fix the f' }), dismissed: ComposerSuggestions.keyOf(shown) }), null)
+  })
+
   it("fills the query's placeholders and reads the text where the declaration says", () => {
     const [empty, typing] = ComposerSuggestions.of([next, completion])
     if (empty === undefined || typing === undefined) return assert.fail('both declarations decode')
@@ -87,13 +97,25 @@ describe('ComposerSuggestions', () => {
     assert.strictEqual(ComposerSuggestions.accept('fix the', offer({ offers: 'typing', for: 'fix the', text: ' failing test' })), 'fix the failing test')
   })
 
-  it('Tab or → takes a drawn offer and Escape leaves it; a modifier, an IME or no drawn offer leaves the key alone', () => {
+  it('takes one word of the offer at a time, with the space before it', () => {
+    const rest = offer({ offers: 'typing', for: 'fix the', text: ' failing test, please' })
+    assert.strictEqual(ComposerSuggestions.acceptWord('fix the', rest), 'fix the failing')
+    assert.strictEqual(ComposerSuggestions.acceptWord('fix the failing', offer({ offers: 'typing', for: 'fix the failing', text: ' test, please' })), 'fix the failing test')
+    assert.strictEqual(ComposerSuggestions.acceptWord('fix the failing test', offer({ offers: 'typing', for: 'fix the failing test', text: ', please' })), 'fix the failing test,')
+    assert.strictEqual(ComposerSuggestions.acceptWord('', offer({})), 'Run')
+  })
+
+  it('Tab or → takes a drawn offer, Ctrl/Cmd+→ one word, and Escape leaves it; a modifier, an IME or no drawn offer leaves the key alone', () => {
     assert.strictEqual(ComposerSuggestions.keyAction(press('Tab'), true), 'accept')
     assert.strictEqual(ComposerSuggestions.keyAction(press('ArrowRight'), true), 'accept')
     assert.strictEqual(ComposerSuggestions.keyAction(press('Escape'), true), 'dismiss')
     assert.strictEqual(ComposerSuggestions.keyAction(press('Tab'), false), null)
     assert.strictEqual(ComposerSuggestions.keyAction(press('Tab', { shift: true }), true), null)
-    assert.strictEqual(ComposerSuggestions.keyAction(press('ArrowRight', { meta: true }), true), null)
+    assert.strictEqual(ComposerSuggestions.keyAction(press('ArrowRight', { meta: true }), true), 'word')
+    assert.strictEqual(ComposerSuggestions.keyAction(press('ArrowRight', { ctrl: true }), true), 'word')
+    assert.strictEqual(ComposerSuggestions.keyAction(press('ArrowRight', { ctrl: true }), false), null)
+    assert.strictEqual(ComposerSuggestions.keyAction(press('ArrowRight', { ctrl: true, meta: true }), true), null)
+    assert.strictEqual(ComposerSuggestions.keyAction(press('Tab', { ctrl: true }), true), null)
     assert.strictEqual(ComposerSuggestions.keyAction(press('ArrowRight', { alt: true }), true), null)
     assert.strictEqual(ComposerSuggestions.keyAction(press('Escape', { composing: true }), true), null)
     assert.strictEqual(ComposerSuggestions.keyAction(press('Enter'), true), null)

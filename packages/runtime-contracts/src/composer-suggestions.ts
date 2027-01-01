@@ -86,12 +86,20 @@ const textOf = (suggestion: ComposerSuggestion, answer: Schema.Json): string => 
 /** What dismissing `offer` remembers: Escape hides it until the run or the draft moves on. */
 const keyOf = (offer: ComposerOffer): string => `${offer.source} ${offer.offers} ${offer.for}`
 
-/** The offer the composer shows now: it answers what the composer asks, and the person did not dismiss it. */
+/**
+ * The offer the composer shows now: it answers what the composer asks, and the person did not dismiss it. A draft that
+ * grew by the offer's own first letters (typed, or one word taken) keeps the rest at once, as Supermaven and Copilot do,
+ * instead of waiting for the next answer.
+ */
 const current = (options: { readonly offer: ComposerOffer | null; readonly ask: ComposerAsk | null; readonly dismissed: string }): ComposerOffer | null => {
   const { offer, ask: asked } = options
   if (offer === null || asked === null || offer.text === '') return null
-  if (offer.offers !== asked.offers || offer.for !== asked.for || keyOf(offer) === options.dismissed) return null
-  return offer
+  if (offer.offers !== asked.offers || keyOf(offer) === options.dismissed) return null
+  if (offer.for === asked.for) return offer
+  if (offer.offers !== 'typing' || !asked.for.startsWith(offer.for)) return null
+  const typed = asked.for.slice(offer.for.length)
+  const rest = offer.text.startsWith(typed) ? offer.text.slice(typed.length) : ''
+  return rest === '' ? null : { ...offer, for: asked.for, text: rest }
 }
 
 /** Whether the field draws the offer: never while an IME composes or the `@` or `/` list is open; a completion only at the end. */
@@ -110,6 +118,13 @@ const drawn = (options: {
 /** The draft once the person takes `offer`: the message itself, or the draft with the completion after it. */
 const accept = (draft: string, offer: ComposerOffer): string => (offer.offers === 'empty' ? offer.text : `${draft}${offer.text}`)
 
+/** The offer's next word with the spaces before it, as VS Code's "accept next word": letters and digits, or a run of signs. */
+const firstWord = (text: string): string => /^\s*(?:[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]+)/u.exec(text)?.[0] ?? text
+
+/** The draft once the person takes one word of `offer` (Ctrl/Cmd+→); the rest stays offered. */
+const acceptWord = (draft: string, offer: ComposerOffer): string =>
+  offer.offers === 'empty' ? firstWord(offer.text) : `${draft}${firstWord(offer.text)}`
+
 interface KeyPress {
   readonly key: string
   readonly shift: boolean
@@ -120,9 +135,13 @@ interface KeyPress {
   readonly composing: boolean
 }
 
-/** What a key does to a drawn offer: Tab or → takes it, Escape leaves it. A modifier, an IME or no drawn offer: nothing. */
-const keyAction = (press: KeyPress, isDrawn: boolean): 'accept' | 'dismiss' | null => {
-  if (!isDrawn || press.composing || press.shift || press.alt || press.ctrl || press.meta) return null
+/**
+ * What a key does to a drawn offer: Tab or → takes it, Ctrl/Cmd+→ takes one word (VS Code), Escape leaves it. Another
+ * modifier, an IME or no drawn offer: nothing, and the key keeps its own meaning.
+ */
+const keyAction = (press: KeyPress, isDrawn: boolean): 'accept' | 'word' | 'dismiss' | null => {
+  if (!isDrawn || press.composing || press.shift || press.alt) return null
+  if (press.ctrl || press.meta) return press.key === 'ArrowRight' && press.ctrl !== press.meta ? 'word' : null
   if (press.key === 'Tab' || press.key === 'ArrowRight') return 'accept'
   return press.key === 'Escape' ? 'dismiss' : null
 }
@@ -137,5 +156,6 @@ export class ComposerSuggestions {
   static readonly current = current
   static readonly drawn = drawn
   static readonly accept = accept
+  static readonly acceptWord = acceptWord
   static readonly keyAction = keyAction
 }

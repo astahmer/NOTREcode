@@ -319,7 +319,10 @@ export class ComposerEditor extends HTMLElement {
     this.setAttribute(offer.offers === 'empty' ? 'data-suggestion' : 'data-suggestion-after', offer.text)
   }
 
-  /** Tab or → takes the drawn offer as typing (one Undo step), Escape leaves it; every other key is the field's. */
+  /**
+   * Tab or → takes the drawn offer as typing (one Undo step), Ctrl/Cmd+→ one word of it, Escape leaves it; every other key
+   * is the field's.
+   */
   #suggestionKey(event: KeyboardEvent): boolean {
     const press = {
       key: event.key,
@@ -343,7 +346,8 @@ export class ComposerEditor extends HTMLElement {
     const end = value.length
     this.setSelectionRange(end, end)
     this.#before = [end, end]
-    this.#insert(ComposerSuggestions.accept(value, offer).slice(end))
+    const taken = action === 'word' ? ComposerSuggestions.acceptWord(value, offer) : ComposerSuggestions.accept(value, offer)
+    this.#insert(taken.slice(end))
     return true
   }
 

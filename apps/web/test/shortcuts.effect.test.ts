@@ -51,6 +51,10 @@ const handlers: ReadonlyArray<{ readonly file: string; readonly binding: string;
   { file: '../../../../plugins/threads/src/ui/composer-component.ts', binding: 'Shift+Enter', source: 'shift || alt' },
   { file: '../../../../plugins/threads/src/ui/composer-component.ts', binding: 'Alt+Enter', source: "key === 'Enter' && alt && !shift && facts.busy" },
   { file: '../../../../plugins/threads/src/ui/composer-component.ts', binding: 'Mod+Enter', source: 'meta || ctrl' },
+  // The message box's suggestion keys, which answer only while an offer is drawn.
+  { file: '../../../../packages/runtime-contracts/src/composer-suggestions.ts', binding: 'Tab', source: "press.key === 'Tab'" },
+  { file: '../../../../packages/runtime-contracts/src/composer-suggestions.ts', binding: 'Mod+ArrowRight', source: "press.key === 'ArrowRight' && press.ctrl !== press.meta" },
+  { file: '../../../../packages/runtime-contracts/src/composer-suggestions.ts', binding: 'Escape', source: "press.key === 'Escape'" },
   { file: 'views/palette-component.ts', binding: 'ArrowDown', source: "key === 'ArrowDown'" },
   { file: 'views/palette-component.ts', binding: 'ArrowUp', source: "key === 'ArrowUp'" },
   { file: 'views/palette-component.ts', binding: 'Enter', source: "key === 'Enter'" },
