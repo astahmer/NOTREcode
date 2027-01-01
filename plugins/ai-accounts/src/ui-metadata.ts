@@ -146,7 +146,7 @@ export const usageHiddenCommand = {
   id: 'page.aiaccounts.usagehidden',
   title: 'Choose the accounts hidden in the usage popover',
   description:
-    'Sets which accounts the usage popover leaves out (`ai-accounts.usageHidden`), as its Undo does; an empty list shows them all. The accounts stay on. Run only when the person asked.',
+    'Sets which accounts the usage popover leaves out (`ai-accounts.usageHidden`), as its Undo does; an empty list shows them all. The accounts stay on. Runs only when the person asked.',
   input: PageCommands.input(Schema.Struct({ accounts: Schema.Array(Schema.String) })),
   authority: 'human',
   run: { _tag: 'Operation', operation: 'config.set', input: { key: 'ai-accounts.usageHidden', value: '{input.accounts}' } },

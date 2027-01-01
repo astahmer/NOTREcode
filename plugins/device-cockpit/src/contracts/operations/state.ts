@@ -19,7 +19,7 @@ export const deviceCockpitStateRefresh = defineOperation({
   id: 'deviceCockpit.state.refresh',
   kind: 'mutation',
   exposure: ['ui'],
-  description: 'List devices again and refresh the service state. Runs only when a person opens or refreshes the device screens.',
+  description: 'List devices again and refresh the service state. Runs only when the person opens or refreshes the device screens.',
   input: Schema.Struct({}),
   output: DeviceCockpitState,
   error: DeviceCockpitOperationError,

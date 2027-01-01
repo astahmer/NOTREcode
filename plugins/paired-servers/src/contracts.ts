@@ -44,7 +44,7 @@ export const webOpen = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Ask a configured server to mint a sign-in link and return it, so the browser can navigate there. The stored token never leaves the server. Only the owner may run it, since the link signs a browser in as them. Runs only when a person asked.',
+    'Ask a configured server to mint a sign-in link and return it, so the browser can navigate there. The stored token never leaves the server. Only the owner may run it, since the link signs a browser in as them. Runs only when the person asked.',
   personOnly: {
     step: 'open it themselves: `notre web open <server>`',
     undo: 'close the page',
@@ -112,7 +112,7 @@ export const webServerStart = defineOperation({
   asksAs: 'starts a thread on another server',
   exposure: ['admin'],
   description:
-    'Start a thread on a paired server: create it there (in its own new workspace when `workspace` is given), post the first message, run its default agent, and return the link that opens the thread there: signed in when a person asks, its plain address when an agent does. The token never leaves this server. Runs only when a person asked.',
+    'Start a thread on a paired server: create it there (in its own new workspace when `workspace` is given), post the first message, run its default agent, and return the link that opens the thread there: signed in when a person asks, its plain address when an agent does. The token never leaves this server. Runs only when the person asked.',
   input: Schema.Struct({
     server: Bounded(80).annotate({ description: 'A paired server’s name, as web.servers lists it.' }),
     title: Bounded(200).annotate({ description: 'The thread title.' }),
@@ -159,7 +159,7 @@ export const serversAdd = defineOperation({
   asksAs: 'pairs with another server',
   exposure: ['admin'],
   description:
-    'Pair a remote `notre serve` or a deployed Worker: redeem the one-time code its `notre web sign-in` printed for a token, or take the token it was deployed with (`token`, checked with one read before anything is saved), store the token through the secret store and record the server in `paired-servers.servers`, which `web.servers`, `--server <name>` and the Runs on menu read. The token is never returned. `notre servers remove` reverses it. Runs only when a person asked.',
+    'Pair a remote `notre serve` or a deployed Worker: redeem the one-time code its `notre web sign-in` printed for a token, or take the token it was deployed with (`token`, checked with one read before anything is saved), store the token through the secret store and record the server in `paired-servers.servers`, which `web.servers`, `--server <name>` and the Runs on menu read. The token is never returned. `notre servers remove` reverses it. Runs only when the person asked.',
   input: Schema.Struct({
     name: Bounded(80).annotate({ description: 'The name `--server <name>` and the Runs on menu use (letters, digits, dots, dashes, underscores).' }),
     url: ServerAddress,
@@ -183,7 +183,7 @@ export const serversRemove = defineOperation({
   asksAs: { does: 'removes a paired server', onlyWith: ['confirm'] },
   exposure: ['admin'],
   description:
-    'Remove a paired server and delete the token stored for it; what runs on that machine goes on. Destructive: without `confirm: true` it only says what it would remove. `servers.add` pairs it again. Runs only when a person asked.',
+    'Remove a paired server and delete the token stored for it; what runs on that machine goes on. Destructive: without `confirm: true` it only says what it would remove. `servers.add` pairs it again. Runs only when the person asked.',
   input: Schema.Struct({
     name: Bounded(80).annotate({ description: 'A paired server’s name, as web.servers lists it.' }),
     confirm: Schema.optionalKey(ConfirmOptIn).annotate({ description: 'Remove it. Omitted: a preview that changes nothing.' }),

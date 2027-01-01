@@ -29,7 +29,7 @@ export const publishFromCommand = {
   id: 'page.invites.publish',
   title: 'Share from here',
   description:
-    "Open Share on its Publish tab with the public page's range starting at this message: nothing is published until the person presses Publish. Run only when the person asked.",
+    "Open Share on its Publish tab with the public page's range starting at this message: nothing is published until the person presses Publish. Runs only when the person asked.",
   input: PageCommands.input(Schema.Struct({ threadId: Schema.NonEmptyString, messageId: Schema.NonEmptyString })),
   authority: 'human',
   requires: [shareLinksList.id],

@@ -103,7 +103,7 @@ export const promptsSave = defineOperation({
   id: 'prompts.save',
   kind: 'mutation',
   description:
-    'Save one reusable prompt snippet. Runs only when a person asked. Without `id` it creates a prompt, labelled from the first line of `text` unless `title` is given; with `id` it updates only when `expectedRevision` is the stored per-prompt revision, else nothing changes and the result is `conflict`. An update without `title` keeps the stored title. Past the prompt-count or total-character bound the result is `limit` and nothing changes. Returns the whole library so the caller does not need a second read.',
+    'Save one reusable prompt snippet. Runs only when the person asked. Without `id` it creates a prompt, labelled from the first line of `text` unless `title` is given; with `id` it updates only when `expectedRevision` is the stored per-prompt revision, else nothing changes and the result is `conflict`. An update without `title` keeps the stored title. Past the prompt-count or total-character bound the result is `limit` and nothing changes. Returns the whole library so the caller does not need a second read.',
   input: SaveInput,
   output: PromptMutation,
   error: InputOrStorageError,
@@ -113,7 +113,7 @@ export const promptsRemove = defineOperation({
   id: 'prompts.remove',
   kind: 'mutation',
   description:
-    'Delete one saved prompt snippet. Runs only when a person asked. It removes the prompt only when `expectedRevision` is the stored revision; otherwise the result is `conflict` and the prompt is kept. Irreversible: `confirm: true` is required. Returns the whole library.',
+    'Delete one saved prompt snippet. Runs only when the person asked. It removes the prompt only when `expectedRevision` is the stored revision; otherwise the result is `conflict` and the prompt is kept. Irreversible: `confirm: true` is required. Returns the whole library.',
   input: Schema.Struct({ id: PromptId, expectedRevision: PromptRevision, confirm: Schema.Literal(true) }),
   output: PromptMutation,
   error: PromptStorageFailure,

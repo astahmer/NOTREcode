@@ -274,7 +274,7 @@ export const browserDevTools = defineOperation({
     undo: 'nothing to undo in NOTREcode: look at the Browser panel of that thread',
   },
   description:
-    'Opens Chrome’s own DevTools on a tab of the thread browser, for as long as it is followed: which copy of its files to load, then what the page says to it. Runs only when a person opens them.',
+    'Opens Chrome’s own DevTools on a tab of the thread browser, for as long as it is followed: which copy of its files to load, then what the page says to it. Runs only when the person opens them.',
   input: Schema.Struct({
     threadId: Schema.NonEmptyString,
     tab: Schema.NonEmptyString,

@@ -215,7 +215,7 @@ export const clientsRename = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Name the browser or device making this call as this server lists it (the clients popover, the Clients panel, notre server clients), instead of what the client reports ("NOTREcode web"). Kept for its browser sign-in or paired device, so other tabs, a reconnect and a server restart keep it; a session on a server token keeps it until it closes (`kept: false`). `null` or an empty name goes back to what the client reports. Runs only when a person asked. @admin.',
+    'Name the browser or device making this call as this server lists it (the clients popover, the Clients panel, notre server clients), instead of what the client reports ("NOTREcode web"). Kept for its browser sign-in or paired device, so other tabs, a reconnect and a server restart keep it; a session on a server token keeps it until it closes (`kept: false`). `null` or an empty name goes back to what the client reports. Runs only when the person asked. @admin.',
   input: Schema.Struct({
     name: Schema.NullOr(Text(80)).annotate({ description: 'The new name, at most 80 characters; null or empty clears it.' }),
   }),

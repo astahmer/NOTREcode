@@ -104,7 +104,7 @@ export const secretsGrantsPropose = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Propose sharing one `secret:ALIAS` with one machine (its installation key, `did:key:…`, or `fleet:<worker>` for a fleet worker) for one run kind (`scope`: `fleet`, `bridge`, `agent`, a plugin id). The grant waits as `proposed` until a person who owns this installation approves it (`secrets.grants.approve`); proposing the same grant twice answers the existing one. Runs only when a person asked.',
+    'Propose sharing one `secret:ALIAS` with one machine (its installation key, `did:key:…`, or `fleet:<worker>` for a fleet worker) for one run kind (`scope`: `fleet`, `bridge`, `agent`, a plugin id). The grant waits as `proposed` until a person who owns this installation approves it (`secrets.grants.approve`); proposing the same grant twice answers the existing one. Runs only when the person asked.',
   input: Schema.Struct({
     secret: Alias,
     machine: Id,
@@ -127,7 +127,7 @@ export const secretsGrantsApprove = defineOperation({
     guests: 'refused',
   },
   description:
-    'Approve a proposed secret grant, so that machine may resolve that secret for runs of that kind. Human-only: the installation owner decides, and an agent is refused with the command the person runs. Runs only when a person asked.',
+    'Approve a proposed secret grant, so that machine may resolve that secret for runs of that kind. Human-only: the installation owner decides, and an agent is refused with the command the person runs. Runs only when the person asked.',
   input: Schema.Struct({ id: Id }),
   output: Schema.Struct({ grant: Grant }),
   error: SharingFailure,
@@ -144,7 +144,7 @@ export const secretsGrantsRevoke = defineOperation({
     guests: 'refused',
   },
   description:
-    'Revoke a secret grant: the machine can no longer resolve the secret, and the leases its running processes hold end, so those processes stop at their next lease check. Without `confirm: true` it answers what it would revoke and changes nothing. Human-only. Runs only when a person asked.',
+    'Revoke a secret grant: the machine can no longer resolve the secret, and the leases its running processes hold end, so those processes stop at their next lease check. Without `confirm: true` it answers what it would revoke and changes nothing. Human-only. Runs only when the person asked.',
   input: Schema.Struct({
     id: Id,
     confirm: Schema.optionalKey(
@@ -237,7 +237,7 @@ export const secretsRun = defineOperation({
   asksAs: 'runs a program with shared secrets',
   exposure: ['admin'],
   description:
-    'Run one program with secrets another machine shares with this one, as `op run` does: the values are resolved for this run from the owner installation at `owner` (its URL), held in memory, put in the program’s environment only, and masked in its stdout and stderr. Waits while the owner is unreachable (never a cached value); stops the program when its lease ends. Runs only when a person asked.',
+    'Run one program with secrets another machine shares with this one, as `op run` does: the values are resolved for this run from the owner installation at `owner` (its URL), held in memory, put in the program’s environment only, and masked in its stdout and stderr. Waits while the owner is unreachable (never a cached value); stops the program when its lease ends. Runs only when the person asked.',
   input: Schema.Struct({
     owner: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(500)),
     scope: Scope,
@@ -283,7 +283,7 @@ export const secretsStop = defineOperation({
   id: 'secrets.stop',
   kind: 'mutation',
   description:
-    'Stop all use of keys on this machine at once. It stays stopped across restarts, and only a person can end it, with the key holder’s own `resume` command. A request already sent finishes. Runs only when a person asked.',
+    'Stop all use of keys on this machine at once. It stays stopped across restarts, and only a person can end it, with the key holder’s own `resume` command. A request already sent finishes. Runs only when the person asked.',
   input: Schema.Struct({}),
   output: Schema.Struct({ stopped: Schema.Literal(true) }),
   error: KeyRequestRefused,

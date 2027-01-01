@@ -95,7 +95,7 @@ export const agentDelegate = defineOperation({
   id: 'agent.delegate',
   kind: 'mutation',
   description:
-    'Starts subagents: one thread and agent turn per task, in the background. A task carries the whole brief and may name its `agent`, `model` and `account`, so a start needs no trial turn, no accounts.useForThread and no mail after it. Returns at once; END YOUR TURN after calling it. You are woken with a message holding every subagent’s result (`wake: "all"`, default) or one message per subagent (`wake: "each"`). A batch reports when its last subagent ends: one you must react to sooner goes in a call of its own. `timeLimitMinutes` stops a subagent after that long; leave it out unless the work must not take longer. Check progress with agent.children. Runs only when the person or agent asked.',
+    'Starts subagents: one thread and agent turn per task, in the background. A task carries the whole brief and may name its `agent`, `model` and `account`, so a start needs no trial turn, no accounts.useForThread and no mail after it. Returns at once; END YOUR TURN after calling it. You are woken with a message holding every subagent’s result (`wake: "all"`, default) or one message per subagent (`wake: "each"`). A batch reports when its last subagent ends: one you must react to sooner goes in a call of its own. `timeLimitMinutes` stops a subagent after that long; leave it out unless the work must not take longer. Check progress with agent.children. Runs only when the person or an agent asked.',
   input: Schema.Struct({
     threadId: Schema.optionalKey(Schema.String).annotate({ description: 'The coordinator thread; defaults to the calling thread.' }),
     tasks: Schema.NonEmptyArray(DelegateTask)

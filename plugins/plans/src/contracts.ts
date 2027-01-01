@@ -369,7 +369,7 @@ export const plansStart = defineOperation({
   id: 'plans.start',
   kind: 'mutation',
   description:
-    'Starts a plan: an ordered list of steps, each an instruction (`do`) or declarative work (`run`) plus the condition that makes it done. It runs as a durable `plan.run`, so it survives a restart, waits for a person or an event without a process, and journals every round. `stepsFrom: "todos"` promotes the thread’s todo list instead of passing `plan`, one step per item. A plan approval is rare by design: an `Approval` condition MUST carry `reason` from destructive, production, money, secrets, permissions or requested-by-user — ask a person for those, or when a person asked to review, and decide everything else yourself; a plan whose Approval step names no reason is refused. Runs only when a person asked.',
+    'Starts a plan: an ordered list of steps, each an instruction (`do`) or declarative work (`run`) plus the condition that makes it done. It runs as a durable `plan.run`, so it survives a restart, waits for a person or an event without a process, and journals every round. `stepsFrom: "todos"` promotes the thread’s todo list instead of passing `plan`, one step per item. A plan approval is rare by design: an `Approval` condition MUST carry `reason` from destructive, production, money, secrets, permissions or requested-by-user — ask a person for those, or when a person asked to review, and decide everything else yourself; a plan whose Approval step names no reason is refused. Runs only when the person asked.',
   input: Schema.Struct({
     ...Target,
     plan: Schema.optionalKey(PlanDefinition).annotate({ description: 'The plan to run; omit it with `stepsFrom: "todos"`.' }),
@@ -424,7 +424,7 @@ export const plansList = defineOperation({
 export const plansPause = defineOperation({
   id: 'plans.pause',
   kind: 'mutation',
-  description: 'Pauses a running plan at its next activity boundary; `plans.resume` continues it from its journal. Runs only when a person asked.',
+  description: 'Pauses a running plan at its next activity boundary; `plans.resume` continues it from its journal. Runs only when the person asked.',
   input: Schema.Struct(Target),
   output: PlanSummary,
   error: PlansError,
@@ -434,7 +434,7 @@ export const plansResume = defineOperation({
   id: 'plans.resume',
   kind: 'mutation',
   description:
-    'Resumes a paused plan from its journal. Only a person may resume: a plan a budget, a stall or an interrupt stopped waits for the person who decided to stop it. Runs only when a person asked.',
+    'Resumes a paused plan from its journal. Only a person may resume: a plan a budget, a stall or an interrupt stopped waits for the person who decided to stop it. Runs only when the person asked.',
   input: Schema.Struct(Target),
   output: PlanSummary,
   error: PlansError,
@@ -443,7 +443,7 @@ export const plansResume = defineOperation({
 export const plansCancel = defineOperation({
   id: 'plans.cancel',
   kind: 'mutation',
-  description: 'Cancels a plan: a parked plan at once, a running one at its next activity boundary. Idempotent. Runs only when a person asked.',
+  description: 'Cancels a plan: a parked plan at once, a running one at its next activity boundary. Idempotent. Runs only when the person asked.',
   input: Schema.Struct({
     ...Target,
     reason: Schema.optionalKey(Schema.Trimmed.check(Schema.isMaxLength(500))).annotate({ description: 'Why the plan is being cancelled.' }),
@@ -456,7 +456,7 @@ export const plansExtend = defineOperation({
   id: 'plans.extend',
   kind: 'mutation',
   description:
-    'Continues the step a plan is parked on (`runs.signal` `plan.extend`): 1–32 rounds, never past 256. A step parks at its round cap, on a stall (rounds that produced nothing new), on a condition it cannot run (no declared checks, no judge model), after a person said no to its plan, which the next round asks again, when a crash hid whether one of its actions happened, which the next round runs again, and on an action it was refused, which a person does themselves: continuing counts it as done and goes on after it, and only a person may. Otherwise a person may extend any parked step; an agent only one it stalled or ran out of rounds on, with a justification. Runs only when a person asked or the plan’s last round calls for it.',
+    'Continues the step a plan is parked on (`runs.signal` `plan.extend`): 1–32 rounds, never past 256. A step parks at its round cap, on a stall (rounds that produced nothing new), on a condition it cannot run (no declared checks, no judge model), after a person said no to its plan, which the next round asks again, when a crash hid whether one of its actions happened, which the next round runs again, and on an action it was refused, which a person does themselves: continuing counts it as done and goes on after it, and only a person may. Otherwise a person may extend any parked step; an agent only one it stalled or ran out of rounds on, with a justification. Runs only when the person asked or the plan’s last round calls for it.',
   input: Schema.Struct({
     ...Target,
     rounds: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 32 })).annotate({ description: 'Number of additional rounds, from 1 to 32.' }),
@@ -471,7 +471,7 @@ export const plansApprove = defineOperation({
   kind: 'mutation',
   approval: true,
   description:
-    'Approves the person a plan step waits for and resumes the plan. `key` names the step whose plan approval to answer, when the plan has several; it defaults to the step waiting now. The approvers are the plan’s owner plus the participants the step names in `by`; the agent or run that did the step’s work can never approve it, and neither can an agent, bot or service. Recorded once per wait. Runs only when a person asked.',
+    'Approves the person a plan step waits for and resumes the plan. `key` names the step whose plan approval to answer, when the plan has several; it defaults to the step waiting now. The approvers are the plan’s owner plus the participants the step names in `by`; the agent or run that did the step’s work can never approve it, and neither can an agent, bot or service. Recorded once per wait. Runs only when the person asked.',
   input: Schema.Struct({
     ...Target,
     key: Schema.optionalKey(StepKey).annotate({ description: 'The step whose plan approval to answer; defaults to the step waiting now.' }),
@@ -491,7 +491,7 @@ export const plansReject = defineOperation({
   kind: 'mutation',
   approval: true,
   description:
-    'Rejects the person a plan step waits for, with the reason the approver gives. The step parks (`ApprovalMode` return): the plan records what was rejected and waits, instead of failing and losing the work; a later `plans.extend` runs a repair round and asks again. Same approvers as `plans.approve`. Runs only when a person asked.',
+    'Rejects the person a plan step waits for, with the reason the approver gives. The step parks (`ApprovalMode` return): the plan records what was rejected and waits, instead of failing and losing the work; a later `plans.extend` runs a repair round and asks again. Same approvers as `plans.approve`. Runs only when the person asked.',
   input: Schema.Struct({
     ...Target,
     key: Schema.optionalKey(StepKey).annotate({ description: 'The step whose plan approval to answer; defaults to the step waiting now.' }),

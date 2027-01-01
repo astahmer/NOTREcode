@@ -204,7 +204,7 @@ export const stopBackgroundCommand = {
   id: 'page.delegation.stopbackgroundcommand',
   title: 'Stop a background command',
   description:
-    'Stops the background command `id` of the thread `threadId` (`agent.stopBackgroundCommand`), as `delegation.threadBackgroundJobs` lists it. The turn and every other background command go on. Run only when the person asked.',
+    'Stops the background command `id` of the thread `threadId` (`agent.stopBackgroundCommand`), as `delegation.threadBackgroundJobs` lists it. The turn and every other background command go on. Runs only when the person asked.',
   input: PageCommands.input(Schema.Struct({ threadId: Schema.NonEmptyString, id: Schema.NonEmptyString })),
   authority: 'human',
   run: { _tag: 'Operation', operation: 'agent.stopBackgroundCommand', input: { threadId: '{input.threadId}', id: '{input.id}' } },

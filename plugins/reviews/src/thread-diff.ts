@@ -77,7 +77,7 @@ export const reviewsMarkViewed = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    "Marks files of a thread's changes as viewed (or not, with `viewed: false`) keyed by the hash of each file's hunks as `reviews.threadDiff` showed them (`hunkHash`). A file the agent changes again reads as not viewed. Runs only when a person asked.",
+    "Marks files of a thread's changes as viewed (or not, with `viewed: false`) keyed by the hash of each file's hunks as `reviews.threadDiff` showed them (`hunkHash`). A file the agent changes again reads as not viewed. Runs only when the person asked.",
   input: Schema.Struct({
     threadId: Schema.String.annotate({ description: 'The thread whose changes are reviewed.' }),
     files: Schema.Array(

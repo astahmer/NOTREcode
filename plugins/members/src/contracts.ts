@@ -170,7 +170,7 @@ export const orgsCreate = defineOperation({
   asksAs: 'creates an organization',
   exposure: ['admin'],
   description:
-    'Creates an organization and makes the caller its owner. The first one turns membership on: from then on threads, messages, agents and runs are refused to non-members. Only an installation owner or an owner of an existing organization may create one. Runs only when a person asked.',
+    'Creates an organization and makes the caller its owner. The first one turns membership on: from then on threads, messages, agents and runs are refused to non-members. Only an installation owner or an owner of an existing organization may create one. Runs only when the person asked.',
   input: Schema.Struct({ id: OrgId, name: Schema.optionalKey(Schema.String) }),
   output: Org,
   error: MembersFailure,
@@ -205,7 +205,7 @@ export const orgsRemove = defineOperation({
   asksAs: 'removes an organization',
   exposure: ['admin'],
   description:
-    'Removes an organization with its memberships, roles, projects and invitations. Owners only. Removing the last one turns membership off. Runs only when a person asked; needs `confirm: true`.',
+    'Removes an organization with its memberships, roles, projects and invitations. Owners only. Removing the last one turns membership off. Runs only when the person asked; needs `confirm: true`.',
   input: Schema.Struct({ org, confirm: Schema.Literal(true) }),
   output: Schema.Struct({ org: OrgId, removed: Schema.Boolean, enforced: Schema.Boolean }),
   error: MembersFailure,
@@ -217,7 +217,7 @@ export const orgsProjectsAdd = defineOperation({
   asksAs: 'puts a project under an organization',
   exposure: ['default'],
   description:
-    "Puts a project (the `project` of its threads) under an organization: its threads follow that organization's members and roles. A project belongs to one organization. Owners and admins only. Runs only when a person asked.",
+    "Puts a project (the `project` of its threads) under an organization: its threads follow that organization's members and roles. A project belongs to one organization. Owners and admins only. Runs only when the person asked.",
   input: Schema.Struct({ org, project: Schema.NonEmptyString }),
   output: OrgProject,
   error: MembersFailure,
@@ -229,7 +229,7 @@ export const orgsProjectsRemove = defineOperation({
   asksAs: 'takes a project out of an organization',
   exposure: ['default'],
   description:
-    'Takes a project out of an organization; its threads fall back to the default organization. Reversible with orgs.projects.add. Owners and admins only. Runs only when a person asked.',
+    'Takes a project out of an organization; its threads fall back to the default organization. Reversible with orgs.projects.add. Owners and admins only. Runs only when the person asked.',
   input: Schema.Struct({ org, project: Schema.NonEmptyString, confirm: Schema.Literal(true) }),
   output: Schema.Struct({ org: OrgId, project: Schema.String, removed: Schema.Boolean }),
   error: MembersFailure,
@@ -251,7 +251,7 @@ export const orgsRolesSet = defineOperation({
   asksAs: 'changes what a role allows',
   exposure: ['default'],
   description:
-    'Defines or replaces a custom role as a set of operation patterns (`messages.list`, `runs.*`, `*`). The built-in roles cannot be changed. Owners and admins only. Runs only when a person asked.',
+    'Defines or replaces a custom role as a set of operation patterns (`messages.list`, `runs.*`, `*`). The built-in roles cannot be changed. Owners and admins only. Runs only when the person asked.',
   input: Schema.Struct({ org, name: RoleName, operations: Schema.Array(OperationPattern).check(Schema.isMinLength(1)) }),
   output: Role,
   error: MembersFailure,
@@ -262,7 +262,7 @@ export const orgsRolesRemove = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Removes a custom role no member holds and no open invitation grants (the refusal names the invitation to revoke). Reversible with orgs.roles.set. Owners and admins only. Runs only when a person asked.',
+    'Removes a custom role no member holds and no open invitation grants (the refusal names the invitation to revoke). Reversible with orgs.roles.set. Owners and admins only. Runs only when the person asked.',
   input: Schema.Struct({ org, name: RoleName, confirm: Schema.Literal(true) }),
   output: Schema.Struct({ org: OrgId, name: Schema.String, removed: Schema.Boolean }),
   error: MembersFailure,
@@ -288,7 +288,7 @@ export const membersAdd = defineOperation({
   asksAs: 'adds a member',
   exposure: ['default'],
   description:
-    'Adds a participant (local person, server token, paired device, peer, agent) to an organization with a role, for the whole organization or one project. Owners and admins only; only an owner grants `owner`. Runs only when a person asked.',
+    'Adds a participant (local person, server token, paired device, peer, agent) to an organization with a role, for the whole organization or one project. Owners and admins only; only an owner grants `owner`. Runs only when the person asked.',
   input: Schema.Struct({
     org,
     participant,
@@ -307,7 +307,7 @@ export const membersUpdate = defineOperation({
   asksAs: 'changes the role of a member',
   exposure: ['default'],
   description:
-    "Changes a member's role. `reportsTo` sets who the member reports to (an organization-wide member of the same organization; a line that would close a cycle is refused). The last owner cannot be demoted; only an owner grants or takes `owner`. Live subscriptions the new role no longer allows end at once. Owners and admins only. Runs only when a person asked.",
+    "Changes a member's role. `reportsTo` sets who the member reports to (an organization-wide member of the same organization; a line that would close a cycle is refused). The last owner cannot be demoted; only an owner grants or takes `owner`. Live subscriptions the new role no longer allows end at once. Owners and admins only. Runs only when the person asked.",
   input: Schema.Struct({
     org,
     participant,
@@ -326,7 +326,7 @@ export const membersRemove = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    "Removes a member from an organization (or from one project). Their live subscriptions to the organization's threads end at once; once they belong to no organization or project, their browser sessions end and their passkeys stop signing in (never the installation owner's). The sole owner cannot be removed. Owners and admins, or the member themself. Runs only when a person asked; needs `confirm: true`.",
+    "Removes a member from an organization (or from one project). Their live subscriptions to the organization's threads end at once; once they belong to no organization or project, their browser sessions end and their passkeys stop signing in (never the installation owner's). The sole owner cannot be removed. Owners and admins, or the member themself. Runs only when the person asked; needs `confirm: true`.",
   input: Schema.Struct({ org, participant, project: Schema.optionalKey(Schema.String), confirm: Schema.Literal(true) }),
   output: Schema.Struct({ org: OrgId, participant: Schema.String, removed: Schema.Boolean }),
   error: MembersFailure,
@@ -338,7 +338,7 @@ export const membersInvite = defineOperation({
   asksAs: 'invites a member',
   exposure: ['default'],
   description:
-    'The way to invite a person onto this installation: mints an invitation to an organization, for one or more named projects (empty: the whole organization), single use by default (up to 10 uses), for a role (default friend). The web join route builds its link from this invitation; whoever accepts the code with members.accept, or joins through the web link, becomes a member with the invited role, and an access expiry when one is given. The code is shown once and stored hashed. Owners and admins only. Runs only when a person asked.',
+    'The way to invite a person onto this installation: mints an invitation to an organization, for one or more named projects (empty: the whole organization), single use by default (up to 10 uses), for a role (default friend). The web join route builds its link from this invitation; whoever accepts the code with members.accept, or joins through the web link, becomes a member with the invited role, and an access expiry when one is given. The code is shown once and stored hashed. Owners and admins only. Runs only when the person asked.',
   input: Schema.Struct({
     org,
     role: Schema.optionalKey(RoleName).annotate({
@@ -418,7 +418,7 @@ export const membersUninvite = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Stops an invitation; with removeJoined also removes the people who joined through it (their web sessions end with web.participantRevoke). Owners and admins only. Runs only when a person asked.',
+    'Stops an invitation; with removeJoined also removes the people who joined through it (their web sessions end with web.participantRevoke). Owners and admins only. Runs only when the person asked.',
   input: Schema.Struct({ id: Schema.NonEmptyString, confirm: Schema.Literal(true), removeJoined: Schema.optionalKey(Schema.Boolean) }),
   output: Schema.Struct({ invitation: Invitation, removed: Schema.Int }),
   error: MembersFailure,
@@ -428,7 +428,7 @@ export const membersAccept = defineOperation({
   id: 'members.accept',
   kind: 'mutation',
   exposure: ['default'],
-  description: 'Accepts an invitation code: the caller becomes a member with the invited role. Runs only when a person asked.',
+  description: 'Accepts an invitation code: the caller becomes a member with the invited role. Runs only when the person asked.',
   input: Schema.Struct({ code: Schema.NonEmptyString, name: Schema.optionalKey(Schema.String) }),
   output: Membership,
   error: MembersFailure,
@@ -516,7 +516,7 @@ export const orgsJoinPolicySet = defineOperation({
   asksAs: 'changes who may join',
   exposure: ['admin'],
   description:
-    'Sets how an organization lets people in. `open` lets anyone who asks in with no decision, so it is an owner or admin call. Runs only when a person asked.',
+    'Sets how an organization lets people in. `open` lets anyone who asks in with no decision, so it is an owner or admin call. Runs only when the person asked.',
   input: Schema.Struct({ org, policy: joinPolicy }),
   output: Schema.Struct({ org: OrgId, policy: JoinPolicy }),
   error: MembersFailure,
@@ -543,7 +543,7 @@ export const orgsHiringSet = defineOperation({
   asksAs: 'changes who may add agents',
   exposure: ['admin'],
   description:
-    'Sets who hires agents into an organization. `approval` makes every agent an admin hires wait for an owner’s members.decide. Owners only. Runs only when a person asked.',
+    'Sets who hires agents into an organization. `approval` makes every agent an admin hires wait for an owner’s members.decide. Owners only. Runs only when the person asked.',
   input: Schema.Struct({ org, policy: hiringPolicy }),
   output: Schema.Struct({ org: OrgId, policy: HiringPolicy }),
   error: MembersFailure,
@@ -558,7 +558,7 @@ export const membersRequest = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Asks to join an organization as the caller: `request` (the default policy) files a signed request an owner or admin answers, `open` admits at once, `invite` refuses and names the invitation instead. Asking twice answers the same pending request, and a member asks for nothing. Reachable from a paired device and from a peer installation over the federation allowlist, which is how a teammate joins a team. Runs only when a person asked.',
+    'Asks to join an organization as the caller: `request` (the default policy) files a signed request an owner or admin answers, `open` admits at once, `invite` refuses and names the invitation instead. Asking twice answers the same pending request, and a member asks for nothing. Reachable from a paired device and from a peer installation over the federation allowlist, which is how a teammate joins a team. Runs only when the person asked.',
   input: Schema.Struct({
     org,
     note: Schema.optionalKey(requestNote),
@@ -603,7 +603,7 @@ export const membersWithdraw = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Withdraws a request to join: the asker cancels their own, an owner or admin of the organization withdraws one nobody should decide. A withdrawn request is never decided, and asking again files a new one. Runs only when a person asked.',
+    'Withdraws a request to join: the asker cancels their own, an owner or admin of the organization withdraws one nobody should decide. A withdrawn request is never decided, and asking again files a new one. Runs only when the person asked.',
   input: Schema.Struct({
     request: Schema.NonEmptyString.annotate({ description: 'The request id, as members.requests lists it.' }),
     confirm: Schema.Literal(true),
@@ -618,7 +618,7 @@ export const membersHire = defineOperation({
   asksAs: 'adds an agent as a member',
   exposure: ['default'],
   description:
-    'Hires an agent participant into an organization with a role: an owner, or any admin while hiring is `open`, adds it at once; under `approval` an admin’s hire is a pending request an owner answers with members.decide. Hiring the same agent twice answers the same pending request. Owners and admins only. Runs only when a person asked.',
+    'Hires an agent participant into an organization with a role: an owner, or any admin while hiring is `open`, adds it at once; under `approval` an admin’s hire is a pending request an owner answers with members.decide. Hiring the same agent twice answers the same pending request. Owners and admins only. Runs only when the person asked.',
   input: Schema.Struct({
     org,
     participant,
@@ -652,7 +652,7 @@ export const orgsRulesSet = defineOperation({
   asksAs: 'shares the threads of a project',
   exposure: ['default'],
   description:
-    'Shares every new thread of a project with an organization: viewer (read) or commenter (read and comment), never more. Applies to new threads only, never to existing ones; each new thread can still be kept private. An owner or admin of the organization the project belongs to, never an agent. Runs only when a person asked; needs `confirm: true`.',
+    'Shares every new thread of a project with an organization: viewer (read) or commenter (read and comment), never more. Applies to new threads only, never to existing ones; each new thread can still be kept private. An owner or admin of the organization the project belongs to, never an agent. Runs only when the person asked; needs `confirm: true`.',
   input: Schema.Struct({
     org: OrgId.annotate({ description: 'The organization whose members get access (see orgs.list).' }),
     project: ruleProject,
@@ -668,7 +668,7 @@ export const orgsRulesRemove = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Stops sharing new threads of a project with an organization. Threads already shared keep their access; unshare them one by one. Same callers as orgs.rules.set. Runs only when a person asked.',
+    'Stops sharing new threads of a project with an organization. Threads already shared keep their access; unshare them one by one. Same callers as orgs.rules.set. Runs only when the person asked.',
   input: Schema.Struct({ org: OrgId.annotate({ description: 'The organization the rule shares with.' }), project: ruleProject, confirm: Schema.Literal(true) }),
   output: Schema.Struct({ org: OrgId, project: Schema.String, removed: Schema.Boolean }),
   error: MembersFailure,
@@ -679,7 +679,7 @@ export const threadsKeepPrivate = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    "Keeps a thread private: removes the grants its project's rules added and makes it private, and remembers the choice so the rules are never applied to it again. The thread's creator, holders of `manage`, owners and admins, never an agent. Runs only when a person asked.",
+    "Keeps a thread private: removes the grants its project's rules added and makes it private, and remembers the choice so the rules are never applied to it again. The thread's creator, holders of `manage`, owners and admins, never an agent. Runs only when the person asked.",
   input: Schema.Struct({ thread }),
   output: ThreadAccess,
   error: MembersFailure,
@@ -691,7 +691,7 @@ export const threadsShare = defineOperation({
   asksAs: 'shares a thread',
   exposure: ['default'],
   description:
-    "Without `with`: makes a thread shared, so every member of its organization gets what their role allows. With `with`: grants one participant explicit rights on it (default read and queue), also a non-member. With `until`: the share and the capability behind it stop standing at that instant, at most seven days ahead. The thread's creator, holders of `manage`, owners and admins. Runs only when a person asked.",
+    "Without `with`: makes a thread shared, so every member of its organization gets what their role allows. With `with`: grants one participant explicit rights on it (default read and queue), also a non-member. With `until`: the share and the capability behind it stop standing at that instant, at most seven days ahead. The thread's creator, holders of `manage`, owners and admins. Runs only when the person asked.",
   input: Schema.Struct({
     thread,
     with: Schema.optionalKey(Schema.NonEmptyString),
@@ -707,7 +707,7 @@ export const threadsUnshare = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    "Without `with`: makes a thread private: only its creator, owners, admins and explicit grants keep access, and other members' live subscriptions end. With `with`: removes that participant's grant. Same callers as threads.share. Runs only when a person asked.",
+    "Without `with`: makes a thread private: only its creator, owners, admins and explicit grants keep access, and other members' live subscriptions end. With `with`: removes that participant's grant. Same callers as threads.share. Runs only when the person asked.",
   input: Schema.Struct({ thread, with: Schema.optionalKey(Schema.NonEmptyString) }),
   output: ThreadAccess,
   error: MembersFailure,
@@ -718,7 +718,7 @@ export const threadsApprovalsSet = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    "Sets who must approve an agent's workspace change (a file edit, a command) in a turn someone other than the thread's sharer started: `everyone` (every other person's turn asks; the default unless `members.defaultApprovals` says otherwise), `by-role` (it asks unless that person may approve on the thread) or `nobody`. The sharer's own turns never ask for this. A person who manages the thread decides, never an agent. Runs only when a person asked.",
+    "Sets who must approve an agent's workspace change (a file edit, a command) in a turn someone other than the thread's sharer started: `everyone` (every other person's turn asks; the default unless `members.defaultApprovals` says otherwise), `by-role` (it asks unless that person may approve on the thread) or `nobody`. The sharer's own turns never ask for this. A person who manages the thread decides, never an agent. Runs only when the person asked.",
   input: Schema.Struct({
     thread,
     policy: ApprovalPolicy.annotate({

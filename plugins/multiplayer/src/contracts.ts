@@ -191,7 +191,7 @@ export const multiplayerRevoke = defineOperation({
   exposure: ['ui'],
   callsOthersById: true,
   description:
-    'Revoke one row of multiplayer.exposure through the plugin that owns it: a public page (shareLinks.revoke), an invitation (invites.revoke), one guest of a link for anyone (invites.removeGuest: that guest alone, the link stays live), one guest of a named invitation (invites.revoke: the whole invitation), a person share (threads.unshare), a project rule (orgs.rules.remove) or the public URL (tunnel.stop, its starter or the installation owner only). Each checks its own rights. Runs only when a person asked.',
+    'Revoke one row of multiplayer.exposure through the plugin that owns it: a public page (shareLinks.revoke), an invitation (invites.revoke), one guest of a link for anyone (invites.removeGuest: that guest alone, the link stays live), one guest of a named invitation (invites.revoke: the whole invitation), a person share (threads.unshare), a project rule (orgs.rules.remove) or the public URL (tunnel.stop, its starter or the installation owner only). Each checks its own rights. Runs only when the person asked.',
   input: Schema.Struct({
     kind: ExposureKind,
     id: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(300)).annotate({ description: 'The row id, as multiplayer.exposure lists it.' }),
@@ -209,7 +209,7 @@ export const multiplayerRevokeAll = defineOperation({
   exposure: ['ui'],
   callsOthersById: true,
   description:
-    'Revoke every public page, invitation (with its guests), person share and public URL: `mine` (default) what the caller shared, `everything` what anyone shared (the installation owner only). Without `confirm` it only lists what it would revoke; with `confirm: true` it revokes each through its owning plugin and returns what it revoked and what failed. Project rules are team policy and stay; remove one with multiplayer.revoke. Runs only when a person asked.',
+    'Revoke every public page, invitation (with its guests), person share and public URL: `mine` (default) what the caller shared, `everything` what anyone shared (the installation owner only). Without `confirm` it only lists what it would revoke; with `confirm: true` it revokes each through its owning plugin and returns what it revoked and what failed. Project rules are team policy and stay; remove one with multiplayer.revoke. Runs only when the person asked.',
   input: Schema.Struct({
     scope: Schema.optionalKey(RevokeScope).annotate({
       description: '`mine` (default): what you shared. `everything`: what anyone shared; installation owner only.',

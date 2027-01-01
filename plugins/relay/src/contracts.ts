@@ -145,7 +145,7 @@ export const devicesRevoke = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Revoke one paired device: its token and key are refused from the next handshake or call, and its open relay sessions close. Runs only when a person asked; `confirm: true` is required. Pair again to restore access.',
+    'Revoke one paired device: its token and key are refused from the next handshake or call, and its open relay sessions close. Runs only when the person asked; `confirm: true` is required. Pair again to restore access.',
   input: Schema.Struct({ id: Schema.String, confirm: Schema.Literal(true) }),
   output: Device,
   error: RelayFailure,
@@ -156,7 +156,7 @@ export const devicesTrust = defineOperation({
   kind: 'mutation',
   ownerOnly: true,
   description:
-    'Name a paired device as this installation owner’s own (`owner: true`), or take that standing back (`owner: false`): an owner device acts as the owner — it reaches every operation the server serves, reveals secrets, sets approval modes and saves profiles — and is listed as such by devices.list. Runs only when a person asked, from the owner’s own credential: a device can never name itself, and the transport refuses every non-owner credential. Both directions take effect on the device’s next call, which asks it to reconnect. `owner: true` needs a confirmed device (compare its match code first).',
+    'Name a paired device as this installation owner’s own (`owner: true`), or take that standing back (`owner: false`): an owner device acts as the owner — it reaches every operation the server serves, reveals secrets, sets approval modes and saves profiles — and is listed as such by devices.list. Runs only when the person asked, from the owner’s own credential: a device can never name itself, and the transport refuses every non-owner credential. Both directions take effect on the device’s next call, which asks it to reconnect. `owner: true` needs a confirmed device (compare its match code first).',
   input: Schema.Struct({ id: Schema.String, owner: Schema.Boolean, confirm: Schema.Literal(true) }),
   output: Device,
   error: RelayFailure,
@@ -169,7 +169,7 @@ export const devicesConfirm = defineOperation({
   exposure: ['admin'],
   approval: true,
   description:
-    "Confirm the match code the phone and this installation both showed when it paired, so the device it belongs to starts reaching this installation. Runs only when a person asked, after comparing the two screens: a device paired with `confirm: true` is refused until then. The code is derived from the session handshake and never stored, so the installation re-reads it from the device's next attempt; `notre devices list` prints it. `code` is Crockford base32, 8 characters (`XXXX-XXXX`); its dash, spaces and case do not matter.",
+    "Confirm the match code the phone and this installation both showed when it paired, so the device it belongs to starts reaching this installation. Runs only when the person asked, after comparing the two screens: a device paired with `confirm: true` is refused until then. The code is derived from the session handshake and never stored, so the installation re-reads it from the device's next attempt; `notre devices list` prints it. `code` is Crockford base32, 8 characters (`XXXX-XXXX`); its dash, spaces and case do not matter.",
   input: Schema.Struct({ id: Schema.String, code: Schema.String.check(Schema.isMinLength(1)) }),
   output: Device,
   error: RelayFailure,
@@ -242,7 +242,7 @@ export const relayPair = defineOperation({
   asksAs: 'pairs with another installation',
   exposure: ['admin'],
   description:
-    'Pair this installation with another one through its relay, from a link `devices.pair { peer: true }` minted there. Runs only when a person asked. This installation proves its own did:key (no new key), so the other installation lists it as a device and can revoke it; federation calls to that installation then travel end-to-end encrypted through the relay, with no public URL on either side.',
+    'Pair this installation with another one through its relay, from a link `devices.pair { peer: true }` minted there. Runs only when the person asked. This installation proves its own did:key (no new key), so the other installation lists it as a device and can revoke it; federation calls to that installation then travel end-to-end encrypted through the relay, with no public URL on either side.',
   input: Schema.Struct({ link: Schema.NonEmptyString, name: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(80))) }),
   output: RelayPeer,
   error: RelayFailure,
@@ -296,7 +296,7 @@ export const devicesRevokeInvited = defineOperation({
   id: 'devices.revokeInvited',
   kind: 'mutation',
   description:
-    'Internal: revokes the relay devices bound to this invitation (only those of `guest` when given) and drops its unused pairing links. Returns the devices it revoked. Runs only when a person revokes the invitation or one of its guests.',
+    'Internal: revokes the relay devices bound to this invitation (only those of `guest` when given) and drops its unused pairing links. Returns the devices it revoked. Runs only when the person revokes the invitation or one of its guests.',
   input: Schema.Struct({ invite: Schema.String, guest: Schema.optionalKey(Schema.String) }),
   output: Schema.Struct({ devices: Schema.Array(Device), pairings: Schema.Int }),
   error: RelayFailure,
@@ -332,7 +332,7 @@ export const devicesAskThread = defineOperation({
   id: 'devices.askThread',
   kind: 'mutation',
   description:
-    'Internal: opens this thread to phones asking through the relay (remembering who opened it) and returns its relay link, or closes it again. Closing is idempotent. Runs only when a person opens or closes a thread to requests in Share.',
+    'Internal: opens this thread to phones asking through the relay (remembering who opened it) and returns its relay link, or closes it again. Closing is idempotent. Runs only when the person opens or closes a thread to requests in Share.',
   input: Schema.Struct({ thread: Schema.String, by: Schema.String, open: Schema.Boolean }),
   output: Schema.Struct({ thread: Schema.String, open: Schema.Boolean, link: Schema.NullOr(Schema.String) }),
   error: RelayFailure,
@@ -368,7 +368,7 @@ export const devicesAskDecide = defineOperation({
   id: 'devices.askDecide',
   kind: 'mutation',
   description:
-    'Internal: approves a waiting relay phone request as an invitation guest, or denies it. Returns the request as it ends. Runs only when a person answered that request.',
+    'Internal: approves a waiting relay phone request as an invitation guest, or denies it. Returns the request as it ends. Runs only when the person answered that request.',
   input: Schema.Union([
     Schema.TaggedStruct('Approve', {
       id: Schema.String,

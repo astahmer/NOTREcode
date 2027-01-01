@@ -108,7 +108,7 @@ export const reviewPageCommands = [
     id: 'page.reviews.accept',
     title: 'Accept the review',
     description:
-      "Accepts the review `reviewId` (`reviews.list` lists the focused thread's), as the review card's Accept button does: its changes land. Run only when a person asked.",
+      "Accepts the review `reviewId` (`reviews.list` lists the focused thread's), as the review card's Accept button does: its changes land. Runs only when the person asked.",
     input: PageCommands.input(ReviewIdInput),
     authority: 'human',
     needsThread: true,
@@ -121,7 +121,7 @@ export const reviewPageCommands = [
     id: 'page.reviews.requestchanges',
     title: 'Request changes on the review',
     description:
-      "Sends the review `reviewId` back with `text` and its undelivered line comments, as the review card's Request changes button does. Needs text or a comment. Run only when a person asked.",
+      "Sends the review `reviewId` back with `text` and its undelivered line comments, as the review card's Request changes button does. Needs text or a comment. Runs only when the person asked.",
     input: PageCommands.input(Schema.Struct({ ...ReviewIdInput.fields, text: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(8000))) })),
     authority: 'human',
     needsThread: true,
@@ -134,7 +134,7 @@ export const reviewPageCommands = [
     id: 'page.reviews.reject',
     title: 'Reject the review',
     description:
-      "Rejects the review `reviewId`, as the review card's Reject button does: its changes do not land, with `reason` if given. Run only when a person asked.",
+      "Rejects the review `reviewId`, as the review card's Reject button does: its changes do not land, with `reason` if given. Runs only when the person asked.",
     input: PageCommands.input(Schema.Struct({ ...ReviewIdInput.fields, reason: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(2000))) })),
     authority: 'human',
     destructive: true,

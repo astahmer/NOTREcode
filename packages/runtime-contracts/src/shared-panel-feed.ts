@@ -198,7 +198,7 @@ export const sharedPanelsSet = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Set or remove keys of one shared panel, all of them or none. Runs only when a person uses the panel, or an agent where the kind lets anyone write. A client sends one call at a time to a panel, and sends one whose answer was lost again, unchanged, before the next. The same call sent again changes nothing and is answered with the entries as they are now; one with a lower count than the last is refused as `late`. A change that gave way to a newer one answers `saved: false` with the newer entry. With `together`, one change that gives way keeps every change of the call from being saved. Where a kind keeps values per person, a person writes their own as `me/<name>` and the answer names them as stored, `person/<id>/<name>`; nobody writes those of another person.',
+    'Set or remove keys of one shared panel, all of them or none. Runs only when the person uses the panel, or an agent where the kind lets anyone write. A client sends one call at a time to a panel, and sends one whose answer was lost again, unchanged, before the next. The same call sent again changes nothing and is answered with the entries as they are now; one with a lower count than the last is refused as `late`. A change that gave way to a newer one answers `saved: false` with the newer entry. With `together`, one change that gives way keeps every change of the call from being saved. Where a kind keeps values per person, a person writes their own as `me/<name>` and the answer names them as stored, `person/<id>/<name>`; nobody writes those of another person.',
   input: Schema.Struct({
     ...panelOwnerFields,
     kind: PanelKind,
@@ -247,7 +247,7 @@ export const sharedPanelsShow = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Say where this view is in a shared panel it looks at with `sharedPanels.look` and the same `session`, for the others who look at it. Nothing is stored: it goes when that look ends. Who you are comes from your sign-in, never from the call; somebody who hides where they are, or is invisible, is shown to nobody. Held to ten a second per view, the latest always sent. Runs only when a person moves in the panel.',
+    'Say where this view is in a shared panel it looks at with `sharedPanels.look` and the same `session`, for the others who look at it. Nothing is stored: it goes when that look ends. Who you are comes from your sign-in, never from the call; somebody who hides where they are, or is invisible, is shown to nobody. Held to ten a second per view, the latest always sent. Runs only when the person moves in the panel.',
   input: Schema.Struct({ ...panelOwnerFields, kind: PanelKind, id: PanelId, session: PanelSession, at: Schema.NullOr(PanelPlace) }).check(oneOwner),
   output: Schema.Struct({ shown: Schema.Boolean.annotate({ description: 'False when the others do not see you: you hide where you are.' }) }),
   error: Schema.Union([SharedPanelRefused, SharedPanelFailure]),

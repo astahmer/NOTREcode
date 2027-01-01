@@ -25,7 +25,7 @@ export const prCockpitPullRequestsWriteReview = defineOperation({
   },
   exposure: ['ui'],
   description:
-    'Writes to a pull request’s review for the PR Cockpit panels, as the signed-in person: posts a comment or a reply, edits their comment, resolves or reopens a thread, adds or removes a reaction, requests or removes a reviewer, or submits a review (comment, approve, request changes) with its inline comments, pinned to the head commit the person reviewed (refused when the head moved). Says when a reply went into a review the person never submitted on the forge, and when the forge did not confirm a write. Checks the viewer’s permissions on a fresh read first; afterwards clears the shared answers about it and tells every open panel to read again. Other people see what it writes. Runs only when a person asked, from a PR Cockpit panel; never an agent tool.',
+    'Writes to a pull request’s review for the PR Cockpit panels, as the signed-in person: posts a comment or a reply, edits their comment, resolves or reopens a thread, adds or removes a reaction, requests or removes a reviewer, or submits a review (comment, approve, request changes) with its inline comments, pinned to the head commit the person reviewed (refused when the head moved). Says when a reply went into a review the person never submitted on the forge, and when the forge did not confirm a write. Checks the viewer’s permissions on a fresh read first; afterwards clears the shared answers about it and tells every open panel to read again. Other people see what it writes. Runs only when the person asked, from a PR Cockpit panel; never an agent tool.',
   input: WritePullRequestReviewInput,
   output: PullRequestReviewOutput,
 })

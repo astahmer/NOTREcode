@@ -51,7 +51,7 @@ export const eventsRecent = defineOperation({
 export const eventsPublish = defineOperation({
   id: 'events.publish',
   kind: 'mutation',
-  description: 'Publish an event to `events.watch` subscribers (triggers, MCP resource subscribers). Runs only when a person or a plugin asked.',
+  description: 'Publish an event to `events.watch` subscribers (triggers, MCP resource subscribers). Runs only when the person or a plugin asked.',
   input: Schema.Struct({
     source: Schema.NonEmptyString,
     type: Schema.NonEmptyString,

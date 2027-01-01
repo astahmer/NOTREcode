@@ -17,7 +17,7 @@ export const remindCommand = {
   id: 'page.triggers.remind',
   title: 'Remind me about this thread',
   description:
-    "Wakes the focused thread after 30 minutes, 2 hours or a day (`wake.me` on a timer); the reminder shows in the thread's triggers above the composer and in its context card. Run only when the person asked.",
+    "Wakes the focused thread after 30 minutes, 2 hours or a day (`wake.me` on a timer); the reminder shows in the thread's triggers above the composer and in its context card. Runs only when the person asked.",
   input: PageCommands.input(Schema.Struct({ after: RemindAfter })),
   authority: 'human',
   needsThread: true,
@@ -41,7 +41,7 @@ export const runTriggerCommand = {
   id: 'page.triggers.run',
   title: 'Run a trigger now',
   description:
-    'Runs the trigger `triggerId` now (`triggers.runNow`) with a test event, through the same filter, dedup, rate limit and loop checks, and keeps it armed. Run only when the person asked.',
+    'Runs the trigger `triggerId` now (`triggers.runNow`) with a test event, through the same filter, dedup, rate limit and loop checks, and keeps it armed. Runs only when the person asked.',
   input: PageCommands.input(TriggerIdInput),
   authority: 'human',
   run: { _tag: 'Operation', operation: 'triggers.runNow', input: { id: '{input.triggerId}', summary: 'run now from the thread' } },
@@ -54,7 +54,7 @@ export const cancelTriggerCommand = {
   id: 'page.triggers.cancel',
   title: 'Disable a trigger',
   description:
-    'Disables the trigger `triggerId` (`triggers.disable`) without deleting it or its history; `triggers.enable` enables it again. Run only when the person asked.',
+    'Disables the trigger `triggerId` (`triggers.disable`) without deleting it or its history; `triggers.enable` enables it again. Runs only when the person asked.',
   input: PageCommands.input(TriggerIdInput),
   authority: 'human',
   run: { _tag: 'Operation', operation: 'triggers.disable', input: { id: '{input.triggerId}' } },

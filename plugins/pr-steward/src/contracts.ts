@@ -120,7 +120,7 @@ export const prStewardWatch = defineOperation({
   kind: 'mutation',
   asksAs: 'follows a pull request and keeps its branch updated',
   description:
-    'Starts stewarding a GitHub pull request for a thread: a github.pr trigger (and a webhook trigger with `webhookSecret`) checks it; on new review feedback or failing CI it wakes the thread’s agent with the context, keeps the branch updated, and summarizes the status. `also` starts a steward for each more repository’s pull request in the same call, so a project that spans repositories is watched in one action. It never merges: prSteward.merge is a person’s call. Idempotent per pull request; watching again resumes a stopped steward. Runs only when a person asked.',
+    'Starts stewarding a GitHub pull request for a thread: a github.pr trigger (and a webhook trigger with `webhookSecret`) checks it; on new review feedback or failing CI it wakes the thread’s agent with the context, keeps the branch updated, and summarizes the status. `also` starts a steward for each more repository’s pull request in the same call, so a project that spans repositories is watched in one action. It never merges: prSteward.merge is a person’s call. Idempotent per pull request; watching again resumes a stopped steward. Runs only when the person asked.',
   input: Schema.Struct({
     ...StewardConfig.fields,
     /** More repositories of the same project: one steward each, under the same thread and options. */
@@ -134,7 +134,7 @@ export const prStewardCheck = defineOperation({
   id: 'prSteward.check',
   kind: 'mutation',
   description:
-    'Reads the pull request now (gh pr view) and acts on what changed since the last check: wakes the agent, updates the branch, stops once merged or closed. The steward’s triggers call it; call it to check without waiting. Runs only when a person or a trigger asked.',
+    'Reads the pull request now (gh pr view) and acts on what changed since the last check: wakes the agent, updates the branch, stops once merged or closed. The steward’s triggers call it; call it to check without waiting. Runs only when the person or a trigger asked.',
   input: Schema.Struct({
     ...Id.fields,
     threadId: Schema.optionalKey(Schema.NonEmptyString).annotate({
@@ -166,7 +166,7 @@ export const prStewardList = defineOperation({
 export const prStewardStop = defineOperation({
   id: 'prSteward.stop',
   kind: 'mutation',
-  description: 'Stops stewarding a pull request: its triggers are disabled, history stays; prSteward.watch resumes it. Runs only when a person asked.',
+  description: 'Stops stewarding a pull request: its triggers are disabled, history stays; prSteward.watch resumes it. Runs only when the person asked.',
   input: Id,
   output: StewardStatus,
   error: StewardError,
@@ -180,7 +180,7 @@ export const prStewardMerge = defineOperation({
     undo: 'revert the merge commit on the forge',
   },
   description:
-    'Merges the pull request with gh, as a person’s explicit decision: requires `approved: true`, refuses any caller that is not a person (triggers and other agents never merge; the owner’s own agent in full access merges and the owner is told) and a pull request that is not open. Runs only when a person asked.',
+    'Merges the pull request with gh, as a person’s explicit decision: requires `approved: true`, refuses any caller that is not a person (triggers and other agents never merge; the owner’s own agent in full access merges and the owner is told) and a pull request that is not open. Runs only when the person asked.',
   input: Schema.Struct({
     ...Id.fields,
     approved: ConfirmOptIn.annotate({ description: 'Required: the person merging confirms it.' }),

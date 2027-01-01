@@ -348,7 +348,7 @@ export const accountsGuardHookTrust = defineOperation({
   id: 'accounts.guardHook.trust',
   kind: 'mutation',
   description:
-    "Trusts notrecode's guard hook in a Codex account's home, through Codex's own app-server (it writes `hooks.state` in that home's config.toml), so the account's turns run with the shell guard on. Runs only when a person at this installation asked, by their own call.",
+    "Trusts notrecode's guard hook in a Codex account's home, through Codex's own app-server (it writes `hooks.state` in that home's config.toml), so the account's turns run with the shell guard on. Runs only when the person at this installation asked, by their own call.",
   input: Schema.Struct({ account: accountField }),
   output: GuardHookAnswer,
   error: GuardHookError,
@@ -358,7 +358,7 @@ export const accountsGuardHookRevoke = defineOperation({
   id: 'accounts.guardHook.revoke',
   kind: 'mutation',
   description:
-    "Revokes the trust a Codex account's home gives notrecode's guard hook, removing only the entries trusted for notrecode's current hook command; the account's turns then run with the shell guard off. Requires confirm: true. Runs only when a person at this installation asked, by their own call.",
+    "Revokes the trust a Codex account's home gives notrecode's guard hook, removing only the entries trusted for notrecode's current hook command; the account's turns then run with the shell guard off. Requires confirm: true. Runs only when the person at this installation asked, by their own call.",
   input: Schema.Struct({ account: accountField, confirm: Schema.Literal(true) }),
   output: GuardHookAnswer,
   error: GuardHookError,

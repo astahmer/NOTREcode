@@ -153,7 +153,7 @@ export const sessionsEnable = defineOperation({
   callsOthersById: archiveReads,
   exposure: ['admin'],
   description:
-    "Enables (or with `enabled: false` disables and removes) one archive source. Another tool's session folder is never read until its source is enabled. Runs only when a person asked.",
+    "Enables (or with `enabled: false` disables and removes) one archive source. Another tool's session folder is never read until its source is enabled. Runs only when the person asked.",
   input: Schema.Struct({ source: SessionSource, enabled: Schema.Boolean }),
   output: SourceStatus,
   error: SessionsStorageFailure,
@@ -164,7 +164,7 @@ export const sessionsIndex = defineOperation({
   kind: 'mutation',
   callsOthersById: archiveReads,
   description:
-    'Brings the session search index up to date with the enabled sources: only files whose modification time or size changed are read again; `rebuild: true` drops the index and reads everything (the raw files are the source of truth). Interactive searches run ahead of it. Reads local files only. Runs only when a person asked.',
+    'Brings the session search index up to date with the enabled sources: only files whose modification time or size changed are read again; `rebuild: true` drops the index and reads everything (the raw files are the source of truth). Interactive searches run ahead of it. Reads local files only. Runs only when the person asked.',
   input: Schema.Struct({ source: Schema.optionalKey(SessionSource), rebuild: Schema.optionalKey(Schema.Boolean) }),
   output: IndexReport,
   error: SessionsStorageFailure,
@@ -218,7 +218,7 @@ export const sessionsImport = defineOperation({
   callsOthersById: archiveImports,
   exposure: ['admin'],
   description:
-    'Imports an external session (Claude Code, Codex, opencode, pi) as a notrecode thread through threads.import: user and assistant text, tool calls and results as typed parts, redacted, tool output clipped at 32 000 characters, the original timestamps. Importing the same session again returns the thread it made, unless `again: true`. The raw file is not changed. Runs only when a person asked.',
+    'Imports an external session (Claude Code, Codex, opencode, pi) as a notrecode thread through threads.import: user and assistant text, tool calls and results as typed parts, redacted, tool output clipped at 32 000 characters, the original timestamps. Importing the same session again returns the thread it made, unless `again: true`. The raw file is not changed. Runs only when the person asked.',
   input: Schema.Struct({
     id: Schema.String,
     again: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Import a second copy even when this session was already imported.' }),
@@ -233,7 +233,7 @@ export const sessionsImportRecent = defineOperation({
   callsOthersById: archiveImports,
   exposure: ['admin'],
   description:
-    'Imports the newest sessions of other tools that were never imported as threads, newest file first, reading only the files it needs (an indexed unchanged file is known from its row) instead of indexing the whole archive. Runs only when a person asked.',
+    'Imports the newest sessions of other tools that were never imported as threads, newest file first, reading only the files it needs (an indexed unchanged file is known from its row) instead of indexing the whole archive. Runs only when the person asked.',
   input: Schema.Struct({
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 }))),
     source: Schema.optionalKey(SessionSource),

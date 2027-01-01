@@ -76,7 +76,7 @@ export const prCockpitThreadsLinkPullRequest = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Links a pull request to a NOTREcode thread for PR Cockpit, from its web address or its number in the thread’s project repository (the parent repository first when the project is a fork), after reading it from its forge; answers the link, or why it refused. Runs only when a person asked.',
+    'Links a pull request to a NOTREcode thread for PR Cockpit, from its web address or its number in the thread’s project repository (the parent repository first when the project is a fork), after reading it from its forge; answers the link, or why it refused. Runs only when the person asked.',
   input: LinkThreadPullRequestInput,
   output: LinkThreadPullRequestOutput,
   error: PrCockpitThreadLinksUnavailable,
@@ -96,7 +96,7 @@ export const prCockpitThreadsUnlinkPullRequest = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Removes a pull request from a NOTREcode thread in PR Cockpit: deletes a link made by hand, dismisses one found from the thread’s branch so it is not found again. Runs only when a person asked.',
+    'Removes a pull request from a NOTREcode thread in PR Cockpit: deletes a link made by hand, dismisses one found from the thread’s branch so it is not found again. Runs only when the person asked.',
   input: UnlinkThreadPullRequestInput,
   output: UnlinkThreadPullRequestOutput,
   error: PrCockpitThreadLinksUnavailable,

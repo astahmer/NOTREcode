@@ -324,7 +324,7 @@ export const leftoversRelease = defineOperation({
   id: 'leftovers.release',
   kind: 'mutation',
   description:
-    'Internal seam: releases one declared resource through the plugin that owns its kind, after re-checking what the preview checked. A bookmark is removed, a merged remote branch deleted, a trigger disabled (never deleted), a notification archived, a clean-up step run. Runs only when a person asked.',
+    'Internal seam: releases one declared resource through the plugin that owns its kind, after re-checking what the preview checked. A bookmark is removed, a merged remote branch deleted, a trigger disabled (never deleted), a notification archived, a clean-up step run. Runs only when the person asked.',
   seam: true,
   input: Schema.Struct({ record: OwnedRecord }),
   output: Schema.Struct({ released: Schema.Boolean, message: Schema.String }),
@@ -607,7 +607,7 @@ const confirmed = {
   idempotencyKey: idempotencyKeyField,
 } as const
 
-const humanOnly = 'Only a person may run it, or the owner’s own agent in full access (the owner is told), with `confirm: true`. Runs only when a person asked.'
+const humanOnly = 'Only a person may run it, or the owner’s own agent in full access (the owner is told), with `confirm: true`. Runs only when the person asked.'
 
 /**
  * The receipt for a proposed action: what it would do, item by item, in the order it would do it. Changes nothing, so a
@@ -731,7 +731,7 @@ export const leftoversOpenSaved = defineOperation({
   kind: 'mutation',
   ownerOnly: true,
   description:
-    "Opens one folder of saved files (`saved.places` in leftovers.list) in the file manager of the machine notrecode runs on. Only the installation's own user may run it, and only for a folder leftovers.keepCopy made in `<home>/leftovers/rescued`; it opens a window on that machine's screen, reads no file and changes nothing. Runs only when a person asked.",
+    "Opens one folder of saved files (`saved.places` in leftovers.list) in the file manager of the machine notrecode runs on. Only the installation's own user may run it, and only for a folder leftovers.keepCopy made in `<home>/leftovers/rescued`; it opens a window on that machine's screen, reads no file and changes nothing. Runs only when the person asked.",
   input: Schema.Struct({ path: Schema.String.annotate({ description: 'The absolute path of the saved folder.' }) }),
   output: Schema.Struct({
     path: Schema.String,

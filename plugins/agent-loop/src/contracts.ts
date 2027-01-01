@@ -452,7 +452,7 @@ export const agentStopBackgroundCommand = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Stops one command an agent of a thread left running in the background, by the id delegation.threadBackgroundJobs lists it under. The turn and every other background command go on, no turn starts, and the agent learns of it with its next message. Runs only when the person or agent asked: an agent stops only a command it started itself, in its own thread; a person any.',
+    'Stops one command an agent of a thread left running in the background, by the id delegation.threadBackgroundJobs lists it under. The turn and every other background command go on, no turn starts, and the agent learns of it with its next message. Runs only when the person or an agent asked: an agent stops only a command it started itself, in its own thread; a person any.',
   input: Schema.Struct({
     threadId: Schema.String.annotate({ description: 'The thread whose agent started the command.' }),
     id: Schema.String.annotate({ description: 'The id of the command in the thread’s list of background commands.' }),

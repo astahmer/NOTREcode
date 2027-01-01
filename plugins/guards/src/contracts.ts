@@ -402,7 +402,7 @@ export const guardsApprove = defineOperation({
   },
   ownerOnly: true,
   description:
-    "Approve the commands and URLs a guard revision reads, so its `Command` and `Fetch` reads count. The permission covers each exact argv, folder, URL and output form: a revision that changes any of them needs permission again, one that changes only clauses keeps it. Refused when the revision runs no command and fetches no URL. Runs only when a person asked, by that person's own call.",
+    "Approve the commands and URLs a guard revision reads, so its `Command` and `Fetch` reads count. The permission covers each exact argv, folder, URL and output form: a revision that changes any of them needs permission again, one that changes only clauses keeps it. Refused when the revision runs no command and fetches no URL. Runs only when the person asked, by that person's own call.",
   input: Schema.Struct({
     id: guardId,
     revision: Schema.Int.annotate({ description: 'The revision whose commands and URLs are approved.' }),

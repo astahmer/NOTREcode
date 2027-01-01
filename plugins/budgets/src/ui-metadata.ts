@@ -65,7 +65,7 @@ export const budgetPageCommands = [
     id: 'page.budgets.resume',
     title: 'Resume the runs a budget holds',
     description:
-      'Resumes every run the budget `budgetId` paused or refused (`budgets.status` lists them); their next call is checked against it again. Run only when the person asked.',
+      'Resumes every run the budget `budgetId` paused or refused (`budgets.status` lists them); their next call is checked against it again. Runs only when the person asked.',
     input: PageCommands.input(BudgetIdInput),
     authority: 'human',
     run: { _tag: 'Operation', operation: 'budgets.resume', input: { id: '{input.budgetId}' } },
@@ -85,7 +85,7 @@ export const budgetPageCommands = [
     id: 'page.budgets.resumerun',
     title: 'Resume one run a budget paused',
     description:
-      'Resumes the run `runId` the budget `budgetId` paused (`budgets.status` lists each held run and its mode); its next call is checked again. Run only when the person asked.',
+      'Resumes the run `runId` the budget `budgetId` paused (`budgets.status` lists each held run and its mode); its next call is checked again. Runs only when the person asked.',
     input: PageCommands.input(HeldRunInput),
     authority: 'human',
     run: { _tag: 'Operation', operation: 'runs.resume', input: { runId: '{input.runId}' } },
@@ -96,7 +96,7 @@ export const budgetPageCommands = [
     id: 'page.budgets.retryrun',
     title: 'Retry the call a budget refused',
     description:
-      'Retries the call the budget `budgetId` refused in the run `runId` (a `refused` held run in `budgets.status`); it is checked again. Run only when the person asked.',
+      'Retries the call the budget `budgetId` refused in the run `runId` (a `refused` held run in `budgets.status`); it is checked again. Runs only when the person asked.',
     input: PageCommands.input(HeldRunInput),
     authority: 'human',
     run: { _tag: 'Operation', operation: 'runs.retry', input: { runId: '{input.runId}' } },

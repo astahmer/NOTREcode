@@ -47,7 +47,7 @@ export const runsCompactDatabase = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Rewrites the whole database once with a full VACUUM and switches it to `auto_vacuum = INCREMENTAL`, so the daily `runs.reclaimSpace` can return freed pages in short steps from then on. The rewrite holds the database for its whole length (about 20 s for 1.5 GB), so it is refused while a run is running or when the disk has less than twice the database free, and with the installation default it runs only behind a verified backup younger than a day. Without `confirm: true` it only reports the file. Runs only when a person asked.',
+    'Rewrites the whole database once with a full VACUUM and switches it to `auto_vacuum = INCREMENTAL`, so the daily `runs.reclaimSpace` can return freed pages in short steps from then on. The rewrite holds the database for its whole length (about 20 s for 1.5 GB), so it is refused while a run is running or when the disk has less than twice the database free, and with the installation default it runs only behind a verified backup younger than a day. Without `confirm: true` it only reports the file. Runs only when the person asked.',
   input: Schema.Struct({
     confirm: Schema.optionalKey(
       Schema.Boolean.annotate({ description: 'Rewrite the database now and switch it to incremental vacuum; without it, only report the file.' }),
@@ -110,7 +110,7 @@ export const runsStoreLists = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    "Reports how the plugin and tool lists of runs are kept, and how many rows are left to convert: `once` keeps each distinct list a single time (`runs.shareLists` on), `perRun` keeps it whole in every run (off, the default). With `apply: true` it brings the runs to the form that setting asks for now, in short steps for up to `budgetMillis` (default 30 000), instead of leaving it to the server's daily pass; call it again until `finished` is true. Runs answer the same in both forms and in between; nothing is deleted. Before going back to a version of NOTREcode from before the setting, disable it and run this until it is finished. Runs only when a person asked.",
+    "Reports how the plugin and tool lists of runs are kept, and how many rows are left to convert: `once` keeps each distinct list a single time (`runs.shareLists` on), `perRun` keeps it whole in every run (off, the default). With `apply: true` it brings the runs to the form that setting asks for now, in short steps for up to `budgetMillis` (default 30 000), instead of leaving it to the server's daily pass; call it again until `finished` is true. Runs answer the same in both forms and in between; nothing is deleted. Before going back to a version of NOTREcode from before the setting, disable it and run this until it is finished. Runs only when the person asked.",
   input: Schema.Struct({
     apply: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Bring the runs to the form `runs.shareLists` asks for; without it, only report.' })),
     budgetMillis: Schema.optionalKey(

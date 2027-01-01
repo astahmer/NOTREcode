@@ -67,7 +67,7 @@ export const referencesSave = defineOperation({
   id: 'references.save',
   kind: 'mutation',
   description:
-    'Save a named reference: an absolute folder (or ~/…) read in place, or a git URL shallow-cloned under the installation’s references folder. Saving an existing name replaces it (a git reference is cloned again). Runs only when a person asked to add a reference.',
+    'Save a named reference: an absolute folder (or ~/…) read in place, or a git URL shallow-cloned under the installation’s references folder. Saving an existing name replaces it (a git reference is cloned again). Runs only when the person asked to add a reference.',
   input: Schema.Struct({
     name: ReferenceName,
     source: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(2048)).annotate({ description: 'Absolute folder path (or ~/…) or git URL.' }),
@@ -84,7 +84,7 @@ export const referencesRemove = defineOperation({
   id: 'references.remove',
   kind: 'mutation',
   description:
-    'Remove a saved reference and detach it from every thread; a git clone is deleted, a folder is left untouched. Requires confirm: true. Runs only when a person asked to remove it.',
+    'Remove a saved reference and detach it from every thread; a git clone is deleted, a folder is left untouched. Requires confirm: true. Runs only when the person asked to remove it.',
   input: Schema.Struct({ name: ReferenceName, confirm: Schema.Literal(true) }),
   output: Schema.Struct({ removed: Schema.Boolean }),
   error: ReferencesStorageFailure,
@@ -94,7 +94,7 @@ export const referencesAttach = defineOperation({
   id: 'references.attach',
   kind: 'mutation',
   description:
-    'Attach a saved reference to a thread, so its path and origin are part of that thread’s instructions from the next model call. Runs only when a person asked to attach it.',
+    'Attach a saved reference to a thread, so its path and origin are part of that thread’s instructions from the next model call. Runs only when the person asked to attach it.',
   input: Schema.Struct({ name: ReferenceName, threadId: ThreadId }),
   output: Attached,
   error: Schema.Union([UnknownReference, NoThread, ReferencesStorageFailure]),
@@ -103,7 +103,7 @@ export const referencesAttach = defineOperation({
 export const referencesDetach = defineOperation({
   id: 'references.detach',
   kind: 'mutation',
-  description: 'Detach a reference from a thread; the saved reference stays. Runs only when a person asked to detach it.',
+  description: 'Detach a reference from a thread; the saved reference stays. Runs only when the person asked to detach it.',
   input: Schema.Struct({ name: ReferenceName, threadId: ThreadId }),
   output: Attached,
   error: Schema.Union([NoThread, ReferencesStorageFailure]),

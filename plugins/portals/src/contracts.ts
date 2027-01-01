@@ -135,7 +135,7 @@ export const portalsOpen = defineOperation({
   asksAs: 'makes a port of this machine reachable',
   exposure: ['ui'],
   description:
-    'Open a portal: a local 127.0.0.1 port of this machine that everyone who may read the thread can reach, with an 8 hour lifetime by default. The port is probed first and refused when nothing listens on it. The agent may open one for a thread manager when a person asked. Runs only when a person asked.',
+    'Open a portal: a local 127.0.0.1 port of this machine that everyone who may read the thread can reach, with an 8 hour lifetime by default. The port is probed first and refused when nothing listens on it. The agent may open one for a thread manager when a person asked. Runs only when the person asked.',
   input: Schema.Struct({
     thread: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
     /** The local port to carry. Omit it and name `process` to resolve the port from `processes.list`. */
@@ -157,7 +157,7 @@ export const portalsClose = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Close a portal at once for every viewer; closing a portal that is already closed changes nothing. Needs `confirm: true`. Runs only when a person asked.',
+    'Close a portal at once for every viewer; closing a portal that is already closed changes nothing. Needs `confirm: true`. Runs only when the person asked.',
   input: Schema.Struct({ id: Schema.String.check(Schema.isMinLength(1)), confirm: Schema.Literal(true) }),
   output: Portal,
   error: PortalsError,
@@ -168,7 +168,7 @@ export const portalsExtend = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Push a portal’s expiry out to `ttlSeconds` from now (it never moves backwards). Past `portals.maxTtlSeconds` the call needs a person’s approval. Runs only when a person asked.',
+    'Push a portal’s expiry out to `ttlSeconds` from now (it never moves backwards). Past `portals.maxTtlSeconds` the call needs a person’s approval. Runs only when the person asked.',
   input: Schema.Struct({
     /** The portal id (`ptl_…`), as `portals.list` shows it. */
     portal: Schema.String.check(Schema.isMinLength(1)),
@@ -214,7 +214,7 @@ export const portalsPublish = defineOperation({
   id: 'portals.publish',
   kind: 'mutation',
   description:
-    'Publish an open portal at a public URL by running the tunnel command `portals.publish.command` (for example `cloudflared tunnel --url {url}`); the URL is recorded on the portal and in the audit trail, and `portals.close`, expiry or `portals.unpublish` stops the tunnel. Off until that command is set. Runs only when a person asked.',
+    'Publish an open portal at a public URL by running the tunnel command `portals.publish.command` (for example `cloudflared tunnel --url {url}`); the URL is recorded on the portal and in the audit trail, and `portals.close`, expiry or `portals.unpublish` stops the tunnel. Off until that command is set. Runs only when the person asked.',
   input: Schema.Struct({ id: Schema.String.check(Schema.isMinLength(1)), confirm: Schema.Literal(true) }),
   output: Portal,
   error: PortalsError,
@@ -224,7 +224,7 @@ export const portalsUnpublish = defineOperation({
   id: 'portals.unpublish',
   kind: 'mutation',
   description:
-    'Stop the tunnel of a published portal and remove its public URL; the portal itself stays open for its thread readers. Closing or expiring the portal stops the tunnel too. Needs `confirm: true`. Runs only when a person asked.',
+    'Stop the tunnel of a published portal and remove its public URL; the portal itself stays open for its thread readers. Closing or expiring the portal stops the tunnel too. Needs `confirm: true`. Runs only when the person asked.',
   input: Schema.Struct({ id: Schema.String.check(Schema.isMinLength(1)), confirm: Schema.Literal(true) }),
   output: Portal,
   error: PortalsError,
@@ -263,7 +263,7 @@ export const portalsAttach = defineOperation({
   id: 'portals.attach',
   kind: 'stream',
   description:
-    'Serve one portal on this machine over the owner installation’s relay channel, at `http://<id>.portal.localhost:<port>` (and the loopback form it prints), until interrupted. Needs a `notre-portal:` link from the owner (`notre portals link <id>`) and a pairing with the owner installation. Runs only when a person asked.',
+    'Serve one portal on this machine over the owner installation’s relay channel, at `http://<id>.portal.localhost:<port>` (and the loopback form it prints), until interrupted. Needs a `notre-portal:` link from the owner (`notre portals link <id>`) and a pairing with the owner installation. Runs only when the person asked.',
   input: Schema.Struct({
     /** The `notre-portal:…` link the owner installation printed. */
     link: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4_096)),
@@ -279,7 +279,7 @@ export const portalsRoute = defineOperation({
   kind: 'mutation',
   asksAs: 'points a portal at another port',
   description:
-    'Point an open portal at the port a moved service answers on now, keeping its id, thread, expiry and every grant. The gateway and each carrier forward there from then on, carrying the move epoch so a worker from an earlier move refuses the request rather than answering for a service that is gone. Needs the receipt `processes.scratchRestore` answered: a route moves only to a service this installation restored and whose readiness port answered. Requires `confirm: true`. Runs only when a person asked.',
+    'Point an open portal at the port a moved service answers on now, keeping its id, thread, expiry and every grant. The gateway and each carrier forward there from then on, carrying the move epoch so a worker from an earlier move refuses the request rather than answering for a service that is gone. Needs the receipt `processes.scratchRestore` answered: a route moves only to a service this installation restored and whose readiness port answered. Requires `confirm: true`. Runs only when the person asked.',
   input: Schema.Struct({
     id: Schema.String.check(Schema.isMinLength(1)),
     /** What `processes.scratchRestore` answered: the move epoch and the port that answered on it. */

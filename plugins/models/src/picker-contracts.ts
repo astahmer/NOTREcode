@@ -59,7 +59,7 @@ export const modelsRouteSet = defineOperation({
   exposure: ['admin'],
   idempotent: true,
   description:
-    'Sets the model, account and reasoning effort a thread runs on from its next turn, or what threads with no pick of their own start on; `route: null` takes the pick back out, `effort` alone keeps the model and account in effect and changes only how long it thinks. Answers the route now in effect. Run only when a person asked.',
+    'Sets the model, account and reasoning effort a thread runs on from its next turn, or what threads with no pick of their own start on; `route: null` takes the pick back out, `effort` alone keeps the model and account in effect and changes only how long it thinks. Answers the route now in effect. Runs only when the person asked.',
   input: Schema.Union([
     Schema.Struct({ target: RouteTarget, route: Schema.NullOr(PickedRoute) }),
     Schema.Struct({ target: RouteTarget, effort: EffortChoice }),
@@ -85,7 +85,7 @@ export const modelsFallbacksSet = defineOperation({
   exposure: ['admin'],
   idempotent: true,
   description:
-    "Replaces the installation's fallback chains (each chain: the model asked for, then the models tried after it); an empty list removes them. Answers the chains now kept. Run only when a person asked.",
+    "Replaces the installation's fallback chains (each chain: the model asked for, then the models tried after it); an empty list removes them. Answers the chains now kept. Runs only when the person asked.",
   input: Schema.Struct({ chains: FallbackChains }),
   output: FallbackChains,
   error: ModelSettingFailed,

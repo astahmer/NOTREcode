@@ -6,7 +6,7 @@ export const deviceCockpitLiveInput = defineOperation({
   id: 'deviceCockpit.live.input',
   kind: 'mutation',
   exposure: ['ui'],
-  description: 'Send one ordered batch of live input events for a viewer. Runs only when a person touches or types on the live screen.',
+  description: 'Send one ordered batch of live input events for a viewer. Runs only when the person touches or types on the live screen.',
   input: LiveInputBatch,
   output: LiveInputAck,
   error: DeviceCockpitOperationError,

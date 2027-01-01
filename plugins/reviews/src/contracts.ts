@@ -1,7 +1,7 @@
 import { defineOperation } from '@notrecode/kernel/operation'
 import { Effect, Schema } from 'effect'
 
-const humansOnly = 'Runs only when a person asked; agents and triggers are refused.'
+const humansOnly = 'Runs only when the person asked; agents and triggers are refused.'
 
 /** Where a gated run lands when its agent stops: `off` completes as before; the others hold it in review. */
 export const ReviewMode = Schema.Literals(['off', 'human', 'agent', 'agent-then-human'])

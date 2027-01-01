@@ -242,7 +242,7 @@ export const configSet = defineOperation({
   // One whole value at one key: a write a dropped connection cut is sent again once it is back (the status bar, panel names).
   idempotent: true,
   description:
-    'Write one setting at a layer (default: where it wins, the layer that already sets it, else the active profile for what travels with a person and the installation for machine settings), validated against its Schema before anything is written; a value a stronger layer masks comes back with a note naming that layer, and one written for a project with a note naming the person’s settings of that plugin it hides there. Run only when the person asked to change settings. The running NOTREcode server applies it at once (a new generation) unless the setting is restart-only; the result says which.',
+    'Write one setting at a layer (default: where it wins, the layer that already sets it, else the active profile for what travels with a person and the installation for machine settings), validated against its Schema before anything is written; a value a stronger layer masks comes back with a note naming that layer, and one written for a project with a note naming the person’s settings of that plugin it hides there. Runs only when the person asked to change settings. The running NOTREcode server applies it at once (a new generation) unless the setting is restart-only; the result says which.',
   input: Schema.Struct({ key: Schema.String, value: Schema.Json, ...WriteInput }),
   output: SetResult,
   error: WriteErrors,
@@ -253,7 +253,7 @@ export const configUnset = defineOperation({
   kind: 'mutation',
   asksAs: 'resets a setting',
   exposure: ['admin'],
-  description: 'Remove one setting from a layer so it inherits again (reset to default). Run only when the person asked.',
+  description: 'Remove one setting from a layer so it inherits again (reset to default). Runs only when the person asked.',
   input: Schema.Struct({ key: Schema.String, ...WriteInput }),
   output: SetResult,
   error: WriteErrors,
@@ -328,7 +328,7 @@ export const configRevert = defineOperation({
   asksAs: 'undoes a change of the settings',
   exposure: ['admin'],
   description:
-    'Revert the value one remembered change replaced (its id from config.history), as a new change in the same file; the history keeps both. A value changed again since is left alone and named. Run only when the person asked.',
+    'Revert the value one remembered change replaced (its id from config.history), as a new change in the same file; the history keeps both. A value changed again since is left alone and named. Runs only when the person asked.',
   input: Schema.Struct({ id: Schema.String.annotate({ description: 'The change to revert, as config.history lists it.' }) }),
   output: RevertResult,
   error: WriteErrors,
@@ -347,7 +347,7 @@ export const configUndo = defineOperation({
   asksAs: 'undoes a change of the settings',
   exposure: ['admin'],
   description:
-    'Reverts the value the last config.set or config.unset replaced, in the file that write changed (the last one in `scope` when given). A value changed by hand since is left alone and named. Run only when the person asked.',
+    'Reverts the value the last config.set or config.unset replaced, in the file that write changed (the last one in `scope` when given). A value changed by hand since is left alone and named. Runs only when the person asked.',
   input: Schema.Struct({
     scope: Schema.optionalKey(WriteScope).annotate({ description: 'Undo the last change in this layer only: installation, profile, project or thread.' }),
   }),
@@ -621,7 +621,7 @@ export const configWrite = defineOperation({
   id: 'config.write',
   kind: 'mutation',
   description:
-    'Replace a whole layer file with a document after validating every key (the editor flow of `notre config edit`). Nothing is written when it is invalid. Run only when the person asked.',
+    'Replace a whole layer file with a document after validating every key (the editor flow of `notre config edit`). Nothing is written when it is invalid. Runs only when the person asked.',
   input: Schema.Struct({ document: Schema.Json, dryRun: Schema.optionalKey(Schema.Boolean), ...ScopeInput }),
   output: WriteResult,
   error: WriteErrors,

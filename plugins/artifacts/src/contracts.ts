@@ -522,7 +522,7 @@ export const artifactsPageErrorsTell = defineOperation({
     undo: "nothing to undo: it only posts the page's errors",
   },
   description:
-    "Post what one page reported today to its thread as the person's message, the reports quoted as the page's own text, so the agent that wrote the page reads them. Runs only when a person presses Tell the agent under the page's card.",
+    "Post what one page reported today to its thread as the person's message, the reports quoted as the page's own text, so the agent that wrote the page reads them. Runs only when the person presses Tell the agent under the page's card.",
   input: Schema.Struct(PageAt),
   output: Schema.Struct({ told: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),
   error: Schema.Union([PageErrorsNotTold, ArtifactStorageFailure]),

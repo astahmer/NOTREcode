@@ -57,7 +57,7 @@ export const presenceSetVisibility = defineOperation({
   kind: 'mutation',
   exposure: ['default', 'guest'],
   description:
-    'Show or hide where the caller is in the threads it watches: with `where: false` everyone else still sees it watching, but not the panel, message or tool call it is on. `agents` sets how agents show to the caller (grouped, all, or hidden except one waiting for approval); a field left out keeps its value. Stored per participant on the server, so it holds across tabs and devices. Runs only when a person asked.',
+    'Show or hide where the caller is in the threads it watches: with `where: false` everyone else still sees it watching, but not the panel, message or tool call it is on. `agents` sets how agents show to the caller (grouped, all, or hidden except one waiting for approval); a field left out keeps its value. Stored per participant on the server, so it holds across tabs and devices. Runs only when the person asked.',
   input: VisibilityInput,
   output: Visibility,
   error: PresenceError,
@@ -78,7 +78,7 @@ export const presenceSetStatus = defineOperation({
   kind: 'mutation',
   exposure: ['default', 'guest'],
   description:
-    'Set who sees the caller: `visible`, `hide-where` (seen watching, never where) or `invisible` (no avatar, reading mark, typing flag, Here now entry or follow anywhere, for anyone else, including other installations; the caller still sees everyone). `showIdle: false` keeps the caller present but never idle for others. A field left out keeps its value; stored per participant on the server, so it holds across tabs, devices and terminals. Runs only when a person asked.',
+    'Set who sees the caller: `visible`, `hide-where` (seen watching, never where) or `invisible` (no avatar, reading mark, typing flag, Here now entry or follow anywhere, for anyone else, including other installations; the caller still sees everyone). `showIdle: false` keeps the caller present but never idle for others. A field left out keeps its value; stored per participant on the server, so it holds across tabs, devices and terminals. Runs only when the person asked.',
   input: Schema.Struct({ status: Schema.optionalKey(PresenceStatus), showIdle: Schema.optionalKey(ShowIdle) }),
   output: Visibility,
   error: PresenceError,
@@ -207,7 +207,7 @@ export const presenceTyping = defineOperation({
   kind: 'mutation',
   exposure: ['default', 'guest'],
   description:
-    "Say the caller is typing in a thread's composer (`typing: true`, renewed while keys are pressed; it lapses `typingMillis` after the last one) or has stopped (`typing: false`, on send). `presence.overview` carries it to everyone else's row of the thread, never to the caller, and never for a participant that hides where it is. An agent is never typing, nor is a page a program drives: the call records nothing and answers `typing: false`. Readers of the thread only. Runs only when a person types or stops.",
+    "Say the caller is typing in a thread's composer (`typing: true`, renewed while keys are pressed; it lapses `typingMillis` after the last one) or has stopped (`typing: false`, on send). `presence.overview` carries it to everyone else's row of the thread, never to the caller, and never for a participant that hides where it is. An agent is never typing, nor is a page a program drives: the call records nothing and answers `typing: false`. Readers of the thread only. Runs only when the person types or stops.",
   input: Schema.Struct({ thread: Schema.optionalKey(ThreadRef), typing: Schema.Boolean }),
   output: Schema.Struct({
     thread: Schema.String,

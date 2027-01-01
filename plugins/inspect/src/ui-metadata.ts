@@ -47,7 +47,7 @@ const modeCommand = {
   id: 'page.inspect.mode',
   title: 'Inspect UI',
   description:
-    'Turns inspect mode on or off: the item under the pointer is outlined with its plugin and slot, and a click or tap pins it in the Inspect panel (which plugin put it there, through which contribution and config layer). Alt+click pins with the mode off; Escape ends it. Run only when the person asked.',
+    'Turns inspect mode on or off: the item under the pointer is outlined with its plugin and slot, and a click or tap pins it in the Inspect panel (which plugin put it there, through which contribution and config layer). Alt+click pins with the mode off; Escape ends it. Runs only when the person asked.',
   input: {
     type: 'object',
     properties: { on: { type: 'boolean', description: '`true` turns inspect mode on, `false` off.' } },

@@ -58,7 +58,7 @@ export const moveProject = {
   id: 'page.bubblify.move',
   title: 'Move a project',
   description:
-    "Move the project `path` in the rail's order, before the project `before` names, or last when `before` is left out, as dragging its bubble does. Only the order changes. Run only when the person asked.",
+    "Move the project `path` in the rail's order, before the project `before` names, or last when `before` is left out, as dragging its bubble does. Only the order changes. Runs only when the person asked.",
   input: PageCommands.input(Schema.Struct({ path: Schema.NonEmptyString, before: Schema.optionalKey(Schema.NonEmptyString) })),
   authority: 'human',
   run: { _tag: 'Operation', operation: 'projects.move', input: { path: '{input.path}', before: '{input.before}' } },
@@ -71,7 +71,7 @@ export const addProjects = {
   id: 'page.bubblify.add',
   title: 'Add projects to the bubbles',
   description:
-    'Add the known projects `paths` to the bubbles, before the project `before` names, or last when it is left out. Paths the projects list does not know are skipped. Run only when the person asked.',
+    'Add the known projects `paths` to the bubbles, before the project `before` names, or last when it is left out. Paths the projects list does not know are skipped. Runs only when the person asked.',
   input: PageCommands.input(Schema.Struct({ paths: Schema.NonEmptyArray(Schema.NonEmptyString), before: Schema.optionalKey(Schema.NonEmptyString) })),
   authority: 'human',
   run: { _tag: 'PageEvent', event: bubblifyAddEvent, input: { paths: '{input.paths}', before: '{input.before}' } },

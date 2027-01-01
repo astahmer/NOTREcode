@@ -24,7 +24,7 @@ export const prCockpitPullRequestsInvalidate = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Clears shared PR Cockpit answers so the next read goes to the forge (every answer, or one pull request’s detail and checks), and tells every open panel to read again (`prCockpit.pullRequests.refetchSignals`): the refresh buttons. Runs only when a person asked.',
+    'Clears shared PR Cockpit answers so the next read goes to the forge (every answer, or one pull request’s detail and checks), and tells every open panel to read again (`prCockpit.pullRequests.refetchSignals`): the refresh buttons. Runs only when the person asked.',
   input: PullRequestInvalidateInput,
   output: Schema.Struct({ invalidatedAt: Schema.DateTimeUtcFromString }),
 })

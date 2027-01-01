@@ -137,7 +137,7 @@ export const notreuiSavedSave = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Pin a NOTREui card (or import a program) into the saved cards. Runs only when a person asked. Saving the same program from the same thread again returns the existing card instead of a duplicate. A program that does not draw a catalog component is refused.',
+    'Pin a NOTREui card (or import a program) into the saved cards. Runs only when the person asked. Saving the same program from the same thread again returns the existing card instead of a duplicate. A program that does not draw a catalog component is refused.',
   input: Schema.Struct({
     title: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(200))).annotate({ description: 'The name shown in Saved cards.' }),
     source: Source,
@@ -152,7 +152,7 @@ export const notreuiSavedRemove = defineOperation({
   id: 'notreui.saved.remove',
   kind: 'mutation',
   exposure: ['default'],
-  description: 'Delete one saved NOTREui card. Runs only when a person asked. Irreversible: `confirm: true` is required.',
+  description: 'Delete one saved NOTREui card. Runs only when the person asked. Irreversible: `confirm: true` is required.',
   input: Schema.Struct({
     id: Schema.String.annotate({ description: 'The saved card’s id, as `notreui.saved.list` gives it.' }),
     confirm: Schema.Literal(true).annotate({ description: 'Required: a deleted card cannot be brought back.' }),

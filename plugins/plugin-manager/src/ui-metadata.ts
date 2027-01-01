@@ -283,7 +283,7 @@ export const joinTeamCommand = {
   id: 'page.pluginmanager.join',
   title: 'Join with a code',
   description:
-    'Open the Join a team form, where a person pastes the invite link a teammate sent. On an installation only a person uses, Join turns sharing on and loads federation and the Team plugin first; nothing changes until a person presses Join. Run only when a person asked.',
+    'Open the Join a team form, where a person pastes the invite link a teammate sent. On an installation only a person uses, Join turns sharing on and loads federation and the Team plugin first; nothing changes until a person presses Join. Runs only when the person asked.',
   input: PageCommands.input(Schema.Struct({})),
   authority: 'human',
   run: { _tag: 'OpenPanel', kind: 'join-team' },

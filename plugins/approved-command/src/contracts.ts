@@ -177,7 +177,7 @@ export const prepareMachine = defineOperation({
     undo: '`notre approved-command refuse <id>`',
   },
   description:
-    "Sets one machine up from this Mac: builds the approval window when its sources changed, makes the approver key when there is none, builds the Linux helper for that machine's processor, copies the helper, the two systemd units, the public key and the installer into a new private folder in your home there, and saves the machine. Nothing that needs administrator rights is touched: it returns the one command you run as root there. Run only when the person asked to set a machine up.",
+    "Sets one machine up from this Mac: builds the approval window when its sources changed, makes the approver key when there is none, builds the Linux helper for that machine's processor, copies the helper, the two systemd units, the public key and the installer into a new private folder in your home there, and saves the machine. Nothing that needs administrator rights is touched: it returns the one command you run as root there. Runs only when the person asked to set a machine up.",
   input: Schema.Struct({
     machine: MachineName.annotate({ description: 'The name this machine gets in the settings and in the window.' }),
     ssh: SshName,
@@ -204,7 +204,7 @@ export const addMachine = defineOperation({
     undo: '`notre approved-command remove <name>`',
   },
   description:
-    "Pins one machine's helper key in the approval window, so a request that claims to come from it is checked against that key, and returns the key's fingerprint to compare with the one the installer printed. Run only when the person asked.",
+    "Pins one machine's helper key in the approval window, so a request that claims to come from it is checked against that key, and returns the key's fingerprint to compare with the one the installer printed. Runs only when the person asked.",
   input: Schema.Struct({
     machine: MachineName,
     publicKey: Schema.NonEmptyString.annotate({ description: "The `machine-public-key` the installer printed: base64 of the helper's 32-byte Ed25519 key." }),

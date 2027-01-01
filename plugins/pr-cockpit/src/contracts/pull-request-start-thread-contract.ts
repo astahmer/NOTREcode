@@ -26,7 +26,7 @@ export const prCockpitPullRequestsStartThread = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Starts a NOTREcode thread on an open pull request’s branch for the PR Cockpit Pull request panel: picks the project whose `origin` holds the branch, fetches `origin`, creates the thread with its own new workspace from the branch (`workspaces.startThread`), and links the pull request to it. Runs only when a person asked, from a PR Cockpit panel.',
+    'Starts a NOTREcode thread on an open pull request’s branch for the PR Cockpit Pull request panel: picks the project whose `origin` holds the branch, fetches `origin`, creates the thread with its own new workspace from the branch (`workspaces.startThread`), and links the pull request to it. Runs only when the person asked, from a PR Cockpit panel.',
   input: Schema.Struct({ pullRequest: PullRequestTarget }),
   output: StartPullRequestThreadOutput,
 })

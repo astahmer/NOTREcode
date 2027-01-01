@@ -45,7 +45,7 @@ export const runsStart = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Starts a durable run of a registered kind (runs.kinds), driven until it completes, fails or parks; fork the call and follow it with runs.watch. Idempotent on `runId`. Runs only when a person asked.',
+    'Starts a durable run of a registered kind (runs.kinds), driven until it completes, fails or parks; fork the call and follow it with runs.watch. Idempotent on `runId`. Runs only when the person asked.',
   input: Schema.Struct({
     kind: Schema.String,
     input: Schema.Json,
@@ -87,7 +87,7 @@ export const runsResume = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Resumes a run from its journal on its pinned plugins, after a crash, a restart or a pause. When only plugins it never called are gone, it continues on the current ones. On PlanDrift, reinstall the `removed` versions or pass `rePin: true` to use the current plugins. Runs only when a person asked.',
+    'Resumes a run from its journal on its pinned plugins, after a crash, a restart or a pause. When only plugins it never called are gone, it continues on the current ones. On PlanDrift, reinstall the `removed` versions or pass `rePin: true` to use the current plugins. Runs only when the person asked.',
   input: Schema.Struct({ runId: Schema.String, rePin }),
   output: RunSummary,
   error: RunError,
@@ -97,7 +97,7 @@ export const runsPause = defineOperation({
   id: 'runs.pause',
   kind: 'mutation',
   exposure: ['default'],
-  description: 'Pauses a running run at its next activity boundary; runs.resume continues it. Runs only when a person asked.',
+  description: 'Pauses a running run at its next activity boundary; runs.resume continues it. Runs only when the person asked.',
   input: Schema.Struct({ runId: Schema.String }),
   output: Signalled,
   error: RunError,
@@ -108,7 +108,7 @@ export const runsStop = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    "Stops a run. A parked run is stopped at once; a running one at its next activity boundary, and a body that watches `stopRequested` (an agent turn's model call or command) is cut at once. `force` stops a run whose drive never reaches a boundary now; it is a person's to use, and an agent's only in full access. Idempotent. Runs only when a person asked.",
+    "Stops a run. A parked run is stopped at once; a running one at its next activity boundary, and a body that watches `stopRequested` (an agent turn's model call or command) is cut at once. `force` stops a run whose drive never reaches a boundary now; it is a person's to use, and an agent's only in full access. Idempotent. Runs only when the person asked.",
   input: Schema.Struct({
     runId: Schema.String,
     reason: Schema.optionalKey(Schema.String),
