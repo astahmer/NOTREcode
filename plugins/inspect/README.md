@@ -49,9 +49,9 @@ An agent told "make this panel narrower" starts at `ui.regions`, finds the regio
 `ui.provenance { regionId }` for the plugin that draws it, its version and what it loads. Recording:
 `artifacts/inspect-provenance.txt`.
 
-Disable plugin runs the page command `page.plugins.disable`: Settings › Plugins opens and turns the plugin off the way
+Disable plugin runs the page command `page.plugins.disable`: Settings › Plugins opens and disables the plugin the way
 its switch does (the impact dialog when other plugins need it, then the page's notification and Undo), so there is one way to
-turn a plugin off.
+disable a plugin.
 
 ## How it plugs in
 

@@ -1,6 +1,6 @@
 # @notrecode/launcher
 
-The new tab's launcher (owner round 8, item 6): a tab strip's `+` opens a list of the views this page can open, DSH's "Choose a view" without its per-thread group, and the pick opens in that tab's place. Turn the plugin off and `+` opens a new thread again.
+The new tab's launcher: a tab strip's `+` opens a list of the views this page can open, DSH's "Choose a view" without its per-thread group, and the pick opens in that tab's place. Disable the plugin and `+` opens a new thread again.
 
 ## What it provides
 

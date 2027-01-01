@@ -8,7 +8,7 @@ orders, the statistics that say whether a difference is real, and an Elo leaderb
 
 **Off by default**: a match spends tokens, so only a person can start one (or a draft): an agent, a trigger or an
 a scheduling trigger is refused and told which command to give you. Reading results, estimates and the lint stay open to agents.
-Turn it on with `notre plugins enable skill-bench` (it needs `evals`,
+Enable it with `notre plugins enable skill-bench` (it needs `evals`,
 `models` and `skills`).
 
 | Operation                | Kind     | What it does                                                                                                                                |

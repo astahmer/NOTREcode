@@ -21,7 +21,7 @@ PR Cockpit is off by default so the built-in Pull requests page stays the only p
 cockpit. While it is off, the server runs no cockpit work, the browser loads no cockpit islands, and the plugin starts no
 timers or polls. The distribution still includes the plugin and its assets, so they take up space on disk.
 
-## Turn it on
+## Enable it
 
 ```sh
 notre plugins enable pr-cockpit-github

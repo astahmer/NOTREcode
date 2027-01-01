@@ -5,13 +5,13 @@ changed files, images and the actions a person confirms, through your signed-in 
 list, reviews, thread links, badge, saved views and rules) is the `pr-cockpit` plugin; this plugin registers the
 `github.com` code host that PR Cockpit reads through.
 
-## Turn it on
+## Enable it
 
 ```sh
 notre plugins enable pr-cockpit-github
 ```
 
-Turn it on once if PR Cockpit was already on before this plugin existed, or use the switch in **Settings › Plugins**.
+Enable it once if PR Cockpit was already on before this plugin existed, or use the switch in **Settings › Plugins**.
 Enabling this plugin enables PR Cockpit with it. Your settings, thread links, drafts and saved views stay, because
 they belong to PR Cockpit.
 

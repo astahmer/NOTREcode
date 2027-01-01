@@ -2,7 +2,7 @@
 
 Local titles: a small T5 model run on this machine names threads, with no account and no cost per title. It replaces the title source of [`thread-titles`](../thread-titles/README.md) (`threads.suggestTitle`, overriding `thread-titles/model`), so automatic titles after the first answer use it.
 
-A built-in, **off by default**: it needs a model folder and `onnxruntime-node`, which notrecode does not install. Turn it on with `notre plugins enable title-local` once both are there.
+A built-in, **off by default**: it needs a model folder and `onnxruntime-node`, which notrecode does not install. Enable it with `notre plugins enable title-local` once both are there.
 
 ## Setup
 

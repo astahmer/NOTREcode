@@ -29,7 +29,7 @@ first `100.x` address so a caller never needs DNS to reach it.
 
 A Tailscale that is missing, logged out or not running answers one typed error with the step that fixes it:
 
-1. `not-installed`: install it (or point `tailscale.binary` at it), or turn the plugin off.
+1. `not-installed`: install it (or point `tailscale.binary` at it), or disable the plugin.
 2. `not-connected`: run `tailscale up`, then retry.
 3. `permission`: run `sudo tailscale set --operator=$USER` once.
 4. `timeout`: the daemon did not answer within `tailscale.timeoutSeconds`, with the command to run by hand.

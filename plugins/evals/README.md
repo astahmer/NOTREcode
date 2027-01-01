@@ -5,7 +5,7 @@ configurations (model, agent preset), each run isolated, cost-gated and recorded
 passes as often as Terra at a fifth of the cost" is a row in a table with a command behind it. Inspect AI's task / solver
 / scorer split on NOTREcode's own CLI ([plan](../../plans/work/agent-profiles-and-evals.md) §5).
 
-**Off by default**: a real eval spends tokens, money and machine time. Turn it on with `notre plugins enable evals`.
+**Off by default**: a real eval spends tokens, money and machine time. Enable it with `notre plugins enable evals`.
 
 | Operation        | Kind     | What it does                                                                                                                |
 | ---------------- | -------- | --------------------------------------------------------------------------------------------------------------------------- |

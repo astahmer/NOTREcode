@@ -2,7 +2,7 @@
 
 Three agent tools for visual references: `tweets.context` reads a public X post (text, photos, quoted post, same-author thread, content-aware video stills), `animations.save` saves the video a public page holds as an artifact, and `animations.frames` reads the timing and key frames of a local video, GIF or saved video so an agent can rebuild the animation from the whole thing instead of a few stills. Every image is stored with `artifacts.put` and listed in the result's `images`, so the artifacts plugin attaches it to the next model request for vision models.
 
-A built-in, **off by default**: its three tools would sit in every agent's tool list, and `tweets.context` sends post ids to a third party. Turn it on with `notre plugins enable tweet-context`.
+A built-in, **off by default**: its three tools would sit in every agent's tool list, and `tweets.context` sends post ids to a third party. Enable it with `notre plugins enable tweet-context`.
 
 ## Operations
 

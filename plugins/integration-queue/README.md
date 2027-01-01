@@ -12,7 +12,7 @@ On by default. It implements `landing.enqueue`, which every Land arrives through
 could not land anything, so landing through a queue is no longer a workflow choice a person opts into. It needs no fleet
 and no declared checks to land a plain project — `remote` and `fleet` unset means the landing is local and nothing is
 pushed — and a queue with nothing queued and no fleet configured does no recurring work and spawns nothing.
-Turn it off with `notre plugins disable integration-queue` (`plugins.builtin.integration-queue.enabled: false`); every
+Disable it with `notre plugins disable integration-queue` (`plugins.builtin.integration-queue.enabled: false`); every
 surface still boots then, and `landing.enqueue` answers that it has no implementation instead of running a landing.
 Gap row 5.6 of [plans/14-gap-audit.md](../../plans/14-gap-audit.md).
 
