@@ -31,7 +31,7 @@ const offlineClock = TextKit.time({
 })
 const hour = 3_600_000
 const ref = (name: string) => ({ base: name, name, remote: null, date: now - 3 * hour, author: 'Ada', description: `${name} tip` })
-const options = { project: '/srv/app', vcs: 'git' as const, bases: [ref('main'), ref('release')], workspaces: [], base: 'main', mode: 'folder' as const }
+const options = { project: '/srv/app', vcs: 'git' as const, bases: [ref('main'), ref('release')], workspaces: [], base: 'main', checkout: 'main', mode: 'folder' as const }
 const rich = {
   ...options,
   bases: [
@@ -179,6 +179,25 @@ describe('the new-thread start bar', () => {
       s.expect(option('base:release')).toHaveText(/release.*3h.*Ada · release tip/u)
       s.expect(option('base:release')).toHaveAttribute('aria-selected', 'true')
       s.expect(option('base:origin/main')).toBeAbsent()
+    }),
+  )
+
+  it.effect("in the folder the chip's branch is the checkout's own, not the base a new workspace would start from", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(StartBarNoDeps, {
+        id: 'thread-start',
+        project: '/srv/app',
+        host: '',
+        mode: 'folder',
+        base: '',
+        pending: null,
+        openHost: false,
+      })
+      s.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: [] }))
+      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: { ...options, checkout: 'feat/csv-export' }, now })).emitted(
+        StartBarEvents.Loaded({ project: '/srv/app', host: '', vcs: 'git', base: 'main', mode: 'folder' }),
+      )
+      s.expect(Locator.attr('data-start-where', 'folder')).toHaveText(/In the folder.*feat\/csv-export/u)
     }),
   )
 

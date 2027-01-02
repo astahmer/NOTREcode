@@ -21,6 +21,7 @@ describe.concurrent('new-thread start options', () => {
         assert.strictEqual(first.base, 'main')
         assert.deepStrictEqual(first.bases.map(entry => entry.base).sort(), ['feature', 'main'])
         assert.strictEqual(first.bases[0]?.base, 'main', 'the default base leads the list')
+        assert.include(['feature', 'main'], first.checkout, "the folder's checkout names a bookmark under @")
         yield* kernel.invoke(workspacesStartDefault, { project: root, mode: 'workspace', base: 'feature' })
         const remembered = yield* kernel.invoke(workspacesStartOptions, { project: root })
         assert.strictEqual(remembered.mode, 'workspace')
@@ -45,10 +46,11 @@ describe.concurrent('new-thread start options', () => {
           git.bases.map(entry => entry.base),
           ['main'],
         )
+        assert.strictEqual(git.checkout, 'main', "the folder's own checkout is on main")
         const folder = yield* kernel.invoke(workspacesStartOptions, { project: plain })
         assert.deepStrictEqual(
-          { vcs: folder.vcs, bases: folder.bases, workspaces: folder.workspaces, mode: folder.mode },
-          { vcs: null, bases: [], workspaces: [], mode: 'folder' },
+          { vcs: folder.vcs, bases: folder.bases, workspaces: folder.workspaces, checkout: folder.checkout, mode: folder.mode },
+          { vcs: null, bases: [], workspaces: [], checkout: null, mode: 'folder' },
         )
       }).pipe(Effect.provide(services)),
     30_000,

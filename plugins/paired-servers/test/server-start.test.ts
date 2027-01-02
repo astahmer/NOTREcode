@@ -52,6 +52,7 @@ const routes = {
     bases: [{ base: 'main', name: 'main', remote: null, date: 1_700_000_000_000, author: 'Ada', description: 'base' }],
     workspaces: [],
     base: 'main',
+    checkout: 'main',
     mode: 'workspace',
   },
   'threads.create': { id: 'th_plain' },

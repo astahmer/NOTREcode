@@ -920,6 +920,11 @@ export const StartOptions = Schema.Struct({
   workspaces: Schema.Array(StartWorkspace),
   /** The base a new workspace starts from unless one is picked: the remembered one, else the plugin's, else the newest. */
   base: Schema.String,
+  /**
+   * The branch the project's own checkout is on, which a thread working in the folder works on: git's current branch, or
+   * jj's newest bookmark under `@`; `null` when detached, unnamed or unreadable.
+   */
+  checkout: Schema.NullOr(Schema.String),
   /** The remembered choice for this project; `folder` until a person picks another, and always for a non-repository. */
   mode: StartMode,
 })

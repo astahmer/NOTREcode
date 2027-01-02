@@ -39,6 +39,7 @@ const StartOptions = Schema.Struct({
   bases: Schema.Array(StartBase),
   workspaces: Schema.Array(StartWorkspace),
   base: Schema.String,
+  checkout: Schema.NullOr(Schema.String),
   mode: StartMode,
 })
 const decodeOptions = Schema.decodeUnknownEffect(StartOptions)
@@ -729,8 +730,8 @@ export const StartBarNoDeps = StartBarDef.make({
     const vcs = options?.vcs ?? null
     const whereLabel =
       props.mode === 'workspace' && vcs !== null ? `${workspaceLabel(vcs)} · ${props.base === '' ? (options?.base ?? '') : props.base}` : 'In the folder'
-    // The checkout's branch, which `web.startWorks: branch` shows instead of "In the folder".
-    const branchName = options?.base ?? ''
+    // The branch the folder's checkout is on, which `web.startWorks: branch` shows instead of "In the folder".
+    const branchName = options?.checkout ?? ''
     const pending = props.pending
     // Flash's background Connect: the chip carries the pairing while the person keeps typing, and its refusal after.
     const pendingLabel = (machine: NonNullable<typeof pending>) => {

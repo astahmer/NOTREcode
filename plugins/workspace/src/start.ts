@@ -213,17 +213,30 @@ export const startContributions = ({ sql, jj, git, fs, path, base }: StartDepend
       return newestFirst(listed.filter(entry => entry.path !== own && !threadOwned(entry.name)))
     })
 
+  /** The branch the checkout itself is on: git's current one, or jj's newest bookmark at or under `@`. */
+  const checkoutOf = (vcs: 'jj' | 'git', cwd: string): Effect.Effect<string | null> =>
+    (vcs === 'jj'
+      ? jj.text(['log', '--no-graph', '-r', 'latest(::@ & bookmarks())', '-T', 'local_bookmarks.map(|b| b.name()).join("\\n")'], { cwd, ignoreWorkingCopy: true })
+      : git.text(['branch', '--show-current'], { cwd })
+    ).pipe(
+      Effect.map(text => text.split('\n').map(line => line.trim()).find(line => line.length > 0) ?? null),
+      Effect.orElseSucceed(() => null),
+    )
+
   const optionsOf = (requested: string | undefined): Effect.Effect<StartOptions, WorkspaceStorageFailure, Kernel> =>
     Effect.gen(function* () {
       const project = requested === undefined ? yield* installationRoot : path.resolve(requested)
-      const none: StartOptions = { project, vcs: null, bases: [], workspaces: [], base: '', mode: 'folder' }
+      const none: StartOptions = { project, vcs: null, bases: [], workspaces: [], base: '', checkout: null, mode: 'folder' }
       if (project === '') return none
       const resolved = yield* Effect.option(resolveProject({ fs, path }, project))
       if (Option.isNone(resolved)) return none
       const first = resolved.value.repos[0]
       if (first === undefined) return none
       const vcs = resolved.value.kind === 'multi' ? 'multi' : first.vcs
-      const [listed, workspaces] = yield* Effect.all([basesOf(first.vcs, first.project), workspacesOf(first.vcs, first.project)], { concurrency: 2 })
+      const [listed, workspaces, checkout] = yield* Effect.all(
+        [basesOf(first.vcs, first.project), workspacesOf(first.vcs, first.project), checkoutOf(first.vcs, first.project)],
+        { concurrency: 3 },
+      )
       const remembered = yield* defaults.find(project)
 
       const rememberedBase = Option.flatMapNullishOr(remembered, entry => entry.base)
@@ -236,6 +249,7 @@ export const startContributions = ({ sql, jj, git, fs, path, base }: StartDepend
         bases: [lead, ...listed.filter(entry => entry.base !== fallback)],
         workspaces,
         base: fallback,
+        checkout,
         mode: Option.match(remembered, { onNone: () => 'folder' as const, onSome: entry => entry.mode }),
       }
     })

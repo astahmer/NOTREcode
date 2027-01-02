@@ -162,6 +162,7 @@ const startOptions = (mode: 'folder' | 'workspace', base: string): SceneFixtureE
       bases: [{ base: 'main', name: 'main', remote: null, date: null, author: '', description: '' }],
       workspaces: [],
       base,
+      checkout: 'main',
       mode,
     },
   },
