@@ -17,7 +17,10 @@ import { customizePanel, customizePluginsTab, customizeSidebarPlace } from '../s
  * way to Settings › Plugins.
  */
 
-const tab = (id: string, title: string, rank: number): UiContribution => ({
+type SlotItem = Extract<UiContribution, { readonly _tag: 'SlotItem' }>
+type Tab = SlotItem & { readonly title: string }
+
+const tab = (id: string, title: string, rank: number): Tab => ({
   _tag: 'SlotItem',
   plugin: 'fixture',
   slot: 'customize.tab',

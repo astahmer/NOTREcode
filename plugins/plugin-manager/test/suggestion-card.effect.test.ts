@@ -33,6 +33,7 @@ interface LoadedFields {
   readonly pitch: string
   readonly reason: string
   readonly added: boolean
+  readonly installed: boolean
 }
 
 const loaded = (over: Partial<LoadedFields> = {}) =>
