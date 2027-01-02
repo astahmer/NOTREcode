@@ -5,7 +5,10 @@ import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { composerAudience, editAskBanner, headerAudience, membersSettingsSection, rowAudience } from './ui-metadata.ts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CallerGrant, CurrentInvocation, type Participant, Participants, withInvocation } from '@notrecode/kernel/invocation'
-import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
+import { accountsList, accountsSelect, NoAccountAvailable } from '@notrecode/ai-accounts/contracts'
+import { ModelError, modelsAccount } from '@notrecode/models/contracts'
+import { modelsPayers } from '@notrecode/models/routes-contracts'
+import { Kernel, KernelHandle, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { processState } from '@notrecode/kernel/process-state'
@@ -29,6 +32,11 @@ import {
   membersAdd,
   membersJoinDecide,
   membersJoins,
+  membersCode,
+  membersLend,
+  membersLent,
+  membersPassphrase,
+  type PassphraseFormat,
   type MemberJoin,
   membersCandidates,
   membersInvitations,
@@ -150,6 +158,12 @@ const WebJoin = Schema.Struct({
 const decodeLink = Schema.decodeUnknownOption(Schema.Struct({ link: Schema.String }))
 const decodeRequests = Schema.decodeUnknownOption(Schema.Struct({ requests: Schema.Array(WebJoin) }))
 const decodeDecided = Schema.decodeUnknownOption(Schema.Struct({ request: WebJoin }))
+const decodeCode = Schema.decodeUnknownOption(Schema.Struct({ code: Schema.String, expiresAt: Schema.Number }))
+const decodePassphrase = Schema.decodeUnknownOption(
+  Schema.Struct({ passphrase: Schema.String, joinUrl: Schema.String, expiresAt: Schema.Number, cancelled: Schema.Int }),
+)
+/** A refusal from the web sign-in plugin keeps its own words: they name what to do next. */
+const decodeWebRefusal = Schema.decodeUnknownOption(Schema.Struct({ message: Schema.String, hint: Schema.String }))
 /** A waiting browser as the members plugin names it: the web plugin's `member:<invitation>` prefix becomes the invitation id. */
 const joinOf = (join: typeof WebJoin.Type): MemberJoin => ({
   id: join.id,
@@ -188,14 +202,20 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
       const installationOwners = new Set(options.owners ?? ['local'])
       const defaultVisibility = options.defaultVisibility ?? 'shared'
       const defaultApprovals = options.defaultApprovals ?? defaultApprovalPolicy
-      const friendAgents = options.friendAgents === true
+      // The strict machine wall: a friend's agents run only while the sandbox confines every shell command. The enforced
+      // sandbox does not yet: its shell reads the whole disk, so this installation's home, its tokens and the provider
+      // sign-ins (plans/work/instance-invites.md, security review item 4). Until it hides them the wall stays up, whatever
+      // `tools.sandbox` says. The looser mode ("trusted friends, no sandbox, owner approves every change") is the owner's
+      // answer to Q3, not built here.
+      const walled = options.friendAgents === true
+      const friendAgents = options.friendAgents === true && !walled
       const access = makeAccess({
         state,
         // Every decision reads a snapshot through the deadlines: a share past its deadline is gone before it decides.
         store: { ...store, snapshot: shares.prune(store.snapshot) },
         installationOwners,
         defaultVisibility,
-        friendAgents,
+        friendAgents: walled ? 'walled' : friendAgents,
         defaultApprovals,
         cacheMillis: options.cacheMillis ?? defaultCacheMillis,
         operationRights: options.operationRights ?? defaultOperationRights,
@@ -241,6 +261,34 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
         participant: invocation.participant,
         subject: Policy.subjectOf(invocation.participant),
       }))
+
+      /**
+       * The accounts a call may pay with (IF13): `undefined` when nothing narrows it (the installation owner, a member, an
+       * agent of nobody), else the set the owner lent to the friend the call acts for, empty before the owner picks. Decided
+       * by the person the call acts for, not by how it arrived: a turn a friend started may run here with no session left.
+       */
+      const lentScope = Effect.gen(function* () {
+        const person = Policy.subjectOf((yield* CurrentInvocation).participant)
+        if (person.kind !== 'human' || person.installation !== undefined || installationOwners.has(person.id)) return undefined
+        const snapshot = yield* access.current
+        const held = snapshot.memberships.filter(membership => membership.participant === person.id)
+        // Someone who holds no membership any more (removed, or their invitation withdrawn with its joiners) pays with
+        // nothing: their queued messages, triggers and running turns reach this check on their next model call.
+        if (held.length === 0)
+          return Policy.enforced(snapshot) && !Policy.isGuest(person.id) ? { person: person.id, lent: new Set<string>(), gone: true } : undefined
+        if (held.some(membership => membership.role !== 'friend')) return undefined
+        const lent = new Set((yield* store.lent({ participant: person.id })).map(row => row.account))
+
+        return { person: person.id, lent, gone: false }
+      })
+
+      const nothingLent = (scope: { readonly person: string; readonly gone: boolean }) =>
+        scope.gone
+          ? `${scope.person} is not a member of this installation (never invited, or removed), so no account pays for their runs: an owner invites them with \`notre members invite\`, or shares a thread with them.`
+          : `Nothing is lent to ${scope.person} yet: ask the installation owner to run \`notre members lend ${scope.person} --accounts <account>\`.`
+      const notLent = (person: string, account: string) =>
+        `Account ${account} is not lent to ${person}: ask the installation owner to run \`notre members lend ${person} --accounts ${account}\`, or use an account lent to you.`
+      const unreadLoans = (error: MembersFailure) => `The lent accounts could not be read (${error.message}); try again in a moment.`
 
       /** Runs a notification call in this plugin's own name: the asker's call is not what a notification is about. */
       const asProducer = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
@@ -609,6 +657,50 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
         }).pipe(Effect.orElseSucceed(() => null))
 
       /**
+       * The open invitation a one-time code or a passphrase is made for, by a person who owns the installation: the web
+       * plugin checks the owner again, and `members.admit` checks the invitation again when someone joins.
+       */
+      const openInvitationForWeb = (input: { readonly id: string; readonly action: string; readonly command: string }) =>
+        Effect.gen(function* () {
+          const who = yield* caller
+          yield* requireHuman({
+            participant: who.participant,
+            action: input.action,
+            hint: `Ask the installation owner to run \`notre members ${input.command} ${input.id}\` themselves.`,
+          })
+          if (!installationOwners.has(who.subject.id))
+            return yield* failure('forbidden', `${who.subject.id} may not ${input.action}`, 'Ask the installation owner to do it.')
+          const invitation = yield* store.invitation({ id: input.id })
+          if (invitation === undefined)
+            return yield* failure('not-found', `no invitation ${input.id}`, 'List invitations with `notre members invitations <org>`.')
+          const at = yield* now
+          if (invitation.revokedAt !== null || invitation.expiresAt <= at || invitation.uses >= invitation.maxUses)
+            return yield* failure(
+              'expired',
+              `the invitation ${input.id} is used, revoked or expired`,
+              `Make a new one with \`notre members invite ${invitation.org}\`.`,
+            )
+          const kernel = yield* Kernel
+
+          return { invitation, kernel }
+        })
+
+      /** Calls the web sign-in plugin's half; off or refusing, the person reads why and what to do. */
+      const webHalf = (kernel: KernelShape, operation: string, input: { readonly invitation: string; readonly ttlSeconds?: number; readonly format?: typeof PassphraseFormat.Type }) =>
+        Effect.gen(function* () {
+          if (Option.isNone(yield* Effect.option(kernel.operation(operation))))
+            return yield* failure('invalid', 'the web sign-in plugin is off', 'Turn it on with `notre plugins enable web-auth`, then try again.')
+          return yield* kernel.invokeEncoded(operation, input).pipe(
+            Effect.mapError(cause => {
+              const refusal = decodeWebRefusal(cause)
+              return Option.isSome(refusal)
+                ? failure('invalid', refusal.value.message, refusal.value.hint)
+                : failure('storage', 'the web sign-in plugin did not answer', 'Try again in a moment.')
+            }),
+          )
+        })
+
+      /**
        * Stops an invitation's web link and its waiting browsers; nothing to stop when the web sign-in plugin is off. Only
        * the installation owner may stop a link, so an admin's revoke leaves it running: harmless, since a browser that
        * reaches it is refused where it would join (`members.admit` takes only an open invitation).
@@ -640,6 +732,14 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
               )
           }
           yield* store.signOutDone(options)
+        })
+
+      /** After a removal: a person left with no membership loses their loans and shares for good (no revival on return). */
+      const forgetIfGone = (participant: string) =>
+        Effect.gen(function* () {
+          if (installationOwners.has(participant) || (yield* fresh).memberships.some(row => row.participant === participant)) return
+          yield* store.forgetPerson({ participant })
+          yield* access.invalidate
         })
 
       /**
@@ -1281,6 +1381,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                   outcome === 'last-owner' ? Effect.fail(soleOwner(org.id, input.participant)) : Effect.succeed(outcome === 'removed'),
                 )
                 yield* signOutIfGone({ org: org.id, participant: input.participant })
+                yield* forgetIfGone(input.participant)
 
                 return { org: org.id, participant: input.participant, removed }
               }),
@@ -1364,6 +1465,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                 const rows = input.removeJoined === true ? yield* store.removeMembershipsOf(invitation.id) : []
                 const people = [...new Map(rows.map(row => [JSON.stringify([row.org, row.participant]), row])).values()]
                 yield* Effect.forEach(people, row => signOutIfGone({ org: row.org, participant: row.participant }), { discard: true })
+                yield* Effect.forEach(new Set(people.map(row => row.participant)), forgetIfGone, { discard: true })
 
                 return { invitation: (yield* store.invitation({ id: invitation.id })) ?? invitation, removed: rows.length }
               }),
@@ -1472,6 +1574,136 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
               return Option.isSome(decoded) ? decoded.value.requests.map(joinOf) : []
             }),
         }),
+        contribute(membersCode).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const { invitation, kernel } = yield* openInvitationForWeb({ id: input.id, action: 'show a code that joins this installation', command: 'code' })
+              const decoded = decodeCode(yield* webHalf(kernel, 'web.memberCode', { invitation: invitation.id }))
+              if (Option.isNone(decoded)) return yield* failure('storage', 'the web sign-in plugin answered something else', 'Try again in a moment.')
+
+              return { invitation: invitation.id, ...decoded.value }
+            }).pipe(Effect.withSpan('members code', { attributes: { invitation: input.id } })),
+        }),
+        contribute(membersPassphrase).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const { invitation, kernel } = yield* openInvitationForWeb({
+                id: input.id,
+                action: 'make a passphrase that joins this installation',
+                command: 'passphrase',
+              })
+              const at = yield* now
+              const decoded = decodePassphrase(
+                yield* webHalf(kernel, 'web.memberPassphrase', {
+                  invitation: invitation.id,
+                  // It lives as long as the invitation, within the web plugin's one hour to thirty days.
+                  ttlSeconds: Math.max(3600, Math.min(2_592_000, Math.floor((invitation.expiresAt - at) / 1000))),
+                  ...(input.format === undefined ? {} : { format: input.format }),
+                }),
+              )
+              if (Option.isNone(decoded)) return yield* failure('storage', 'the web sign-in plugin answered something else', 'Try again in a moment.')
+
+              return { invitation: invitation.id, ...decoded.value }
+            }).pipe(Effect.withSpan('members passphrase', { attributes: { invitation: input.id } })),
+        }),
+        contribute(membersLend).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const who = yield* caller
+              yield* requireHuman({
+                participant: who.participant,
+                action: 'lend accounts',
+                hint: `Ask the installation owner to run \`notre members lend ${input.participant}\` themselves.`,
+              })
+              if (!installationOwners.has(who.subject.id))
+                return yield* failure(
+                  'forbidden',
+                  `${who.subject.id} may not lend accounts`,
+                  'Only the installation owner lends the accounts of this installation.',
+                )
+              yield* store.lend({ participant: input.participant, accounts: input.accounts, by: who.subject.id, at: yield* now })
+
+              return yield* store.lent({ participant: input.participant })
+            }).pipe(Effect.withSpan('members lend', { attributes: { accounts: input.accounts.length } })),
+        }),
+        contribute(membersLent).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const who = yield* caller
+              if (!installationOwners.has(who.subject.id))
+                return yield* failure('forbidden', `${who.subject.id} may not read the lent accounts`, 'Ask the installation owner: `notre members lent`.')
+
+              return yield* store.lent(input.participant === undefined ? {} : { participant: input.participant })
+            }),
+        }),
+        // IF13: a friend's runs use only the accounts the installation owner lent to that friend, and nothing before the
+        // owner picks. Subscriptions stay refused by ai-accounts' own owner-subscription guard whatever was lent. The lent
+        // set is an allow-list checked where the account is finally chosen: ai-accounts' selection (first pick, fallback to
+        // the next account, a thread's sticky retry), `models.account` (a pinned account, a route's account, the settings
+        // keys when no account plugin answers) and `models.payers` (what a friend sees of the owner's accounts).
+        whenLoaded(
+          contribute(accountsSelect).around({
+            name: 'lent-accounts',
+            wrap: next => input =>
+              Effect.gen(function* () {
+                const scope = yield* lentScope
+                if (scope === undefined) return yield* next(input)
+                const refused = (hint: string) => new NoAccountAvailable({ kind: input.kind, skipped: [], hint })
+                if (scope.lent.size === 0) return yield* refused(nothingLent(scope))
+                const all = yield* (yield* Kernel).invoke(accountsList, { kind: input.kind })
+                const others = all.map(view => view.account.id).filter(id => !scope.lent.has(id))
+                const chosen = yield* next({ ...input, exclude: [...(input.exclude ?? []), ...others] })
+                if (!scope.lent.has(chosen.account.id)) return yield* refused(notLent(scope.person, chosen.account.id))
+
+                return { ...chosen, alternatives: chosen.alternatives.filter(id => scope.lent.has(id)) }
+              }).pipe(
+                Effect.catchTag('MembersFailure', error => Effect.fail(new NoAccountAvailable({ kind: input.kind, skipped: [], hint: unreadLoans(error) }))),
+              ),
+          }),
+        ),
+        whenLoaded(
+          contribute(modelsAccount).around({
+            name: 'lent-accounts',
+            wrap: next => input =>
+              Effect.gen(function* () {
+                const scope = yield* lentScope
+                if (scope === undefined) return yield* next(input)
+                const refused = (hint: string) =>
+                  new ModelError({ model: input.model, provider: input.provider, reason: 'missing-account', message: hint, hint })
+                if (scope.lent.size === 0) return yield* refused(nothingLent(scope))
+                if (input.account !== undefined && !scope.lent.has(input.account)) return yield* refused(notLent(scope.person, input.account))
+                const chosen = yield* next(input)
+                if (chosen !== null && !scope.lent.has(chosen.id)) return yield* refused(notLent(scope.person, chosen.id))
+
+                return chosen
+              }).pipe(
+                Effect.catchTag('MembersFailure', error => {
+                  const hint = unreadLoans(error)
+                  return Effect.fail(new ModelError({ model: input.model, provider: input.provider, reason: 'missing-account', message: hint, hint }))
+                }),
+              ),
+          }),
+        ),
+        whenLoaded(
+          contribute(modelsPayers).around({
+            name: 'lent-accounts',
+            wrap: next => input =>
+              Effect.gen(function* () {
+                const scope = yield* lentScope.pipe(Effect.orElseSucceed(() => ({ person: '', lent: new Set<string>(), gone: false })))
+                const payers = yield* next(input)
+
+                return scope === undefined ? payers : payers.filter(payer => scope.lent.has(payer.id))
+              }),
+          }),
+        ),
         contribute(membersJoinDecide).impl({
           name: 'sqlite',
           strength: 'default',

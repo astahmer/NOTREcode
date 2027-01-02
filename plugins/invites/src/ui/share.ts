@@ -5,6 +5,7 @@ import { Popover } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
 import {
   ApprovalPolicy,
+  membersMe,
   orgsList,
   type Right,
   ThreadAccess,
@@ -48,8 +49,8 @@ import {
   invitesAskLink,
   invitesCreate,
   invitesDeny,
-  invitesLink,
   invitesList,
+  invitesNewLink,
   invitesPending,
   invitesRemoveGuest,
   invitesReset,
@@ -226,8 +227,6 @@ export const ShareMessage = UiSchema.TaggedEnum({
     pictures: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
     /** Who each agent with access is (M33's `Profile.agent`), by participant; absent from a server older than the field. */
     agents: Schema.optionalKey(Schema.Record(Schema.String, ProfileAgent)),
-    /** The links the server keeps (D43), by invitation id: what Copy hands out after a reload. */
-    links: Schema.Record(Schema.String, Schema.String),
     now: Schema.Number,
     reach: Reach,
     /** Browsers waiting on a named link for the sharer to let them in (D66); absent from a server without them. */
@@ -243,7 +242,11 @@ export const ShareMessage = UiSchema.TaggedEnum({
     publish: Schema.optionalKey(Schema.Boolean),
     /** M63: the link phones ask on while the thread is open to phone requests; absent while it is closed. */
     askLink: Schema.optionalKey(Schema.String),
+    /** IF1: the caller owns the installation, so the sheet's first choice offers Whole installation; absent otherwise. */
+    installation: Schema.optionalKey(Schema.Boolean),
   },
+  /** IF1: the sheet's first choice, This thread or Whole installation. */
+  PickedScope: { value: Schema.String },
   /** The waiting browsers, read again every three seconds while the sheet is open. */
   WaitingLoaded: { waiting: Schema.Array(JoinRequest) },
   /** A waiting row's Approve or Deny, by the request's id, which two waiting browsers never share (`invites.approve` / `invites.deny`). */
@@ -272,6 +275,9 @@ export const ShareMessage = UiSchema.TaggedEnum({
   /** A pending person's row Copy: their kept link onto the clipboard. */
   ClickedCopyInvite: { id: Schema.String },
   CopiedInvite: { id: Schema.String, copied: Schema.Boolean },
+  /** New link (IF9): a new code for one invitation whose link this sheet does not hold; the old link stops working. */
+  ClickedNewLink: { id: Schema.String },
+  NewLinkMade: { id: Schema.String, link: Schema.NullOr(Schema.String) },
   /** General access's Reset link, asked first. */
   ClickedReset: {},
   Hidden: {},
@@ -321,7 +327,7 @@ export type ShareMessage = typeof ShareMessage.Type
 const liveAnyone = (invites: ReadonlyArray<Invite>) =>
   invites.find(invite => invite.target === 'anyone' && !invite.stopped && (invite.status === 'joined' || invite.status === 'pending'))
 
-/** The link for anyone Copy and the QR code hand out: the one the server keeps, or the one this sheet just made. */
+/** The link for anyone Copy and the QR code hand out: one this sheet made or renewed since it opened (the server keeps none). */
 const anyoneLinkOf = (model: {
   readonly invites: ReadonlyArray<Invite>
   readonly links: Readonly<Record<string, string>>
@@ -414,7 +420,7 @@ export class LoadShare extends Command.Service<LoadShare>()('invites/LoadShare',
           : Effect.gen(function* () {
               const access = yield* client.invoke(threadsAccess, { thread })
               const now = yield* Clock.currentTimeMillis
-              if (!mayShare(access)) return ShareMessage.Loaded({ threadId: thread, access, invites: [], names: {}, links: {}, now, reach: unreachable })
+              if (!mayShare(access)) return ShareMessage.Loaded({ threadId: thread, access, invites: [], names: {}, now, reach: unreachable })
               const ids = [
                 ...(access.createdBy === null ? [] : [access.createdBy]),
                 ...access.grants.map(grant => grant.participant).filter(id => !isGuestPattern(id)),
@@ -450,24 +456,20 @@ export class LoadShare extends Command.Service<LoadShare>()('invites/LoadShare',
                 ),
                 Effect.orElseSucceed((): ReadonlyArray<OrgChoice> => []),
               )
+              // IF1: only the installation's owner invites someone onto the whole installation (members.invite).
+              const owner = client.invoke(membersMe, {}).pipe(
+                Effect.map(me => me.installationOwner),
+                Effect.orElseSucceed(() => false),
+              )
               const waiting = client.invoke(invitesPending, { thread }).pipe(
                 Effect.map(answer => answer.pending),
                 Effect.orElseSucceed((): ReadonlyArray<JoinRequest> => []),
               )
-              const [page, named, reached, orgs, waitingNow] = yield* Effect.all([client.invoke(invitesList, { thread }), names, reach, teams, waiting], {
-                concurrency: 'unbounded',
-              })
-              // The links still worth copying, read when the sheet opens, so a Copy never waits on the network (a
-              // clipboard write must follow the press): pending people and the link for anyone.
-              const copyable = page.invites.filter(invite => invite.status === 'pending' || (invite.target === 'anyone' && invite.status === 'joined'))
-              const kept = yield* Effect.forEach(
-                copyable,
-                invite =>
-                  client.invoke(invitesLink, { id: invite.id }).pipe(
-                    Effect.map(answer => (answer.link === null ? [] : [[invite.id, answer.link] as const])),
-                    Effect.orElseSucceed(() => []),
-                  ),
-                { concurrency: 4 },
+              const [page, named, reached, orgs, waitingNow, installation] = yield* Effect.all(
+                [client.invoke(invitesList, { thread }), names, reach, teams, waiting, owner],
+                {
+                  concurrency: 'unbounded',
+                },
               )
 
               return ShareMessage.Loaded({
@@ -480,7 +482,6 @@ export class LoadShare extends Command.Service<LoadShare>()('invites/LoadShare',
                 names: { ...named.names, ...Object.fromEntries(orgs.map(org => [`org:${org.id}`, org.name] as const)) },
                 pictures: named.pictures,
                 agents: named.agents,
-                links: Object.fromEntries(kept.flat()),
                 now,
                 reach: reached,
                 waiting: [...waitingNow],
@@ -488,6 +489,7 @@ export class LoadShare extends Command.Service<LoadShare>()('invites/LoadShare',
                 ...(page.phones === true ? { phones: true } : {}),
                 ...(page.publish === true ? { publish: true } : {}),
                 ...(page.askLink === undefined ? {} : { askLink: page.askLink }),
+                ...(installation ? { installation: true } : {}),
                 ...((yield* ShareIntent.take(thread)) ? { open: true } : {}),
               })
             }).pipe(Effect.catch(() => Effect.succeed(ShareMessage.Hidden())))
@@ -616,6 +618,29 @@ export class ShowPhoneLink extends Command.Service<ShowPhoneLink>()('invites/Sho
         client.invoke(invitesPhoneLink, { id }).pipe(
           Effect.match({
             onSuccess: shown => ShareMessage.PhoneLinkShown({ id, label, link: shown.link, expiresAt: shown.expiresAt }),
+            onFailure: error => ShareMessage.ChangeFailed({ message: `${describeError(error)}. Retry.` }),
+          }),
+        )
+    }),
+  )
+}
+
+/**
+ * New link (IF9, `invites.newLink`): the invitation's link takes a new code and the old one stops working. The server keeps
+ * no link, so opening the sheet never renews one; only this press does, and the sheet holds the answer until it closes.
+ */
+export class MakeNewLink extends Command.Service<MakeNewLink>()('invites/MakeNewLink', {
+  args: { id: Schema.String },
+  success: ShareMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ id }: { readonly id: string }) =>
+        client.invoke(invitesNewLink, { id }).pipe(
+          Effect.match({
+            onSuccess: answer => ShareMessage.NewLinkMade({ id, link: answer.link }),
             onFailure: error => ShareMessage.ChangeFailed({ message: `${describeError(error)}. Retry.` }),
           }),
         )
@@ -843,6 +868,8 @@ const styles = {
   // Pair a phone's QR (web-auth): an SVG image with its own white quiet zone, so it reads dark on light in either theme.
   link: css.class({ flex: '1 1 auto', minWidth: 0, fontFamily: 'mono', fontSize: 'xs', color: 'fg-muted' }),
   section: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5 }),
+  /** IF1's This thread | Whole installation, above everything the Share tab holds. */
+  scope: css.class({ display: 'flex' }),
   label: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium' }),
   list: css.class({ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column' }),
   // A row wraps its controls under the name when they do not fit beside it: a pending person carries a copy button,
@@ -940,7 +967,8 @@ const styles = {
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 1,
+    columnGap: 0.5,
+    rowGap: 1,
     paddingBlock: 1,
     paddingInline: 2,
     borderTopWidth: '1px',
@@ -948,7 +976,20 @@ const styles = {
     borderTopColor: 'border',
     phone: { flexWrap: 'wrap', paddingInline: 1.5 },
   }),
-  footFacts: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0 }),
+  // The label, the whole select and Copy link overflow the 420 px sheet at 1280 px: there the select takes the label's
+  // size and sits a little tighter (a phone stacks the foot and keeps it as is), and its wrapper may still shrink so a
+  // longer value ellipsizes instead of running under Copy link.
+  footFacts: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 0.5,
+    minWidth: 0,
+    '& > :last-child': { display: 'flex', minWidth: 0 },
+    '& > :last-child > button': { fontSize: 'xs', gap: 0.5, paddingInline: 1 },
+    phone: { '& > :last-child > button': { fontSize: 'sm', gap: 1, paddingInline: 1.25 } },
+  }),
+  // The foot's label stays one line: the select beside it shrinks first.
+  footLabel: css.class({ color: 'fg-muted', fontSize: 'xs', whiteSpace: 'nowrap', flexShrink: 0 }),
   // A sentence that may take two lines rather than lose its end (the approval summary, what Make reachable uses).
   wrapFacts: css.class({ color: 'fg-muted', fontSize: 'xs', minWidth: 0 }),
   footActions: css.class({
@@ -1008,7 +1049,7 @@ const Model = Schema.Struct({
   qr: Schema.NullOr(QrCode),
   qrOpen: Schema.Boolean,
   qrFrom: Schema.Literals(['link', 'name', 'code', 'phone', 'ask']),
-  /** The links the server keeps (D43), by invitation id, read when the sheet opens. */
+  /** Links made or renewed in this sheet since it opened, by invitation id: the server keeps none (IF9). */
   links: Schema.Record(Schema.String, Schema.String),
   /** The pending person whose link was just copied, so their row says Copied. */
   copiedInvite: Schema.NullOr(Schema.String),
@@ -1040,6 +1081,10 @@ const Model = Schema.Struct({
   askShown: Schema.Boolean,
   /** Open or Close is on its way, so a second tap does not race it. */
   asking: Schema.Boolean,
+  /** IF1: the caller owns the installation, so the first choice offers Whole installation. */
+  installation: Schema.Boolean,
+  /** IF1: what the sheet invites to, this thread or the whole installation. */
+  scope: Schema.Literals(['thread', 'installation']),
 })
 type Model = typeof Model.Type
 
@@ -1478,6 +1523,58 @@ const sheetHeader = (h: Html.H<ShareMessage>, model: Model) =>
     h.div.class(styles.headActions).children(closeButton(h, { onPress: ShareMessage.Closed() }).attr('data-tip', 'Close').attr('data-share', 'close')),
   )
 
+const scopeOptions: ReadonlyArray<{ readonly value: Model['scope']; readonly label: string }> = [
+  { value: 'thread', label: 'This thread' },
+  { value: 'installation', label: 'Whole installation' },
+]
+
+/**
+ * IF1: the Share tab's first choice, drawn only for the installation's owner (one choice would be no choice). Google
+ * Drive's "Share with people" versus its workspace-wide "General access", and Slack's channel invite versus its
+ * workspace invite: one sheet, the scope picked first.
+ */
+const scopeChoice = (h: Html.H<ShareMessage>, model: Model) =>
+  model.installation
+    ? h.div.class(styles.scope).children(
+        PanelParts.segmented(h, {
+          label: 'Invite to',
+          choice: true,
+          value: model.scope,
+          options: scopeOptions,
+          onPick: value => ShareMessage.PickedScope({ value }),
+          marker: 'data-share-scope',
+        }),
+      )
+    : h.span.attr('hidden', '')
+
+/**
+ * Whole installation (IF1): a friend gets their own threads on this installation through `members.invite`, which
+ * Settings › Members runs with its projects, lent accounts, passphrase and code. The sheet leads there rather than
+ * drawing the same form twice (golden rule 15).
+ */
+const installationView = (h: Html.H<ShareMessage>, model: Model) => [
+  sheetHeader(h, model),
+  h.div.class(classes(anchoredPanel.body, styles.sheetList)).children(
+    scopeChoice(h, model),
+    h.section
+      .class(styles.section)
+      .attr('data-share', 'installation')
+      .children(
+        h.h3.class(styles.label).children('Whole installation'),
+        h.p
+          .class(styles.facts)
+          .children(
+            'A friend gets their own threads here, with only the projects you pick and the accounts you lend. This thread stays yours unless you share it.',
+          ),
+        h.a
+          .class(classes(buttonClasses.primarySm, styles.create))
+          .attr('href', '/?settings=plugin:members.members')
+          .attr('data-share', 'invite-installation')
+          .children('Invite to the installation…'),
+      ),
+  ),
+]
+
 /** Publish (M23): its own component, remounted when "Share from here" picks another message. */
 const publishView = (h: Html.H<ShareMessage>, model: Model) => [
   sheetHeader(h, model),
@@ -1524,7 +1621,7 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
   // D86: everyone who joined through a link for anyone is a person here too, each removable alone; the role is the link's.
   const linkGuests = shared.flatMap(each => each.joined.map(guest => ({ invite: each, guest })))
   const roleLabelOf = (invite: Invite) => [...roleOptions, editorOption].find(option => option.value === choiceOf(grantOf(invite)))?.label ?? ''
-  // The link for anyone Copy link hands out: the server keeps it (D43), so it is there after a reload too.
+  // The link for anyone Copy link hands out: made or renewed in this sheet; after a reload New link takes its place.
   const linkInHand = anyoneLinkOf(model)
   const accessRow = (label: string, value: View.Children<ShareMessage>[number]) =>
     h.div
@@ -1538,6 +1635,7 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
   return [
     sheetHeader(h, model),
     h.div.class(classes(anchoredPanel.body, styles.sheetList)).children(
+      scopeChoice(h, model),
       h.section.class(styles.section).children(
         h.h3.class(styles.label).children('Invite by name'),
         h.form
@@ -1803,7 +1901,17 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
               needsApproval: needsApproval(grantOf(invite), access.approvals),
               role: choiceOf(grantOf(invite)),
               control: h.span.class(styles.controls).children(
-                // D43: a person who has not joined yet keeps a link to send again, copied from the server's.
+                // A person who has not joined yet: Copy the link this sheet holds, else New link makes one (IF9).
+                invite.status === 'pending' &&
+                  model.links[invite.id] === undefined &&
+                  h.button
+                    .attr('type', 'button')
+                    .class(classes(buttonClasses.ghostSm, styles.rowAction))
+                    .attr('data-share', 'new-invite-link')
+                    .attr('data-tip', `A new link for ${label}; the old one stops working`)
+                    .disabled(model.busy)
+                    .on('click', ShareMessage.ClickedNewLink({ id: invite.id }))
+                    .children('New link'),
                 !(model.links[invite.id] === undefined || invite.status !== 'pending') &&
                   h.button
                     .attr('type', 'button')
@@ -1894,7 +2002,7 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
           .class(styles.footFacts)
           .attr('data-share', 'policy')
           .children(
-            h.span.class(styles.wrapFacts).children('Needs permission'),
+            h.span.class(styles.footLabel).children('Needs permission'),
             SelectField(h, {
               key: 'approvals',
               props: { id: 'share-approvals', label: 'Who needs permission', value: access.approvals, disabled: model.busy, options: approvalOptions },
@@ -1914,16 +2022,25 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
                 .attr('aria-pressed', model.qrOpen && model.qrFrom === 'link' ? 'true' : 'false')
                 .on('click', ShareMessage.ToggledQr({ from: 'link' }))
                 .children(h.span.class(iconMasks.qr).attr('aria-hidden', 'true')),
-            h.button
-              .attr('type', 'button')
-              .class(buttonClasses.secondarySm)
-              .attr('data-share', 'copy-link')
-              .disabled(link !== undefined && linkInHand === null)
-              .on('click', ShareMessage.ClickedCopyLink())
-              .children(
-                h.span.class(classes(headerChip.icon, model.copiedLink ? iconMasks.check : iconMasks.link)).attr('aria-hidden', 'true'),
-                model.copiedLink ? 'Copied' : 'Copy link',
-              ),
+            // The link for anyone exists but this sheet does not hold it: New link renews its code, the old one stops.
+            link !== undefined && linkInHand === null
+              ? h.button
+                  .attr('type', 'button')
+                  .class(buttonClasses.secondarySm)
+                  .attr('data-share', 'new-link')
+                  .attr('data-tip', 'A new link; the old one stops working')
+                  .disabled(model.busy)
+                  .on('click', ShareMessage.ClickedNewLink({ id: link.id }))
+                  .children(h.span.class(classes(headerChip.icon, iconMasks.link)).attr('aria-hidden', 'true'), 'New link')
+              : h.button
+                  .attr('type', 'button')
+                  .class(buttonClasses.secondarySm)
+                  .attr('data-share', 'copy-link')
+                  .on('click', ShareMessage.ClickedCopyLink())
+                  .children(
+                    h.span.class(classes(headerChip.icon, model.copiedLink ? iconMasks.check : iconMasks.link)).attr('aria-hidden', 'true'),
+                    model.copiedLink ? 'Copied' : 'Copy link',
+                  ),
           ),
       ),
   ]
@@ -1978,13 +2095,17 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
       askLink: null,
       askShown: false,
       asking: false,
+      installation: false,
+      scope: 'thread',
     }).run(LoadShare.make()),
   update: {
     Loaded: (
       $,
-      { threadId, access, invites, ttlSeconds, maxUses, names, pictures, agents, links, now, reach, waiting, orgs, open, phones, publish, askLink },
+      { threadId, access, invites, ttlSeconds, maxUses, names, pictures, agents, now, reach, waiting, orgs, open, phones, publish, askLink, installation },
     ) =>
       $.evolve({
+        installation: installation === true,
+        ...(installation === true ? {} : { scope: 'thread' as const }),
         ...(open === true ? { open: true } : {}),
         ...(liveAnyone(invites) === undefined ? {} : { draft: null }),
         threadId,
@@ -1995,7 +2116,6 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
         names: { ...names },
         pictures: { ...pictures },
         agents: { ...agents },
-        links: { ...links },
         now,
         reach,
         busy: false,
@@ -2080,6 +2200,7 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
         askShown: false,
       }).run(LoadShare.make()),
     Closed: $ => $.evolve({ open: false, draft: null, pending: null, minted: null, qr: null, qrOpen: false, code: null, phone: null, askShown: false }),
+    PickedScope: ($, { value }) => (value === 'thread' || (value === 'installation' && $.model.installation) ? $.evolve({ scope: value }) : $),
     PickedTab: ($, { value }) => (value === 'share' || value === 'publish' ? $.evolve({ tab: value }) : $),
     // Opens on Publish even from closed, a fresh Publish each time so its range starts where this message is.
     ShareAsked: $ => $.evolve({ open: true, tab: 'share', error: '', notice: '' }).run(LoadShare.make()),
@@ -2161,7 +2282,7 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
         RunShareChange.make({ change: { _tag: 'Role', thread: $.model.threadId, participant: guestPattern(link.id), label: anyoneLabel, role: role.value } }),
       )
     },
-    // Copy link copies and only copies: the link for anyone (kept by the server, D43), else with General access
+    // Copy link copies and only copies: the link for anyone this sheet holds, else with General access
     // Restricted the thread's own address, which opens only for people with access.
     ClickedCopyLink: $ => $.run(CopyShareLink.make({ thread: $.model.threadId, link: anyoneLinkOf($.model), from: 'foot' })),
     ClickedCopyInvite: ($, { id }) => {
@@ -2170,6 +2291,12 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
     },
     CopiedInvite: ($, { id, copied }) =>
       copied ? $.evolve({ copiedInvite: id }) : $.evolve({ error: 'This browser refused the clipboard: copy the address bar instead.' }),
+    ClickedNewLink: ($, { id }) => ($.model.busy ? $ : $.evolve({ busy: true, error: '' }).run(MakeNewLink.make({ id }))),
+    // The clipboard write must follow a press, so the new link waits for Copy; a link that signs nobody in any more says so.
+    NewLinkMade: ($, { id, link }) =>
+      link === null
+        ? $.evolve({ busy: false, error: 'This invitation signs nobody in any more: invite them again.' })
+        : $.evolve({ busy: false, links: { ...$.model.links, [id]: link } }),
     ClickedReset: $ => {
       const link = liveAnyone($.model.invites)
       if (link === undefined || $.model.busy) return $
@@ -2297,7 +2424,13 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
                   .popup(h.div.class(classes(anchoredPanel.popup, phoneTargets)))
                   .attr('data-share', 'sheet')
                   .attr('aria-label', 'Share this thread')
-                  .children(...(model.publish && model.tab === 'publish' ? publishView(h, model) : sheetView(h, model, access))),
+                  .children(
+                    ...(model.publish && model.tab === 'publish'
+                      ? publishView(h, model)
+                      : model.installation && model.scope === 'installation'
+                        ? installationView(h, model)
+                        : sheetView(h, model, access)),
+                  ),
               ),
             ),
         )
@@ -2317,6 +2450,7 @@ export default {
         DecideJoin.layer,
         ShowJoinCode.layer,
         ShowPhoneLink.layer,
+        MakeNewLink.layer,
         SetPhoneRequests.layer,
         RunShareChange.layer,
         SetReach.layer,

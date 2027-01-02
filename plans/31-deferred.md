@@ -1469,3 +1469,15 @@ Plans [34](34-duplicate-systems.md)–[41](41-duplicates-refactor.md); all `CAND
 | Whether backlog and workstream stay two boards                    | DECIDED  | Workstream builds on backlog, which keeps working alone (plan 34 DS4, council 2026-12-30; the owner may veto). Checklist lines stay where they live, WH44 unchanged (orchestrator 2026-12-30, the owner may veto)                         | 2026-12-30 |
 | Config `scope` renamed to `layer`                                 | DEFERRED | Its own pull request after PR 206: about 200 hits in plugins/config, collides with Effect `Scope` and other plugins' `--scope`, changes the export and history formats (plans/work/terminology.md ^k7zq3c9w)                              | 2026-12-31 |
 | Translation tool exchange, translated docs, translated model text | DEFERRED | Texts plan (plans/work/i18n.md, `DECIDED`): XLIFF 2 or ICU JSON export and import, docs in other languages (Starlight has its own i18n) and model-facing text in other languages wait until the primitive and a first language pack land. | 2027-01-01 |
+
+## Inviting a friend onto the whole installation: what waits (2027-01-01)
+
+From [instance-invites](work/instance-invites.md).
+
+| Item                                                                                                           | Status   | Why                                                                                                | Date       |
+| -------------------------------------------------------------------------------------------------------------- | -------- | -------------------------------------------------------------------------------------------------- | ---------- |
+| The stack's verification: preflight, check, remote preflight, generators, pictures, visual council (^vf3stk8p) | DEFERRED | The owner: "dont run verifications for now"; the screens, New link and `#join=` are built, not run | 2027-01-01 |
+| Disable a removed person's triggers and queue entries at removal (^rc7dtm2k)                                   | DEFERRED | They are refused when they run; the next members change                                            | 2027-01-01 |
+| A sandbox that hides the home from the owner's own agents (^wn4sbx9h)                                          | DEFERRED | `tools.sandbox` binds `/` read-only; friends stay walled meanwhile                                 | 2027-01-01 |
+| Redact confidential operation results in agent transcripts (^tr6cdk7y)                                         | DEFERRED | `confidential` covers trigger events only; needs a decision                                        | 2027-01-01 |
+| The looser machine wall: no sandbox, the owner approves every change                                           | DEFERRED | The owner's answer to Q3 (question 82e28774), which stays open                                     | 2027-01-01 |

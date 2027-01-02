@@ -335,6 +335,8 @@ export const membersRemove = defineOperation({
 export const membersInvite = defineOperation({
   id: 'members.invite',
   kind: 'mutation',
+  // The code it returns is for the caller alone: an observer (a trigger's event) learns only that it ran.
+  confidential: true,
   asksAs: 'invites a member',
   exposure: ['default'],
   description:
@@ -360,7 +362,7 @@ export const membersInvite = defineOperation({
   output: Schema.Struct({
     invitation: Invitation,
     code: Schema.String,
-    /** The web link of the invitation (`<origin>/#login=<code>`), when the web sign-in plugin is on and the caller owns the installation. */
+    /** The web link of the invitation (`<origin>/#join=<code>`), when the web sign-in plugin is on and the caller owns the installation. */
     link: Schema.optionalKey(Schema.String),
   }),
   error: MembersFailure,
@@ -400,6 +402,88 @@ export const membersJoinDecide = defineOperation({
     decision: Schema.Literals(['approve', 'deny']),
   }),
   output: Schema.Struct({ join: MemberJoin, decision: Schema.Literals(['approve', 'deny']) }),
+  error: MembersFailure,
+})
+
+export const membersCode = defineOperation({
+  id: 'members.code',
+  kind: 'mutation',
+  // The code it returns is for the caller alone: an observer (a trigger's event) learns only that it ran.
+  confidential: true,
+  asksAs: 'shows a code that lets a person join',
+  exposure: ['default'],
+  description:
+    'Shows a six-character one-time code for an open invitation, to say aloud or show in person: typed at <origin>/join it lets that person join at once as a new person with the invitation role, so only hand it to the person you mean. Works once, for fifteen minutes; a new code replaces the earlier one. Installation owner only; needs the web sign-in plugin. Runs only when the person asked.',
+  input: Schema.Struct({ id: Schema.NonEmptyString.annotate({ description: 'The invitation id (`notre members invitations <org>`).' }) }),
+  output: Schema.Struct({ invitation: Schema.String, code: Schema.String, expiresAt: Schema.Number }),
+  error: MembersFailure,
+})
+
+/** How a passphrase is made: list words (the default) or digits like a PIN. */
+export const PassphraseFormat = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal('words'), length: Schema.Int.check(Schema.isBetween({ minimum: 4, maximum: 10 })) }),
+  Schema.Struct({ kind: Schema.Literal('digits'), length: Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 16 })) }),
+]).annotate({
+  description:
+    "How the passphrase is made: `words` (4 to 10 words of a public list, 6 by default) or `digits` like a PIN (10 to 16). Digits need at least 10: a wrong one is slowed only by the installation-wide limit of 30 tries a minute, so over a link's 30 days fewer digits could be guessed.",
+})
+
+export const membersPassphrase = defineOperation({
+  id: 'members.passphrase',
+  kind: 'mutation',
+  // The code it returns is for the caller alone: an observer (a trigger's event) learns only that it ran.
+  confidential: true,
+  asksAs: 'makes a passphrase that asks to join',
+  exposure: ['default'],
+  description:
+    'Makes a new passphrase for an open invitation (six words, or the `format` you pick: 4 to 10 words, or 10 to 16 digits like a PIN), to print on a card or say aloud: typed at <origin>/join it asks to join, and you still approve each browser by its match words (`notre members joins`). Shown once. Making another replaces it and turns away the browsers still waiting on that invitation; people who already joined stay. Installation owner only; needs the web sign-in plugin. Runs only when the person asked.',
+  input: Schema.Struct({
+    id: Schema.NonEmptyString.annotate({ description: 'The invitation id (`notre members invitations <org>`).' }),
+    format: Schema.optionalKey(PassphraseFormat),
+  }),
+  output: Schema.Struct({
+    invitation: Schema.String,
+    passphrase: Schema.String,
+    /** Where to type it: `<origin>/join`. */
+    joinUrl: Schema.String,
+    expiresAt: Schema.Number,
+    /** How many waiting browsers the new passphrase turned away. */
+    cancelled: Schema.Int,
+  }),
+  error: MembersFailure,
+})
+
+/** One account the installation owner lent to one person. */
+export const LentAccount = Schema.Struct({
+  participant: Schema.String,
+  account: Schema.String,
+  lentBy: Schema.String,
+  lentAt: Schema.Number,
+})
+export type LentAccount = typeof LentAccount.Type
+
+export const membersLend = defineOperation({
+  id: 'members.lend',
+  kind: 'mutation',
+  asksAs: 'lends accounts to a person',
+  exposure: ['default'],
+  description:
+    "Sets the AI accounts a friend's agents may run on: the list replaces what was lent before, and an empty list lends nothing. Nothing is lent until you pick. A subscription account stays the installation owner's whatever this list says; lend an API key (`notre accounts list --kind api`). Installation owner only. Runs only when the person asked.",
+  input: Schema.Struct({
+    participant: Schema.NonEmptyString.annotate({ description: 'The person, as `notre members list <org>` prints them.' }),
+    accounts: Schema.Array(Schema.NonEmptyString).annotate({ description: 'Account ids, as `notre accounts list` prints them; empty lends nothing.' }),
+  }),
+  output: Schema.Array(LentAccount),
+  error: MembersFailure,
+})
+
+export const membersLent = defineOperation({
+  id: 'members.lent',
+  kind: 'query',
+  exposure: ['default'],
+  description: 'The AI accounts lent to each person (or to one), and who lent them when. Installation owner only.',
+  input: Schema.Struct({ participant: Schema.optionalKey(Schema.NonEmptyString) }),
+  output: Schema.Array(LentAccount),
   error: MembersFailure,
 })
 
@@ -892,6 +976,10 @@ export const operations = [
   membersAdmit,
   membersJoins,
   membersJoinDecide,
+  membersCode,
+  membersPassphrase,
+  membersLend,
+  membersLent,
   membersMe,
   membersCandidates,
   orgsJoinPolicyGet,

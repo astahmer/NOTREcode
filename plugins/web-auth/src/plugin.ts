@@ -8,7 +8,7 @@ import { serveRestart } from '@notrecode/runtime-contracts/serve-restart'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { migrate } from '@notrecode/storage'
-import { Clock, Effect, Option, Schema } from 'effect'
+import { Clock, Effect, Option, Schema, Semaphore } from 'effect'
 import { Base64Url } from 'effect/encoding'
 import { SqlClient } from 'effect/sql'
 import { renderUnicodeCompact } from 'uqr'
@@ -31,6 +31,7 @@ import {
   webOrigins,
   type OriginReach,
   webGuestSignIn,
+  webGuestRelink,
   webGuestRemove,
   webGuestRequests,
   webGuestRevoke,
@@ -40,6 +41,8 @@ import {
   webMemberSignIn,
   webMemberRequests,
   webMemberRevoke,
+  webMemberCode,
+  webMemberPassphrase,
   webGuestSessions,
   webSignIn,
   webRedeem,
@@ -63,10 +66,19 @@ import {
 } from './contracts.ts'
 import { resolveWebAuthOptions, WebAuthOptions, type WebAuthOptions as WebAuthSettings } from './settings.ts'
 import { liveSession, WebSessions } from './resolver.ts'
-import { wordCodeOf as wordCode } from './match-words.ts'
-import { webAccessActions, webAccessDedupeKey, webAccessProducer, webAccessRequestKind } from './notification.ts'
+import { Passphrase, wordCodeOf as wordCode } from './match-words.ts'
+import {
+  webAccessActions,
+  webAccessDedupeKey,
+  webAccessProducer,
+  webAccessRequestKind,
+  webMemberJoinActions,
+  webMemberJoinDedupeKey,
+  webMemberJoinKind,
+} from './notification.ts'
 import { makePasskeys } from './passkey.ts'
-import { makePhonePins } from './phone-pin.ts'
+import { limitKey } from './client-address.ts'
+import { makePasswords, makePhonePins } from './phone-pin.ts'
 import { deviceOf } from './device.ts'
 import { joinParticipantOf, makeGuestJoinStore } from './guest-joins.ts'
 import { makeGuestLinkStore } from './guest-links.ts'
@@ -244,6 +256,35 @@ const remember = <A>(map: Map<string, A>, key: string, value: A): void => {
   if (!oldest.done) map.delete(oldest.value)
 }
 
+/**
+ * Takes one attempt from a sliding window at once, before any asynchronous step: attempts sent in parallel each see the
+ * ones before them, so no burst passes a limit it would fill. False when the window is full. A call that turns out right
+ * gives its attempt back (`giveBackAttempt`), so only misses stay counted.
+ */
+const takeAttempt = (map: Map<string, ReadonlyArray<number>>, key: string, at: number, window: number, limit: number): boolean => {
+  const recent = withinWindow(map.get(key) ?? [], at, window)
+  if (recent.length >= limit) {
+    remember(map, key, recent)
+    return false
+  }
+  remember(map, key, [...recent, at])
+  return true
+}
+
+/** Gives back one attempt `takeAttempt` took at `at`. */
+const giveBackAttempt = (map: Map<string, ReadonlyArray<number>>, key: string, at: number): void => {
+  const times = map.get(key)
+  if (times === undefined) return
+  const index = times.lastIndexOf(at)
+  if (index === -1) return
+  const rest = [...times.slice(0, index), ...times.slice(index + 1)]
+  if (rest.length === 0) map.delete(key)
+  else map.set(key, rest)
+}
+
+/** The key of an installation-wide window in the same maps. */
+const everywhere = '*'
+
 const participantOf = (participant: Participant): WebParticipant => ({ id: participant.id, kind: participant.kind })
 
 /** What each role lets the browser do, as a refusal or a notification says it. */
@@ -298,6 +339,15 @@ const codeFailuresPerAddress = 5
 const codeWindowMillis = 15 * 60 * 1000
 const codeFailuresPerMinute = 30
 const codeLength = 6
+/**
+ * A typed passphrase (IF10): five misses from one address per window, a burst from everywhere, and ten misses on one
+ * invitation per window lock it. None of them spends the invitation: a passphrase opens a join, never a session.
+ */
+const phraseFailuresPerAddress = 5
+const phraseFailuresPerInvitation = 10
+const phraseFailuresPerMinute = 30
+/** At most this many browsers wait on one invitation at once; the owner decides them or they expire in ten minutes. */
+const phraseWaitingPerInvitation = 5
 
 /** A typed in-person code, normalised: case and separators do not count, and the ambiguous O, I and L read as 0 and 1. */
 const shortCodeOf = (typed: string): string | null => {
@@ -311,6 +361,15 @@ const tooManyCodes = (scope: string) =>
     message: `too many wrong codes ${scope}`,
     hint: 'Wait fifteen minutes, or ask the person who shared the thread to open their link for you or show a fresh code.',
   })
+
+const tooManyPassphrases = (scope: string) =>
+  new WebRateLimited({
+    message: `too many wrong passphrases ${scope}`,
+    hint: 'Wait fifteen minutes and type it again, or ask the person who invited you for a new link.',
+  })
+
+const wrongPassphrase = () =>
+  failure('this passphrase is not valid', 'Check the passphrase with the person who invited you; a passphrase stops working when they make a new one.')
 
 const alreadyUsed = (sharer: string | null) =>
   failure(
@@ -500,6 +559,11 @@ const exposures = exposeTools({
       operation: webGuestSignIn.id,
       reason: 'invite plumbing: the invites plugin shares the thread, then mints the guest link; in-process only, never a tool',
     },
+    {
+      _tag: 'Internal',
+      operation: webGuestRelink.id,
+      reason: "invite plumbing: Share's New link renews the invitation's code in place; in-process only, never a tool",
+    },
     { _tag: 'Internal', operation: webGuestSessions.id, reason: 'invite plumbing: invites.list reads who joined an invitation; in-process only' },
     {
       _tag: 'Internal',
@@ -535,6 +599,12 @@ const exposures = exposeTools({
       reason: 'member plumbing: members.joinDecide calls it, and it checks the installation owner itself; in-process only',
     },
     { _tag: 'Internal', operation: webMemberRevoke.id, reason: 'member plumbing: members.uninvite stops the link of its invitation; in-process only' },
+    { _tag: 'Internal', operation: webMemberCode.id, reason: 'member plumbing: members.code shows the one-time code of its invitation; in-process only' },
+    {
+      _tag: 'Internal',
+      operation: webMemberPassphrase.id,
+      reason: 'member plumbing: members.passphrase makes the passphrase of its invitation; in-process only',
+    },
   ],
 })
 
@@ -567,6 +637,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
       webRevoke,
       webExtend,
       webGuestSignIn,
+      webGuestRelink,
       webGuestSessions,
       webGuestRevoke,
       webGuestRemove,
@@ -578,6 +649,8 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
       webMemberRequests,
       webMemberDecide,
       webMemberRevoke,
+      webMemberCode,
+      webMemberPassphrase,
       webRequestAccess,
       webRequestStatus,
       webAccessRequests,
@@ -613,7 +686,21 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
       const misses = new Map<string, ReadonlyArray<number>>()
       // Wrong in-person codes, per address and installation-wide: in memory and bounded like `misses`, no timer.
       const codeMisses = new Map<string, ReadonlyArray<number>>()
-      let codeBurst: ReadonlyArray<number> = []
+      const codeBurst = new Map<string, ReadonlyArray<number>>()
+      // Wrong passphrases, per address, per invitation and installation-wide: in memory and bounded like `codeMisses`.
+      const phraseMisses = new Map<string, ReadonlyArray<number>>()
+      const phraseMissesOfInvitation = new Map<string, ReadonlyArray<number>>()
+      const phraseBurst = new Map<string, ReadonlyArray<number>>()
+      const passwords = yield* makePasswords
+      /** One right passphrase at a time counts the waiting browsers and adds its own, so parallel ones cannot all fit under the cap. */
+      const passphraseJoins = yield* Semaphore.make(1)
+      /**
+       * A hash no passphrase matches, made on the first miss: a passphrase whose tag finds no row still runs one slow
+       * hash against it, so the answer takes as long as a wrong passphrase of a real invitation and timing tells nothing.
+       */
+      const decoyHash = yield* Effect.cached(passwords.hash('web-member-passphrase decoy, never a passphrase'))
+      /** The lookup key of a passphrase: its first two words or four digits, so a typed one finds its row without a slow hash per row. */
+      const passphraseTagOf = (passphrase: string) => hash(`web-member-passphrase:${Passphrase.tagPart(passphrase)}`)
 
       /** These warnings name what a minting session will lack: an owner session already has `@ui` through its credential. */
       const exposureWarnings = (participant: Participant): Effect.Effect<ReadonlyArray<string>> =>
@@ -784,15 +871,17 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
         Effect.gen(function* () {
           const at = yield* now
           const address = input.address ?? 'unknown'
-          const recent = withinWindow(misses.get(address) ?? [], at, rateWindowMillis)
-          if (recent.length >= failedRedeemsPerMinute) {
-            remember(misses, address, recent)
+          // Counted before the first asynchronous step, and given back below once the code turns out right.
+          if (!takeAttempt(misses, limitKey(address), at, rateWindowMillis, failedRedeemsPerMinute))
             return yield* failure(
               `too many failed sign-in attempts from ${address}`,
               `Wait a minute and retry: one address gets ${String(failedRedeemsPerMinute)} failed redeems a minute (HTTP 429), and a fresh link comes from \`notre web sign-in\`.`,
             )
-          }
           const host = input.host?.toLowerCase()
+          const words = Passphrase.read(input.code)
+          // A passphrase and a short code keep their own, tighter windows.
+          if (words !== null || shortCodeOf(input.code) !== null) giveBackAttempt(misses, limitKey(address), at)
+          if (words !== null) return yield* redeemPassphrase({ ...input, words, address, at, host })
           const short = shortCodeOf(input.code)
           if (short !== null) return yield* redeemShort({ ...input, code: short, address, at, host })
           const codeHash = yield* hash(input.code)
@@ -803,12 +892,11 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
           }
           const consumed = yield* store.consumeLogin({ codeHash, at, host })
           if (Option.isNone(consumed)) {
-            remember(misses, address, [...recent, at])
             const used = yield* store.usedApprovalLogin({ codeHash, at, host })
             if (Option.isSome(used)) return yield* alreadyUsed(used.value)
             return yield* invalidCode()
           }
-          misses.delete(address)
+          giveBackAttempt(misses, limitKey(address), at)
           if (consumed.value.approval && consumed.value.prefix !== null) return yield* openJoin({ consumed: consumed.value, codeHash, input, at })
           return yield* startSession({ consumed: consumed.value, input: { ...input, host }, at })
         }).pipe(Effect.withSpan('web redeem'))
@@ -870,22 +958,86 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
       }) =>
         Effect.gen(function* () {
           const { at, address } = input
-          const recent = withinWindow(codeMisses.get(address) ?? [], at, codeWindowMillis)
-          codeBurst = withinWindow(codeBurst, at, rateWindowMillis)
-          if (recent.length >= codeFailuresPerAddress) return yield* tooManyCodes(`from ${address}`)
-          if (codeBurst.length >= codeFailuresPerMinute) return yield* tooManyCodes('on this server right now')
+          // Both windows are taken before the first asynchronous step, so parallel guesses cannot all pass the check
+          // (this code joins without an approval); a right code gives its attempts back.
+          if (!takeAttempt(codeMisses, limitKey(address), at, codeWindowMillis, codeFailuresPerAddress)) return yield* tooManyCodes(`from ${address}`)
+          if (!takeAttempt(codeBurst, everywhere, at, rateWindowMillis, codeFailuresPerMinute)) {
+            giveBackAttempt(codeMisses, limitKey(address), at)
+            return yield* tooManyCodes('on this server right now')
+          }
           const consumed = yield* store.consumeShort({ shortHash: yield* hash(input.code), at })
-          if (Option.isNone(consumed)) {
-            remember(codeMisses, address, [...recent, at])
-            codeBurst = [...codeBurst, at]
+          if (Option.isNone(consumed))
             return yield* failure(
               'this code is not valid',
               'Check the six characters with the person showing it; a code works once and only for fifteen minutes.',
             )
-          }
-          codeMisses.delete(address)
-          return yield* startSession({ consumed: consumed.value, input, at })
+          giveBackAttempt(codeMisses, limitKey(address), at)
+          giveBackAttempt(codeBurst, everywhere, at)
+          if (!isMemberPrefix(consumed.value.prefix)) return yield* startSession({ consumed: consumed.value, input, at })
+          // A members invitation's code (IF8): the owner handing it over is the approval, so the typist becomes a new
+          // person at once, admitted before the session exists, exactly like an approved join.
+          const participant = { id: `person:${hex(yield* random.randomBytes(12))}`, kind: 'human' as const }
+          yield* admitMember({ prefix: consumed.value.prefix ?? '', participant: participant.id })
+          return yield* startSession({ consumed: { ...consumed.value, participant }, input, at })
         })
+
+      /**
+       * A passphrase typed on `/join` (IF9–IF10): found by its tag, checked with the slow hash, and only ever opening a
+       * join the installation owner decides. Wrong tries are counted per address, per invitation and installation-wide;
+       * none of them spends the invitation, and at most a few browsers wait on one invitation at a time.
+       */
+      const redeemPassphrase = (
+        input: Omit<typeof webRedeem.input.Type, 'host'> & {
+          readonly words: string
+          readonly address: string
+          readonly host: string | undefined
+          readonly at: number
+        },
+      ) =>
+        Effect.gen(function* () {
+          const { at, address } = input
+          // Every window is taken before the asynchronous step it guards, so attempts sent in parallel cannot all pass
+          // the check and then run the slow hash; a right passphrase gives its attempts back.
+          if (!takeAttempt(phraseMisses, limitKey(address), at, codeWindowMillis, phraseFailuresPerAddress)) return yield* tooManyPassphrases(`from ${address}`)
+          if (!takeAttempt(phraseBurst, everywhere, at, rateWindowMillis, phraseFailuresPerMinute)) {
+            giveBackAttempt(phraseMisses, limitKey(address), at)
+            return yield* tooManyPassphrases('on this server right now')
+          }
+          const rows = yield* store.passphrasesOf({ tag: yield* passphraseTagOf(input.words), at })
+          if (rows.length === 0) {
+            yield* decoyHash.pipe(
+              Effect.flatMap(decoy => passwords.verify(input.words, decoy)),
+              Effect.catch(() => Effect.succeed(false)),
+              Effect.withSpan('web passphrase check', { attributes: { decoy: true } }),
+            )
+            return yield* wrongPassphrase()
+          }
+          for (const row of rows) {
+            const prefix = row.consumed.prefix ?? ''
+            if (!takeAttempt(phraseMissesOfInvitation, prefix, at, codeWindowMillis, phraseFailuresPerInvitation))
+              return yield* tooManyPassphrases('for this invitation')
+            const right = yield* passwords.verify(input.words, row.passphraseHash).pipe(
+              Effect.catch(() => Effect.succeed(false)),
+              Effect.withSpan('web passphrase check', { attributes: { decoy: false } }),
+            )
+            if (!right) continue
+            giveBackAttempt(phraseMissesOfInvitation, prefix, at)
+            giveBackAttempt(phraseMisses, limitKey(address), at)
+            giveBackAttempt(phraseBurst, everywhere, at)
+            return yield* Semaphore.withPermit(passphraseJoins)(
+              Effect.gen(function* () {
+                if ((yield* joins.pendingCount({ prefix, at })) >= phraseWaitingPerInvitation)
+                  return yield* failure(
+                    'too many browsers already wait on this invitation',
+                    'Wait for the person who invited you to answer the others, or ask them for a new link.',
+                  )
+                const { host, ...rest } = input
+                return yield* openJoin({ consumed: row.consumed, codeHash: row.codeHash, input: host === undefined ? rest : { ...rest, host }, at })
+              }),
+            )
+          }
+          return yield* wrongPassphrase()
+        }).pipe(Effect.withSpan('web passphrase redeem'))
 
       /**
        * Each waiting browser takes one use and gets its own two-word match code.
@@ -926,8 +1078,9 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
           if (expiresAt === undefined) return yield* invalidCode()
           const kernel = yield* Kernel
           // Best effort: the sharer also finds the row in Share and `notre invites pending`, so a missing notice never fails the guest.
-          // A member join has no invitation in the invites plugin: the owner finds it in `notre members joins`.
-          if (!member)
+          // A member join has no invitation in the invites plugin: the installation owner hears of it here (line mj5wq8rt).
+          if (member) yield* notifyMemberJoin({ id, matchCode, device: deviceOf(input.userAgent ?? null), host: input.host ?? consumed.host, at, expiresAt })
+          else
             yield* kernel
               .invokeEncoded('invites.joinRequested', { prefix, id, matchCode, expiresAt, device: deviceOf(input.userAgent ?? null) })
               .pipe(Effect.catchCause(cause => Effect.logDebug('web-auth: the sharer was not notified of a waiting guest', { cause: String(cause) })))
@@ -1115,10 +1268,30 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
             host: new URL(resolved.origin).host,
           })
 
-          const link = `${resolved.origin}/?thread=${encodeURIComponent(input.thread)}#login=${code}`
+          // A guest joins the thread as a new guest, never as the person who shared it: `#join=`, like an installation invitation.
+          const link = `${resolved.origin}/?thread=${encodeURIComponent(input.thread)}#join=${code}`
           // A guest needs no `@ui`: the page calls the `@guest` family, so only the origin's own warning applies.
           return { link, expiresAt, warnings: [...resolved.warnings] }
         }).pipe(Effect.withSpan('web guest login'))
+
+      /** Share's New link: the invitation's live link takes a new code in place; the old link stops working at once. */
+      const relinkGuest = (input: typeof webGuestRelink.input.Type) =>
+        Effect.gen(function* () {
+          if (!(yield* mayUseLink(input.prefix)))
+            return yield* failure(
+              'only someone who may share this thread makes a new link to it',
+              'Ask whoever shared the thread for a new link (Share › New link).',
+            )
+          const at = yield* now
+          const resolved = yield* originOf(input)
+          const code = yield* randomToken(32)
+          const renewed = yield* store.relinkGuest({ prefix: input.prefix, codeHash: yield* hash(code), host: new URL(resolved.origin).host, at })
+          if (Option.isNone(renewed)) return { link: null, warnings: [] }
+          const thread = renewed.value
+          const link = `${resolved.origin}/${thread === null ? '' : `?thread=${encodeURIComponent(thread)}`}#join=${code}`
+
+          return { link, warnings: [...resolved.warnings] }
+        }).pipe(Effect.withSpan('web guest relink'))
 
       /**
        * One prefix or a page of them, read in one call; a prefix named twice answers once. A page leaves out what the caller
@@ -1260,7 +1433,8 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
             host: new URL(resolved.origin).host,
           })
 
-          return { link: `${resolved.origin}/#login=${code}`, expiresAt, warnings: [...resolved.warnings] }
+          // IF9: an installation invitation asks to join as a new person, so it reads `#join=`, never `#login=` (sign in as the minter).
+          return { link: `${resolved.origin}/#join=${code}`, expiresAt, warnings: [...resolved.warnings] }
         }).pipe(Effect.withSpan('web member login'))
 
       const ownerOnly = (action: string) => failure(`only a person who owns this installation may ${action}`, 'Ask the installation owner to open Members.')
@@ -1285,6 +1459,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
           if (waiting === null) return yield* notWaiting
           const decided = yield* joins.decide({ prefix: waiting.prefix, id: waiting.id, decision: input.decision, at })
           if (decided === null) return yield* notWaiting
+          yield* closeMemberJoin(waiting.id, at)
 
           return { request: decided, decision: input.decision }
         }).pipe(Effect.withSpan('web member decide'))
@@ -1306,6 +1481,74 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
             )
             .pipe(Effect.catchTag('SqlError', cause => Effect.fail(failure(cause.message, 'Try stopping the invitation again.'))))
         }).pipe(Effect.withSpan('web member revoke'))
+
+      const mintMemberCode = (input: typeof webMemberCode.input.Type) =>
+        Effect.gen(function* () {
+          if (!(yield* callerIsPerson) || !(yield* callerIsOwner)) return yield* ownerOnly('show a code that joins this installation')
+          const at = yield* now
+          const code = [...(yield* random.randomBytes(codeLength))].map(byte => accessAlphabet[byte % accessAlphabet.length] ?? '0').join('')
+          const expiresAt = at + codeTtlMillis
+          const taken = yield* store.setMemberShortCode({
+            prefix: memberPrefixOf(input.invitation),
+            shortHash: yield* hash(code),
+            shortExpiresAt: expiresAt,
+            at,
+          })
+          if (!taken)
+            return yield* failure(
+              'this invitation has no live link to open with a code',
+              'Invite them again (`notre members invite`), then show the code of that invitation.',
+            )
+
+          return { code, expiresAt }
+        }).pipe(Effect.withSpan('web member code'))
+
+      /**
+       * A new passphrase for one members invitation. It replaces the earlier one and turns away every browser still waiting
+       * on the invitation: joins do not record whether a link or a passphrase opened them, so all of them go (people who
+       * already joined stay). Shown once; the row holds only its tag and its slow hash.
+       */
+      const mintMemberPassphrase = (input: typeof webMemberPassphrase.input.Type) =>
+        Effect.gen(function* () {
+          if (!(yield* callerIsPerson) || !(yield* callerIsOwner)) return yield* ownerOnly('make a passphrase that joins this installation')
+          const at = yield* now
+          const resolved = yield* originOf(input)
+          const prefix = memberPrefixOf(input.invitation)
+          const format = input.format ?? Passphrase.defaultFormat
+          let passphrase: string | null = null
+          // Digits throw away one byte in forty; drawing again is rarer than one call in a thousand.
+          while (passphrase === null) passphrase = Passphrase.of(yield* random.randomBytes(Passphrase.bytesFor(format)), format)
+          const passphraseHash = yield* passwords
+            .hash(passphrase)
+            .pipe(Effect.mapError(cause => failure(`the passphrase could not be hashed: ${cause.message}`, 'Try making the passphrase again.')))
+          const expiresAt = at + input.ttlSeconds * 1000
+          const tag = yield* passphraseTagOf(passphrase)
+          const codeHash = yield* hash(yield* randomToken(32))
+          const cancelled = yield* sql
+            .withTransaction(
+              Effect.gen(function* () {
+                const waiting = yield* joins.pendingCount({ prefix, at })
+                yield* joins.revoke({ prefix, at })
+                yield* store.insertPassphrase({
+                  codeHash,
+                  tag,
+                  passphraseHash,
+                  participant: { id: prefix, kind: 'human' },
+                  prefix,
+                  sessionDays: settings.sessionDays,
+                  sharer: input.sharer ?? null,
+                  createdAt: at,
+                  expiresAt,
+                  host: new URL(resolved.origin).host,
+                })
+
+                return waiting
+              }),
+            )
+            .pipe(Effect.catchTag('SqlError', cause => Effect.fail(failure(cause.message, 'Try making the passphrase again.'))))
+
+          return { passphrase: Passphrase.shown(passphrase), joinUrl: `${resolved.origin}/join`, expiresAt, cancelled }
+        }).pipe(Effect.withSpan('web member passphrase', { attributes: { kind: input.format?.kind ?? 'words' } }))
 
       /**
        * An approved member join: the person is admitted first, as the installation owner (`members.admit` is idempotent
@@ -1382,6 +1625,51 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
               message: receipt.message,
             })
         })
+
+      /**
+       * The installation owner's `web.member-join` notification: a browser waits on an installation invitation. Best
+       * effort like the guest's: the row also shows in Settings › Members and `notre members joins`.
+       */
+      const notifyMemberJoin = (input: {
+        readonly id: string
+        readonly matchCode: string
+        readonly device: string | null
+        readonly host: string | null
+        readonly at: number
+        readonly expiresAt: number
+      }) =>
+        Effect.gen(function* () {
+          const host = input.host ?? 'this installation'
+          const on = input.device === null ? '' : ` on ${input.device}`
+          const receipt = yield* asProducer(
+            NotificationKinds.publish({
+              kind: webMemberJoinKind,
+              payload: { matchCode: input.matchCode, device: input.device, host },
+              audience: { _tag: 'Owner' },
+              eventId: webMemberJoinDedupeKey(input.id),
+              dedupeKey: webMemberJoinDedupeKey(input.id),
+              subject: { kind: webMemberJoinKind.id, id: input.id, label: input.matchCode },
+              title: `Someone asks to join ${host} · ${input.matchCode}`,
+              body: `A browser${on} opened your installation invitation and waits to join. Check it shows ${input.matchCode}. Approve: \`notre members join-decide '${input.matchCode}' --decision approve\` · deny: \`notre members join-decide '${input.matchCode}' --decision deny\`. The request expires in ten minutes.`,
+              actions: webMemberJoinActions,
+              occurredAt: input.at,
+              expiresAt: input.expiresAt,
+            }),
+          ).pipe(Effect.catchCause(cause => Effect.succeed({ _tag: 'Failed' as const, message: String(cause) })))
+          if (receipt._tag === 'Failed')
+            yield* Effect.logDebug('web-auth: the owner was not notified of a browser waiting to join; it still shows in `notre members joins`', {
+              message: receipt.message,
+            })
+        })
+
+      /** Closes the owner's member-join notification once the browser is approved or turned away. */
+      const closeMemberJoin = (joinId: string, at: number) =>
+        asProducer(
+          NotificationKinds.resolve({ kind: webMemberJoinKind, dedupeKey: webMemberJoinDedupeKey(joinId), resolution: 'resolved', resolvedAt: at }),
+        ).pipe(
+          Effect.catchCause(() => Effect.void),
+          Effect.asVoid,
+        )
 
       /** Closes the owner's notification once the request is decided, wherever it was decided. */
       const closeNotification = (accessId: string, at: number) =>
@@ -1779,7 +2067,10 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
         contribute(webMemberRequests).impl({ name: 'web', strength: 'default', run: listMemberRequests }),
         contribute(webMemberDecide).impl({ name: 'web', strength: 'default', run: decideMember }),
         contribute(webMemberRevoke).impl({ name: 'web', strength: 'default', run: revokeMemberLink }),
+        contribute(webMemberCode).impl({ name: 'web', strength: 'default', run: mintMemberCode }),
+        contribute(webMemberPassphrase).impl({ name: 'web', strength: 'default', run: mintMemberPassphrase }),
         contribute(webGuestSessions).impl({ name: 'sqlite', strength: 'default', run: listGuestSessions }),
+        contribute(webGuestRelink).impl({ name: 'sqlite', strength: 'default', run: relinkGuest }),
         contribute(webGuestRevoke).impl({ name: 'sqlite', strength: 'default', run: revokeGuests }),
         contribute(webGuestRemove).impl({ name: 'sqlite', strength: 'default', run: removeOneGuest }),
         contribute(webGuestRequests).impl({ name: 'sqlite', strength: 'default', run: listGuestRequests }),

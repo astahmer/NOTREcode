@@ -68,9 +68,23 @@ timer, Signed-in browsers and Phone lock, Pair a phone and Access requests.
   grant), listed in the thread's Share, so Remove there ends the live view. A View or Comment request with no thread is
   refused before it waits; a request with no thread is the installation sign-in it always was.
 - `web.guestSignIn` / `web.guestSessions` / `web.guestRevoke` / `web.guestRemove` are the `invites` plugin's plumbing, Internal (no group, no
-  tool): an invitation's link signs in numbered guests (`guest:<inviteId>:<n>`), each session carrying the `@guest`
+  tool): an invitation's link (`<origin>/?thread=<id>#join=<code>`: a guest joins as a new guest, never as the person who shared it) signs in numbered guests (`guest:<inviteId>:<n>`), each session carrying the `@guest`
   ceiling, so a browser joiner reaches only the one thread its invitation shared and only that operation family. Each asks
   whether the caller may share the invitation's thread, which `web_guest_links` keeps after the link itself is used up.
+- `web.memberSignIn` is the `members` plugin's plumbing, Internal: `members.invite` mints an installation invitation's
+  link, `<origin>/#join=<code>`. `#join=` asks to join as a new person (`person:<id>`), where `#login=` signs in as whoever
+  minted the link; the page reads and drops both fragments the same way and `/web/login` redeems both. A join always
+  waits for the installation owner's approval (`members.joinDecide`).
+- `web.memberPassphrase` and `web.memberCode` are the same plumbing (IF8–IF10), Internal, installation owner only.
+  A passphrase is six words of the BIP-39 list (66 bits) unless the caller picks another `format`: 4 to 10 words, or 10
+  to 16 digits like a PIN, shown in groups of four. Digits start at ten because a wrong one finds no row, so only the
+  limit of 30 tries a minute from everywhere slows a guesser: about 1.3 million tries over a link's 30 days, below 1 in
+  7,000 of 10^10. It is typed at `<origin>/join` like a Wi-Fi password and only asks to join: the browser waits with two
+  match words for the owner. It is stored as a tag (hash of its first two words or four digits, to find the row) and a PBKDF2 hash; typing it never spends the invitation (`members.admit` does, at approval). Wrong tries are
+  refused after 5 per address per 15 minutes, 10 per invitation per 15 minutes, or 30 a minute from everywhere, and at
+  most 5 browsers wait on one invitation. Making a new passphrase replaces the old one and turns away every browser still
+  waiting on that invitation. A one-time code (six characters, fifteen minutes, one use) is the owner's approval: it
+  admits a new person at once and spends one use of the invitation's newest live link.
 - `web.participantRevoke` is the `members` plugin's plumbing, Internal: once `members.remove` leaves a person in no
   organization or project, it ends their browser sessions and unused sign-in links and revokes their passkeys. The
   installation owner is never signed out; a retried `members.remove` runs it again.
@@ -143,10 +157,16 @@ and Docker Desktop's dashboards behave on localhost:
 | `requestLimit`           | `20`    | Pending access requests the installation may hold; more are refused with HTTP 429.                       |
 | `allowInsecureOrigins`   | `[]`    | Hosts (`host` or `host:port`) whose plain-HTTP origin mints links anyway.                                |
 | `tailnetLogins`          | `[]`    | Tailscale logins that open the page through `tailscale serve` as the owner, with no link.                |
+| `trustedProxies`         | `[]`    | Reverse proxy addresses whose `X-Forwarded-For` names the browser the sign-in limits count.              |
 
 Plain HTTP is accepted for loopback (`localhost`, `127.0.0.0/8`, `::1`) and tailnet origins (`100.64.0.0/10`,
 `fd7a:115c:a1e0::/48`, `*.ts.net`). Any other origin needs https, unless `allowInsecureOrigins` names it: then the link
 is minted with a warning that the page shows as a warning bar, because the session token travels in the clear.
+
+`trustedProxies` matters behind Caddy, nginx or a tunnel: every browser then reaches the server from the proxy's address,
+so the failed-code limits (per address) would count all visitors as one. With the proxy's address listed, the limits
+count the right-most `X-Forwarded-For` hop that is not itself a listed proxy; from any other address the header is
+ignored, so a browser never picks the address it is counted under (`src/client-address.ts`).
 
 `tailnetLogins` trusts the `Tailscale-User-Login` header `tailscale serve` sets, and only on a request that reached this
 machine's loopback, under a `*.ts.net` Host, with no Funnel or cloudflared marker. Leave it empty while anything else

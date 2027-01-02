@@ -336,7 +336,7 @@ export const webSignIn = defineOperation({
     ),
   }),
   output: Schema.Struct({
-    /** `<origin>/#login=<code>`: the fragment never reaches a server log or a `Referer`. */
+    /** `<origin>/#join=<code>`: the fragment never reaches a server log or a `Referer`. */
     link: Schema.String,
     /** The link as a Unicode terminal QR code, to scan with a phone. */
     qr: Schema.String,
@@ -537,7 +537,7 @@ export const webGuestSignIn = defineOperation({
     sharer: Schema.optionalKey(Bounded(100)),
   }),
   output: Schema.Struct({
-    /** `<origin>/?thread=<id>#login=<code>`: the fragment never reaches a server log or a `Referer`. */
+    /** `<origin>/?thread=<id>#join=<code>`: the fragment never reaches a server log or a `Referer`. */
     link: Schema.String,
     expiresAt: Millis,
     warnings: Schema.Array(Schema.String),
@@ -568,6 +568,31 @@ export const webGuestSessions = defineOperation({
 })
 
 /** Stop an invitation and, unless the caller keeps existing guests, end their sessions too. */
+/**
+ * Share's New link (plans/work/instance-invites.md IF9, line ^tr4pxn8c): the invitation's live link gets a new code in
+ * place, so the old link stops working while the uses already spent, the guests already in and the expiry stay. Opening
+ * or reading the sheet never calls it. Internal, never a tool.
+ */
+export const webGuestRelink = defineOperation({
+  id: 'web.guestRelink',
+  kind: 'mutation',
+  // The link it returns signs a browser in: for the caller alone, never a trigger's event.
+  confidential: true,
+  description:
+    "Give one invitation's live link a new code: the old link stops working at once, while the uses already spent, the guests already in and the expiry stay. Null when the invitation has no live link (used up, revoked or expired). It answers only a caller who may share the invitation's thread; the invites plugin calls it for Share's New link. Runs only when the person asked.",
+  input: Schema.Struct({
+    prefix: GuestPrefix,
+    /** The origin the browser reaches, under the same rules as `web.signIn`. */
+    origin: Schema.optionalKey(WebUrl),
+  }),
+  output: Schema.Struct({
+    /** `<origin>/?thread=<id>#join=<code>`, or null when no live link was left to renew. */
+    link: Schema.NullOr(Schema.String),
+    warnings: Schema.Array(Schema.String),
+  }),
+  error: WebFailure,
+})
+
 export const webGuestRevoke = defineOperation({
   id: 'web.guestRevoke',
   kind: 'mutation',
@@ -674,7 +699,7 @@ export const webMemberSignIn = defineOperation({
     sharer: Schema.optionalKey(Bounded(100)),
   }),
   output: Schema.Struct({
-    /** `<origin>/#login=<code>`: the fragment never reaches a server log or a `Referer`. */
+    /** `<origin>/#join=<code>`: the fragment never reaches a server log or a `Referer`. */
     link: Schema.String,
     expiresAt: Millis,
     warnings: Schema.Array(Schema.String),
@@ -701,6 +726,62 @@ export const webMemberDecide = defineOperation({
     'Approve or deny one browser waiting to join through a members invitation link, by its id or match words: only a pending, unexpired request changes. It answers only a person who owns the installation; members.joinDecide calls it. Runs only when the person asked.',
   input: Schema.Struct({ id: Bounded(100), decision: Schema.Literals(['approve', 'deny']) }),
   output: Schema.Struct({ request: GuestJoin, decision: Schema.Literals(['approve', 'deny']) }),
+  error: WebFailure,
+})
+
+/**
+ * IF8 "Ask for a one-time code": a six-character code for one members invitation's link, typed at `<origin>/join`. The
+ * installation owner showing or sending it is the approval, so the typist joins at once as a new person. Internal.
+ */
+export const webMemberCode = defineOperation({
+  id: 'web.memberCode',
+  kind: 'mutation',
+  // The code it returns is for the caller alone: an observer (a trigger's event) learns only that it ran.
+  confidential: true,
+  description:
+    "Mint a six-character one-time code for one members invitation's live link: typed at <origin>/join it joins the typist at once as a new person:<id> (the installation owner handing it over is the approval). Single use, fifteen minutes, stored only as a hash, replacing any earlier code. Installation owner only; members.code calls it. Runs only when the person asked.",
+  input: Schema.Struct({ invitation: MemberInvitation }),
+  output: Schema.Struct({ code: Schema.String, expiresAt: Millis }),
+  error: WebFailure,
+})
+
+/** How a passphrase is made: list words (the default) or digits like a PIN. */
+export const MemberPassphraseFormat = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal('words'), length: Schema.Int.check(Schema.isBetween({ minimum: 4, maximum: 10 })) }),
+  Schema.Struct({ kind: Schema.Literal('digits'), length: Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 16 })) }),
+]).annotate({
+  description:
+    "How the passphrase is made: `words` (4 to 10 words of a public list, 6 by default) or `digits` like a PIN (10 to 16). Digits need at least 10: a wrong one is slowed only by the installation-wide limit of 30 tries a minute, so over a link's 30 days fewer digits could be guessed.",
+})
+
+/**
+ * IF9–IF10: the passphrase of one members invitation, typed at `<origin>/join` like a Wi-Fi password. Typing it only asks
+ * to join: the browser waits with two match words until the installation owner approves. Each call makes a new one and
+ * turns away the browsers still waiting on the invitation; people who already joined stay. Internal.
+ */
+export const webMemberPassphrase = defineOperation({
+  id: 'web.memberPassphrase',
+  kind: 'mutation',
+  // The code it returns is for the caller alone: an observer (a trigger's event) learns only that it ran.
+  confidential: true,
+  description:
+    'Make a new passphrase (six words unless `format` says otherwise) for one members invitation: typed at <origin>/join it asks to join, and the installation owner still approves each browser. Shown once, stored only as a slow hash; making another replaces it and turns away the browsers still waiting on that invitation, never the people who joined. Installation owner only; members.passphrase calls it. Runs only when the person asked.',
+  input: Schema.Struct({
+    invitation: MemberInvitation,
+    /** How long the passphrase works (1 hour to 30 days), like the invitation. */
+    ttlSeconds: Schema.Int.check(Schema.isBetween({ minimum: 3600, maximum: 2_592_000 })),
+    format: Schema.optionalKey(MemberPassphraseFormat),
+    origin: Schema.optionalKey(WebUrl),
+    sharer: Schema.optionalKey(Bounded(100)),
+  }),
+  output: Schema.Struct({
+    passphrase: Schema.String,
+    /** Where to type it: `<origin>/join`. */
+    joinUrl: Schema.String,
+    expiresAt: Millis,
+    /** How many waiting browsers the new passphrase turned away. */
+    cancelled: Schema.Int,
+  }),
   error: WebFailure,
 })
 
@@ -912,6 +993,7 @@ export const operations = [
   webRevoke,
   webExtend,
   webGuestSignIn,
+  webGuestRelink,
   webGuestSessions,
   webGuestRevoke,
   webGuestRemove,
@@ -923,6 +1005,8 @@ export const operations = [
   webMemberRequests,
   webMemberDecide,
   webMemberRevoke,
+  webMemberCode,
+  webMemberPassphrase,
   webRequestAccess,
   webRequestStatus,
   webAccessRequests,

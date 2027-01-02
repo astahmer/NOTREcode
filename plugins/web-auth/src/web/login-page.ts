@@ -7,7 +7,7 @@ import { inlineError, phoneTargets } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { choiceMark } from '@notrecode/web-plugin/choice-mark'
-import { LoginLink } from './link-fragment.ts'
+import { LoginLink, linkMarkers } from './link-fragment.ts'
 import { type AccessStatus, AccessStatus as AccessStatusSchema, AskedRole, LoginSession } from './session.ts'
 
 /**
@@ -21,8 +21,8 @@ import { type AccessStatus, AccessStatus as AccessStatusSchema, AskedRole, Login
  * When the UI operations are unserved because the plugin serving them is turned off (`plugin-off`), it names
  * `notre plugins enable <plugin>` instead.
  *
- * Two outsider ways in share it: `<origin>/join` (`join`) takes the six-character code a sharer shows in person, and a
- * named person's link that bound this browser waits here for the sharer ("Waiting for Sam to let you in") with the two
+ * Two outsider ways in share it: `<origin>/join` (`join`) takes the six-character code a sharer shows in person or an
+ * invitation's passphrase, and a named person's link that bound this browser waits here for the sharer ("Waiting for Sam to let you in") with the two
  * words the sharer compares, then opens the one thread the guest session reaches.
  *
  * A visitor on a thread's own address (`/?thread=<id>`) asks the owner for that thread (multiplayer D91): View (the
@@ -107,12 +107,11 @@ const joinCodeOf = (text: string): string => text.replace(/[\s-]/g, '').toUpperC
 
 /**
  * A pasted code, or a whole link pasted as text: the fragment carries the code, and a link with a query before it still
- * ends at `#login=` (`?thread=…#login=…`).
+ * ends at `#login=` or `#join=` (`?thread=…#join=…`). Anything else (a passphrase of words) goes to the server as typed.
  */
 const codeOf = (text: string): string => {
-  const marker = '#login='
-  const at = text.indexOf(marker)
-  const code = (at === -1 ? text : text.slice(at + marker.length)).trim()
+  const found = linkMarkers.map(marker => ({ marker, at: text.indexOf(marker) })).find(each => each.at !== -1)
+  const code = (found === undefined ? text : text.slice(found.at + found.marker.length)).trim()
   return joinCodeOf(code).length === 6 ? joinCodeOf(code) : code
 }
 
@@ -269,6 +268,13 @@ const styles = {
     backgroundColor: 'bg',
     phone: { paddingBlock: 4, paddingInline: 2 },
   }),
+  // The join page holds one field: it sits in the middle of the screen, as a meeting or quiz join page does, not at the
+  // top of an empty one.
+  joinPage: css.class({ minHeight: '100dvh', justifyContent: 'center' }),
+  /** The join page's one field: a size up, so a code or passphrase copied by hand reads back as typed. */
+  joinInput: css.class({ height: 'tap', fontSize: 'lg' }),
+  /** Join before anything is typed: quieter than a live button, so it does not read as the next step. */
+  joinSubmit: css.class({ _disabled: { opacity: 0.4, cursor: 'default' } }),
   title: css.class({ margin: 0, fontSize: 'lg', fontWeight: 'semibold' }),
   lead: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
   command: css.class({
@@ -609,10 +615,13 @@ export const LoginNoDeps = LoginDef.make({
     const asking = owner && model.pageThread !== ''
     return h.div
       .attr('id', 'login')
-      .class(`${phoneTargets} ${styles.page}`)
+      .class(`${phoneTargets} ${styles.page}${joining ? ` ${styles.joinPage}` : ''}`)
       .children(
         h.h1.class(styles.title).children(pageTitle({ joining, guest, asking })),
-        h.p.attr('id', 'login-host').class(styles.lead).children(globalThis.location.host),
+        h.p
+          .attr('id', 'login-host')
+          .class(styles.lead)
+          .children(joining ? `You are joining ${globalThis.location.host}` : globalThis.location.host),
         h.props.mode === 'expired' && h.p.class(styles.lead).children('This session ended. Sign in again.'),
         h.props.mode === 'exposure' && exposureHint(h),
         h.props.mode === 'plugin-off' && pluginOffHint(h, h.props.plugin ?? 'ui-host'),
@@ -707,29 +716,34 @@ export const LoginNoDeps = LoginDef.make({
           !waiting &&
           owner &&
           h.div.class(styles.or).children(h.span.class(styles.rule), h.span.children('or sign in with a link'), h.span.class(styles.rule)),
-        signingIn && !waiting && joining && h.p.class(styles.lead).children('Type the six-character code the person sharing with you shows on their screen.'),
+        signingIn && !waiting && joining && h.p.class(styles.lead).children('Type the code or the passphrase the person who invited you gave you.'),
         signingIn &&
           !waiting &&
           h.div.class(styles.field).children(
             h.label
               .attr('for', joining ? 'join-code' : 'login-code')
               .class(styles.label)
-              .children(joining ? 'Code' : 'Login link or code'),
+              .children(joining ? 'Code or passphrase' : 'Login link or code'),
             h.input
               .attr('id', joining ? 'join-code' : 'login-code')
               .attr('type', 'text')
               .attr('autocomplete', 'one-time-code')
-              .attr('autocapitalize', joining ? 'characters' : 'off')
-              .attr('maxlength', joining ? '9' : '400')
-              .class(styles.input)
+              .attr('autocapitalize', 'off')
+              .attr('maxlength', joining ? '200' : '400')
+              // The join page has nothing else to do: the caret waits in its field.
+              .attr('autofocus', joining ? '' : undefined)
+              // The three shapes it takes: a six-character code, words, or digits like a PIN.
+              .attr('placeholder', joining ? '6-character code, words or digits' : undefined)
+              .class(joining ? `${styles.input} ${styles.joinInput}` : styles.input)
               .value(model.code)
               .on('input', ({ value }) => LoginMessage.TypedCode({ value })),
           ),
         signingIn &&
           !waiting &&
-          Button(h, { props: { type: 'button' }, onPress: LoginMessage.Submitted() })
+          // Join stays quiet until something is typed; the owner's Sign in keeps its own rules.
+          Button(h, { props: { type: 'button', disabled: joining && model.code.trim() === '' }, onPress: LoginMessage.Submitted() })
             .attr('id', joining ? 'join-submit' : 'login-submit')
-            .class(joining ? buttonClasses.primary : buttonClasses.secondary)
+            .class(joining ? `${buttonClasses.primary} ${styles.joinSubmit}` : buttonClasses.secondary)
             .children(joining ? 'Join' : 'Sign in'),
         error === '' ? h.p.attr('id', 'login-error') : h.p.attrs({ id: 'login-error', role: 'alert' }).class(inlineError).children(`${error} — ${hint}`),
       )

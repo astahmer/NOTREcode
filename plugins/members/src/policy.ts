@@ -588,7 +588,7 @@ const membershipOf = (snapshot: Snapshot, options: { readonly org: string; reado
 
 const patternsOf = (
   snapshot: Snapshot,
-  options: { readonly org: string; readonly role: string; readonly friendAgents?: boolean | undefined },
+  options: { readonly org: string; readonly role: string; readonly friendAgents?: boolean | 'walled' | undefined },
 ): ReadonlyArray<string> =>
   options.role === 'friend' && options.friendAgents === true
     ? friendAgentPatterns
@@ -622,9 +622,21 @@ export interface DecideOptions {
   /** The project of a call without a thread (`threads.create { project }`, the invocation's scope). */
   readonly project: string | null
   readonly defaultVisibility: Visibility
-  /** `members.friendAgents`: whether a friend may start and steer agents (off: it reads and comments only). */
-  readonly friendAgents?: boolean
+  /**
+   * `members.friendAgents`: whether a friend may start and steer agents (off: it reads and comments only). `walled`: the
+   * setting is on but no sandbox confines a friend's shell yet, so a friend still reads and comments only and the refusal
+   * of an agent call says why (plans/work/instance-invites.md, the strict machine wall).
+   */
+  readonly friendAgents?: boolean | 'walled'
 }
+
+/** The way out of the strict machine wall, in a person's words: the setting that confines a friend's shell. */
+export const friendWallHint =
+  'friends start agents only once the OS sandbox keeps a shell away from this installation’s home, its tokens and the provider sign-ins, and today’s `tools.sandbox` enforce mode still lets a shell read them; until then friends read and comment, and their agents run on their own installation'
+
+/** Why a friend reads and comments only while the owner keeps friend agents off, and the owner's way to change it. */
+export const friendAgentsOffHint =
+  'friend agents are off on this installation, so friends read and comment only; the owner turns them on with `notre config set members.friendAgents true` (their agents then still wait for a sandbox that confines a friend’s shell)'
 
 /** Whether any thread is private: by the default, or because somebody chose it. */
 const keepsPrivate = (options: { readonly snapshot: Snapshot; readonly defaultVisibility: Visibility }): boolean =>
@@ -666,7 +678,8 @@ const covers = (granted: ReadonlyArray<Right>, right: Right) => granted.includes
  * organization, and only there — so a browser joiner never inherits the open single-user behavior; no organization →
  * allowed (today's single-user behavior); installation owner → allowed;
  * owner or admin of the thread's organization → allowed; a member who created the thread → allowed; an explicit grant
- * of the needed right → allowed (also for a non-member guest); a private thread → refused; not a member → refused;
+ * of the needed right → allowed (also for a non-member guest), except that a friend's grant only opens a private thread
+ * and their role still decides; a private thread → refused; not a member → refused;
  * otherwise the member's role decides by operation pattern.
  */
 const decide = (options: DecideOptions): Decision => {
@@ -696,12 +709,15 @@ const decide = (options: DecideOptions): Decision => {
     const right = options.right
     const granted = (grants: ReadonlyArray<ThreadGrant>) =>
       right !== undefined && grants.some(grant => grantHolds(options.snapshot, grant.participant, options.subject) && covers(grant.rights, right))
-    if (granted(setting.grants)) return allow
+    const held = granted(setting.grants)
+    // A grant lets a friend past a private thread, never past the friend ceiling: their role decides the operation below,
+    // so a shared thread's queue grant starts no agent while the wall is up, and no grant makes a friend approve or share.
+    if (held && membership?.role !== 'friend') return allow
     // The people of the thread an agent made it for are not shut out of it while nobody chose for it; their role still decides, below.
     const theirs = (options.thread.worksFor ?? []).some(
       thread => thread.createdBy === options.subject || granted(options.snapshot.threads.get(thread.id)?.grants ?? []),
     )
-    if (setting.visibility === 'private' && !(setting.unchosen === true && theirs))
+    if (!held && setting.visibility === 'private' && !(setting.unchosen === true && theirs))
       return deny(
         `thread ${options.thread.id} is private and ${options.subject} has no ${right ?? 'access'} grant on it; ask its creator or an admin of ${org.id} to run \`notre threads share ${options.thread.id} --with ${options.subject}\``,
       )
@@ -716,6 +732,12 @@ const decide = (options: DecideOptions): Decision => {
     )
   )
     return allow
+  if (membership.role === 'friend' && options.friendAgents !== true && friendAgentPatterns.some(pattern => matches(pattern, options.operation)))
+    return deny(
+      options.friendAgents === 'walled'
+        ? `${options.subject} may not run ${options.operation} yet: ${friendWallHint}`
+        : `${options.subject} may not run ${options.operation}: ${friendAgentsOffHint}`,
+    )
   return deny(
     `role ${membership.role} in ${org.id} does not allow ${options.operation}; ask an owner or admin to change the role (\`notre members update ${org.id} ${options.subject} --role member\`) or to grant ${options.right ?? 'it'} on the thread`,
   )

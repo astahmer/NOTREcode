@@ -256,7 +256,7 @@ describe('web: the commenter role and Share', () => {
           const minted = sam.locator('[data-share="minted"] input')
           yield* Effect.promise(() => minted.waitFor({ state: 'visible', timeout: 30_000 }))
           const invitation = { link: yield* Effect.promise(() => minted.inputValue()) }
-          assert.match(invitation.link, new RegExp(`\\?thread=${thread}#login=`, 'u'), `the link names the thread: ${invitation.link}`)
+          assert.match(invitation.link, new RegExp(`\\?thread=${thread}#join=`, 'u'), `the link names the thread: ${invitation.link}`)
           // The QR waits behind its button: the kit's crisp code a phone camera reads (owner round 40).
           yield* Effect.promise(() => sam.locator('[data-share="qr"]').click())
           yield* Effect.promise(() => sam.locator('[data-share="qr-code"]').waitFor({ state: 'visible', timeout: 30_000 }))
@@ -342,8 +342,8 @@ describe('web: the commenter role and Share', () => {
           assert.strictEqual(yield* count(lee, `[data-thread-panel="${thread}"]`), 0, 'the thread is gone from her page')
           yield* shoot(lee, 'phone-02-removed.png')
 
-          // Owner decision D43, in two browsers: Sam opens the thread to anyone with the link and Mia joins through it;
-          // after a reload Share still copies that link (the server keeps it); Reset link ends Mia's session.
+          // In two browsers: Sam opens the thread to anyone with the link and Mia joins through it; after a reload the
+          // server keeps no link, so Share offers New link (IF9) and copies the new one; Reset link ends Mia's session.
           yield* Effect.promise(() => sam.keyboard.press('Escape'))
           yield* Effect.promise(() => sam.locator('[data-share="open"]').click())
           yield* Effect.promise(() => sam.locator('[data-select-field="share-general"]').click())
@@ -355,10 +355,10 @@ describe('web: the commenter role and Share', () => {
 
             const anyone = listed.invites.find(invite => invite.target === 'anyone' && (invite.status === 'pending' || invite.status === 'joined'))
             assert.isDefined(anyone, 'a live link for anyone')
-            return Schema.decodeUnknownSync(KeptLink)(yield* owner('invites.link', { id: anyone?.id ?? '' })).link ?? ''
+            return Schema.decodeUnknownSync(KeptLink)(yield* owner('invites.newLink', { id: anyone?.id ?? '' })).link ?? ''
           })
           const anyoneLink = yield* keptLink
-          assert.match(anyoneLink, /#login=/u)
+          assert.match(anyoneLink, /#join=/u)
           const mia = yield* open(phone, 'mia phone')
           yield* Effect.promise(() => mia.goto(anyoneLink))
           yield* connected(mia)
@@ -379,13 +379,12 @@ describe('web: the commenter role and Share', () => {
           )
           yield* Effect.promise(() => sam.locator('[data-share="open"]').click())
           yield* Effect.promise(() => sam.locator('[data-share="general"][data-access="anyone"]').waitFor({ state: 'visible', timeout: 30_000 }))
+          yield* Effect.promise(() => sam.locator('[data-share="new-link"]').click())
           yield* Effect.promise(() => sam.locator('[data-share="copy-link"]').click())
           yield* Effect.promise(() => sam.locator('[data-share="copy-link"]', { hasText: 'Copied' }).waitFor({ state: 'visible', timeout: 30_000 }))
-          assert.strictEqual(
-            yield* Effect.promise(() => sam.evaluate(() => document.documentElement.getAttribute('data-test-copied'))),
-            anyoneLink,
-            'after a reload, Copy link copies the kept link',
-          )
+          const copied = yield* Effect.promise(() => sam.evaluate(() => document.documentElement.getAttribute('data-test-copied')))
+          assert.match(copied ?? '', /#join=/u, 'after a reload, New link then Copy link copies a new link')
+          assert.notStrictEqual(copied, anyoneLink, 'New link changed the code')
           yield* shoot(sam, 'desktop-03-kept-link.png')
           if (screenshots) {
             yield* Effect.promise(() => sam.keyboard.press('Escape'))

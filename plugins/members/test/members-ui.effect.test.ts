@@ -11,7 +11,12 @@ import {
   CreateOrg,
   DecideMemberJoin,
   InviteMember,
+  LendAccounts,
+  LoadLending,
   LoadMembers,
+  MakeOneTimeCode,
+  MakePassphrase,
+  PrintInviteCard,
   LoadRules,
   MakeInviteQr,
   MembersMessage,
@@ -45,6 +50,7 @@ describe('Settings › Members: a refused read is not an empty installation', ()
     Effect.gen(function* () {
       const message = 'PolicyRefused: orgs.list needs a member of this installation.'
       const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(LoadLending, MembersMessage.LendingLoaded({}))
       s.resolve(LoadMembers, refused(message))
 
       // The section read nothing, so it cannot claim membership is off and offer to create the first organization.
@@ -66,6 +72,7 @@ describe('Settings › Members: a refused read is not an empty installation', ()
   it.effect('scene: a successful empty read takes the real empty path', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(LoadLending, MembersMessage.LendingLoaded({}))
       s.resolve(LoadMembers, MembersMessage.Loaded({ enforced: false, orgs: [], org: '', members: [], roles: [] }))
 
       s.expect(Locator.attr('data-members-empty', '')).toExist()
@@ -77,6 +84,7 @@ describe('Settings › Members: a refused read is not an empty installation', ()
   it.effect('scene: a refused create after an empty read keeps the create form', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(LoadLending, MembersMessage.LendingLoaded({}))
       s.resolve(LoadMembers, MembersMessage.Loaded({ enforced: false, orgs: [], org: '', members: [], roles: [] }))
 
       s.type(Locator.attr('aria-label', 'New organization id'), 'acme')
@@ -109,6 +117,7 @@ describe('Settings › Members: removing someone asks first', () => {
   it.effect('scene: Remove asks, and only a yes removes; Cancel leaves the roster usable', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(LoadLending, MembersMessage.LendingLoaded({}))
       s.resolve(LoadMembers, MembersMessage.Loaded({ enforced: true, orgs: [acme], org: 'acme', members: [alice], roles: [] }))
       s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
 
@@ -139,7 +148,9 @@ describe('Settings › Members is the members plugin’s own Settings section', 
   it.effect('two instances keep their own state: a failed read in one leaves the other’s answer alone', () =>
     Effect.gen(function* () {
       const first = yield* HtmlScene.make(MembersNoDeps, {})
+      first.resolve(LoadLending, MembersMessage.LendingLoaded({}))
       const second = yield* HtmlScene.make(MembersNoDeps, {})
+      second.resolve(LoadLending, MembersMessage.LendingLoaded({}))
       first.resolve(LoadMembers, MembersMessage.Failed({ message: 'boom' }))
       second.resolve(LoadMembers, MembersMessage.Loaded({ enforced: false, orgs: [], org: '', members: [], roles: [] }))
       first.expect(HtmlLocator.role('alert')).toExist().expect(Locator.attr('data-members-empty', '')).toBeAbsent()
@@ -156,6 +167,7 @@ describe('Settings › Members › Project rules', () => {
   it.effect('scene: lists the rules, adds one for new threads only, and removes one', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(LoadLending, MembersMessage.LendingLoaded({}))
       s.resolve(LoadMembers, MembersMessage.Loaded({ enforced: true, orgs: [acme, backend], org: 'acme', members: [], roles: [], projects: ['api'] }))
       s.expectExact(LoadRules.make())
       s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
@@ -181,6 +193,7 @@ describe('Settings › Members › Project rules', () => {
   it.effect('scene: a refused rule says why and keeps the form', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(LoadLending, MembersMessage.LendingLoaded({}))
       s.resolve(LoadMembers, MembersMessage.Loaded({ enforced: true, orgs: [acme], org: 'acme', members: [], roles: [] }))
       s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
       s.type(Locator.attr('aria-label', 'Project'), 'api')
@@ -210,6 +223,7 @@ describe('Settings › Members lists the teams this installation joined (M39, D1
   it.effect('scene: a team reads as a team, its members follow the roster, and an organization can still be made', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(LoadLending, MembersMessage.LendingLoaded({}))
       s.resolve(
         LoadMembers,
         MembersMessage.Loaded({ enforced: false, orgs: [alpha], org: 'team-alpha', members: [member], roles: [builtin('owner'), builtin('member')] }),
@@ -277,6 +291,7 @@ describe('Settings › Members shows an organization’s projects, roles and ope
   it.effect('scene: lists the projects, adds one and takes one out', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(LoadLending, MembersMessage.LendingLoaded({}))
       s.resolve(LoadMembers, acmeLoaded({ projects: ['api'] }))
       s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
 
@@ -302,6 +317,7 @@ describe('Settings › Members shows an organization’s projects, roles and ope
   it.effect('scene: an organization without projects says what that means', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(LoadLending, MembersMessage.LendingLoaded({}))
       s.resolve(LoadMembers, acmeLoaded({ projects: [] }))
       s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
       s.expect(Locator.attr('data-members-projects', '0')).toHaveText(/No project yet/)
@@ -311,6 +327,7 @@ describe('Settings › Members shows an organization’s projects, roles and ope
   it.effect('scene: the roles say whether they are built in and what they may call', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(LoadLending, MembersMessage.LendingLoaded({}))
       s.resolve(LoadMembers, acmeLoaded({ projects: [] }))
       s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
 
@@ -331,6 +348,7 @@ describe('Settings › Members shows an organization’s projects, roles and ope
   it.effect('scene: open invitations are listed without their codes, and Revoke takes one back', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(LoadLending, MembersMessage.LendingLoaded({}))
       const open = invitation('inv_open')
       s.resolve(
         LoadMembers,
@@ -358,6 +376,7 @@ describe('Settings › Members shows an organization’s projects, roles and ope
   it.effect('scene: an expired invitation is not open, and it no longer keeps its role from being deleted', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(LoadLending, MembersMessage.LendingLoaded({}))
       s.resolve(
         LoadMembers,
         acmeLoaded({ projects: [], now: 5_000, invitations: [invitation('inv_live', { expiresAt: 9_000 }), invitation('inv_old', { expiresAt: 4_000 })] }),
@@ -370,6 +389,7 @@ describe('Settings › Members shows an organization’s projects, roles and ope
 
       // Read again once its expiry passed, the last one is closed too, and the role it promised may go.
       const later = yield* HtmlScene.make(MembersNoDeps, {})
+      later.resolve(LoadLending, MembersMessage.LendingLoaded({}))
       later.resolve(LoadMembers, acmeLoaded({ projects: [], now: 10_000, invitations: [invitation('inv_live', { expiresAt: 9_000 })] }))
       later.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
       later.expect(Locator.attr('data-members-invitations', '0')).toHaveText(/No open invitation/)
@@ -380,6 +400,7 @@ describe('Settings › Members shows an organization’s projects, roles and ope
   it.effect('scene: a caller who may not read invitations sees no invitations list at all', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(LoadLending, MembersMessage.LendingLoaded({}))
       s.resolve(LoadMembers, acmeLoaded({ projects: [] }))
       s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
       s.expect(Locator.attr('data-members-invitations', '0')).toBeAbsent()
@@ -389,10 +410,11 @@ describe('Settings › Members shows an organization’s projects, roles and ope
   it.effect('scene: a new invitation shows its code once and joins the open list', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(LoadLending, MembersMessage.LendingLoaded({}))
       s.resolve(LoadMembers, acmeLoaded({ projects: [], invitations: [] }))
       s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
       s.click(Locator.attr('data-members-action', 'invite'))
-      s.resolve(InviteMember, MembersMessage.Invited({ code: 'CODE-1' }))
+      s.resolve(InviteMember, MembersMessage.Invited({ invitation: 'inv_new', code: 'CODE-1' }))
       s.resolve(LoadMembers, acmeLoaded({ projects: [], invitations: [invitation('inv_new')] }))
       s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
       s.expect(Locator.attr('data-members-code', 'CODE-1')).toExist()
@@ -405,6 +427,7 @@ describe('Settings › Members shows an organization’s projects, roles and ope
     Effect.gen(function* () {
       const projects = ['api', 'web', 'docs', 'infra', 'mobile', 'design', 'billing']
       const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(LoadLending, MembersMessage.LendingLoaded({}))
       s.resolve(
         LoadMembers,
         MembersMessage.Loaded({ enforced: true, orgs: [acme], org: 'acme', members: [], roles: [...roles], projects, invitations: [], now: 1_000, joins: [] }),
@@ -419,6 +442,24 @@ describe('Settings › Members shows an organization’s projects, roles and ope
       s.fire(Locator.attr('data-members-invite-filter', ''), 'input', { value: 'zzz' })
       s.expect(Locator.text('No project matches “zzz”.')).toExist()
       s.expect(Locator.text('Projects they see · 1 picked')).toExist()
+    }),
+  )
+
+  /** A project is a folder path: the picker names it as the thread list does, by its folder, a namesake with its parent. */
+  it.effect('scene: the invite picker names a project by its folder, and a namesake by its parent as well', () =>
+    Effect.gen(function* () {
+      const projects = ['/home/ann/work/acme-billing', '/home/ann/a/site', '/home/ann/b/site']
+      const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(LoadLending, MembersMessage.LendingLoaded({}))
+      s.resolve(
+        LoadMembers,
+        MembersMessage.Loaded({ enforced: true, orgs: [acme], org: 'acme', members: [], roles: [...roles], projects, invitations: [], now: 1_000, joins: [] }),
+      )
+      s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+      s.expect(Locator.text('acme-billing')).toExist()
+      s.expect(Locator.text('site (a)')).toExist()
+      s.expect(Locator.text('site (b)')).toExist()
+      s.expect(Locator.text('/home/ann/work/acme-billing')).toBeAbsent()
     }),
   )
 
@@ -446,6 +487,7 @@ describe('Settings › Members shows an organization’s projects, roles and ope
         })
       const invite = Locator.attr('data-members-action', 'invite')
       const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(LoadLending, MembersMessage.LendingLoaded({}))
       s.resolve(LoadMembers, loaded([]))
       s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
 
@@ -461,29 +503,32 @@ describe('Settings › Members shows an organization’s projects, roles and ope
       s.childEmit(SelectField, 'invite-access', SelectFieldEvents.Changed({ value: String(604_800_000) }))
       s.click(invite)
       s.expectExact(InviteMember.make({ org: 'acme', role: 'friend', projects: ['web'], maxUses: 3, ttlMs: 86_400_000, accessTtlMs: 604_800_000 }))
-      const link = 'https://box.example/#login=member:ABC'
-      s.resolve(InviteMember, MembersMessage.Invited({ code: 'CODE-2', link }))
+      const link = 'https://box.example/#join=member:ABC'
+      s.resolve(InviteMember, MembersMessage.Invited({ invitation: 'inv_new', code: 'CODE-2', link }))
       s.resolve(LoadMembers, loaded([]))
       s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
 
-      // The link is shown once; Copy and the QR code are the two ways to hand it over.
+      // The link is shown once, in one block with three equal ways to hand it over: the link, its QR code, a passphrase.
       s.expect(Locator.attr('data-members-link', '')).toExist()
       s.expect(Locator.attr('data-members-code', 'CODE-2')).toHaveText(link)
+      for (const way of ['link', 'qr', 'passphrase']) s.expect(Locator.attr('data-members-way', way)).toExist()
       // What the link grants, read when it was made, sits above it so the owner checks it before sending.
       s.childEmit(SelectField, 'invite-uses', SelectFieldEvents.Changed({ value: '1' }))
       s.expect(Locator.attr('data-members-grants', '')).toHaveText('Friend on web · 3 people · link works 1 day · access ends after 7 days')
-      // Copy is the next step now; a second invitation is the quieter choice.
+      // A second invitation is the quieter choice once one is made.
       s.expect(invite).toHaveText('Create another')
       s.expect(Locator.attr('data-members-once', '')).toHaveText('Shown once: copy it now.')
       s.click(Locator.attr('data-members-action', 'copy-link'))
       s.expectExact(CopyInviteLink.make({ link }))
       s.resolve(CopyInviteLink, MembersMessage.LinkCopied({ copied: true }))
       s.expect(Locator.attr('data-members-action', 'copy-link')).toHaveText('Copied')
+      s.expect(Locator.attr('data-members-action', 'show-qr')).toHaveText('Show QR code')
       s.click(Locator.attr('data-members-action', 'show-qr'))
       s.expectExact(MakeInviteQr.make({ link }))
       s.resolve(MakeInviteQr, MembersMessage.QrReady({ qr: encodeQr(link) }))
       s.expect(Locator.attr('data-members-qr', '')).toExist()
-      s.expect(Locator.text('Your friend scans it with a phone camera. Without a browser: notre members accept CODE-2')).toExist()
+      s.expect(Locator.text('Without a browser: notre members accept CODE-2')).toExist()
+      s.expect(Locator.attr('data-members-action', 'show-qr')).toHaveText('Hide QR code')
       s.click(Locator.attr('data-members-action', 'show-qr'))
       s.expect(Locator.attr('data-members-qr', '')).toBeAbsent()
 
@@ -500,6 +545,147 @@ describe('Settings › Members shows an organization’s projects, roles and ope
       s.resolve(LoadMembers, loaded([]))
       s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
       s.expect(Locator.attr('data-members-join', 'amber-fox')).toBeAbsent()
+    }),
+  )
+})
+
+/**
+ * How a friend gets in and what their agents run on (plans/work/instance-invites.md IF8, IF9, IF13; lines ^vb9hsa3e and
+ * ^ce6dzf5y): in the block of the link just made, the passphrase row makes a passphrase on request and prints its card,
+ * and the one-time code set apart below shows a code on request; reading the section never makes either. Lent accounts lists each
+ * friend with the accounts that may be lent; a subscription is drawn but cannot be picked.
+ */
+describe('Settings › Members: passphrase, one-time code and lent accounts', () => {
+  const acme = { id: 'acme', name: 'Acme', isDefault: true, createdBy: 'root', createdAt: 1 }
+  const roles = [
+    { name: 'owner', builtin: true, operations: ['*'] },
+    { name: 'friend', builtin: true, operations: ['threads.get'] },
+  ]
+  const friendRow = {
+    org: 'acme',
+    participant: 'person:ada',
+    name: 'Ada',
+    source: 'token' as const,
+    role: 'friend',
+    project: null,
+    reportsTo: null,
+    addedBy: 'root',
+    addedAt: 1,
+  }
+  const loaded = MembersMessage.Loaded({
+    enforced: true,
+    orgs: [acme],
+    org: 'acme',
+    members: [friendRow],
+    roles: [...roles],
+    projects: ['web'],
+    invitations: [],
+    now: 1_000,
+    joins: [],
+  })
+  const link = 'https://box.example/#join=member:ABC'
+
+  it.effect('scene: the passphrase and the code are made only on request, and the card prints the passphrase', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(LoadLending, MembersMessage.LendingLoaded({}))
+      s.resolve(LoadMembers, loaded)
+      s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+      s.expect(Locator.attr('data-members-passphrase')).toBeAbsent()
+      s.click(Locator.attr('data-members-action', 'invite'))
+      s.resolve(InviteMember, MembersMessage.Invited({ invitation: 'inv_new', code: 'CODE-3', link }))
+      s.resolve(LoadMembers, loaded)
+      s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+
+      // The passphrase is the third way to share; nothing is made until asked.
+      s.expect(Locator.attr('data-members-passphrase', 'none')).toExist()
+      // Six words unless the person picks another format; the note says what the picked one means.
+      s.expect(Locator.attr('data-members-passphrase-note', 'words-6')).toHaveText('6 words your friend types at https://box.example/join: easy to say aloud, hard to guess.')
+      s.childEmit(SelectField, 'passphrase-format', SelectFieldEvents.Changed({ value: 'digits-10' }))
+      s.expect(Locator.attr('data-members-passphrase-note', 'digits-10')).toHaveText(
+        '10 digits your friend types at https://box.example/join, like a PIN: quick on a phone, and never fewer than ten because digits are easier to guess than words.',
+      )
+      s.childEmit(SelectField, 'passphrase-format', SelectFieldEvents.Changed({ value: 'digits-4' }))
+      s.expect(Locator.attr('data-members-passphrase-note', 'words-6')).toExist()
+      s.childEmit(SelectField, 'passphrase-format', SelectFieldEvents.Changed({ value: 'digits-10' }))
+      s.click(Locator.attr('data-members-action', 'make-passphrase'))
+      s.expectExact(MakePassphrase.make({ invitation: 'inv_new', format: 'digits-10' }))
+      s.resolve(
+        MakePassphrase,
+        MembersMessage.PassphraseMade({ passphrase: 'amber fox lamp river stone tulip', joinUrl: 'https://box.example/join', expiresAt: 2_000, cancelled: 0 }),
+      )
+      s.expect(Locator.attr('data-members-passphrase', 'shown')).toExist()
+      s.expect(Locator.text('amber fox lamp river stone tulip')).toExist()
+      s.expect(Locator.attr('data-members-action', 'make-passphrase')).toHaveText('New passphrase')
+      s.resolve(MakeInviteQr, MembersMessage.QrReady({ qr: encodeQr(link) }))
+      s.click(Locator.attr('data-members-action', 'print-card'))
+      s.expectExact(
+        PrintInviteCard.make({
+          title: 'Join Acme',
+          address: 'https://box.example/join',
+          passphrase: 'amber fox lamp river stone tulip',
+          until: '1 January 1970',
+          link,
+        }),
+      )
+      s.resolve(PrintInviteCard, MembersMessage.CardPrinted({ printed: false }))
+      s.expect(HtmlLocator.role('alert')).toHaveText('The browser blocked the card: allow pop-ups for this page, or write the passphrase down.')
+
+      // Apart from the three ways: a one-time code that skips approval, shown on request, typed at the same join page.
+      s.expect(Locator.attr('data-members-one-time-code', 'none')).toExist()
+      s.click(Locator.attr('data-members-action', 'make-one-time-code'))
+      s.expectExact(MakeOneTimeCode.make({ invitation: 'inv_new' }))
+      s.resolve(MakeOneTimeCode, MembersMessage.OneTimeCodeMade({ code: '7K3M9Q', expiresAt: 3_000 }))
+      s.expect(Locator.attr('data-members-one-time-value', '7K3M9Q')).toHaveText('7K3 M9Q')
+      s.expect(Locator.text('Typed at https://box.example/join')).toExist()
+    }),
+  )
+
+  it.effect('scene: a friend gets the API key picked; a subscription cannot be picked and says why', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(LoadMembers, loaded)
+      s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+      s.resolve(
+        LoadLending,
+        MembersMessage.LendingLoaded({
+          accounts: [
+            { id: 'key-a', name: 'Team key', subscription: false },
+            { id: 'claude-max', name: 'Claude Max', subscription: true },
+            { id: 'my-sub', name: 'My Claude subscription', subscription: true },
+          ],
+          lent: [],
+        }),
+      )
+      s.expect(Locator.attr('data-members-lending', '1')).toExist()
+      // A subscription says so once: a name that already says it gets no second "subscription".
+      s.expect(Locator.text('Claude Max · subscription')).toExist()
+      s.expect(Locator.text('My Claude subscription')).toExist()
+      s.expect(Locator.text('My Claude subscription · subscription')).toBeAbsent()
+      s.expect(Locator.text('Ada · nothing lent')).toExist()
+      s.expect(Locator.attr('data-members-lend-account', 'claude-max')).toBeDisabled()
+      s.expect(Locator.text('A subscription stays yours: its terms do not allow lending it, or were not checked.')).toExist()
+      s.fire(Locator.attr('data-members-lend-account', 'key-a'), 'change')
+      s.expectExact(LendAccounts.make({ participant: 'person:ada', accounts: ['key-a'] }))
+      s.resolve(LendAccounts, MembersMessage.LentChanged({ participant: 'person:ada', count: 1 }))
+      s.resolve(
+        LoadLending,
+        MembersMessage.LendingLoaded({
+          accounts: [{ id: 'key-a', name: 'Team key', subscription: false }],
+          lent: [{ participant: 'person:ada', account: 'key-a', lentBy: 'root', lentAt: 1 }],
+        }),
+      )
+      s.expect(Locator.text('Ada · 1 lent')).toExist()
+    }),
+  )
+
+  it.effect('scene: anyone but the installation owner sees no lent accounts', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(LoadMembers, loaded)
+      s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+      s.resolve(LoadLending, MembersMessage.LendingLoaded({}))
+      s.expect(Locator.attr('data-members-lending')).toBeAbsent()
     }),
   )
 })
@@ -561,6 +747,7 @@ describe('Settings › Members creates, edits and deletes custom roles (M52)', (
   it.effect('keeps the narrow panel labels and actions in the same member, role, invitation and project rows', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(LoadLending, MembersMessage.LendingLoaded({}))
       s.resolve(LoadMembers, loadedAs({ admin: true, holds: 'owner', invitations: [invitation('pending')] }))
       s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [{ org: 'acme', project: 'api', role: 'viewer', setBy: 'root', setAt: 3 }] }))
       const member = Locator.attr('data-member', 'alice')
@@ -576,6 +763,7 @@ describe('Settings › Members creates, edits and deletes custom roles (M52)', (
   it.effect('scene: an admin creates a custom role and it joins the table', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(LoadLending, MembersMessage.LendingLoaded({}))
       s.resolve(LoadMembers, loadedAs({ admin: true }))
       s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
 
@@ -600,6 +788,7 @@ describe('Settings › Members creates, edits and deletes custom roles (M52)', (
   it.effect('scene: the form says what `orgs.roles.set` would refuse before anything is sent', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(LoadLending, MembersMessage.LendingLoaded({}))
       s.resolve(LoadMembers, loadedAs({ admin: true }))
       s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
       const problem = Locator.attr('id', 'members-role-problem')
@@ -633,6 +822,7 @@ describe('Settings › Members creates, edits and deletes custom roles (M52)', (
   it.effect('scene: Edit loads a custom role into the form, and Save replaces what it may call', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(LoadLending, MembersMessage.LendingLoaded({}))
       s.resolve(LoadMembers, loadedAs({ admin: true }))
       s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
 
@@ -656,6 +846,7 @@ describe('Settings › Members creates, edits and deletes custom roles (M52)', (
   it.effect('scene: a name that is already a custom role says Save replaces it, and for how many members', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(LoadLending, MembersMessage.LendingLoaded({}))
       s.resolve(LoadMembers, loadedAs({ admin: true, holds: 'reviewer' }))
       s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
       const replaces = Locator.attr('id', 'members-role-replaces')
@@ -672,6 +863,7 @@ describe('Settings › Members creates, edits and deletes custom roles (M52)', (
   it.effect('scene: Delete removes a role nobody holds; a held one says who must change first', () =>
     Effect.gen(function* () {
       const held = yield* HtmlScene.make(MembersNoDeps, {})
+      held.resolve(LoadLending, MembersMessage.LendingLoaded({}))
       held.resolve(LoadMembers, loadedAs({ admin: true, holds: 'reviewer' }))
       held.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
       const deleteHeld = Locator.attr('aria-label', 'Delete role reviewer')
@@ -679,6 +871,7 @@ describe('Settings › Members creates, edits and deletes custom roles (M52)', (
       held.expect(deleteHeld).toHaveAttribute('data-tip', '1 member holds reviewer: give them another role first.')
 
       const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(LoadLending, MembersMessage.LendingLoaded({}))
       s.resolve(LoadMembers, loadedAs({ admin: true }))
       s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
       s.click(Locator.attr('aria-label', 'Delete role reviewer'))
@@ -700,6 +893,7 @@ describe('Settings › Members creates, edits and deletes custom roles (M52)', (
   it.effect('scene: a role an open invitation grants keeps Delete off, and the tip says which invitation to revoke', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(LoadLending, MembersMessage.LendingLoaded({}))
       s.resolve(
         LoadMembers,
         loadedAs({ admin: true, invitations: [invitation('inv_open', { createdBy: 'josselin' }), invitation('inv_gone', { revokedAt: 12 })] }),
@@ -710,6 +904,7 @@ describe('Settings › Members creates, edits and deletes custom roles (M52)', (
       s.expect(remove).toHaveAttribute('data-tip', 'An open invitation made by josselin grants reviewer: revoke it under Open invitations first.')
 
       const two = yield* HtmlScene.make(MembersNoDeps, {})
+      two.resolve(LoadLending, MembersMessage.LendingLoaded({}))
       two.resolve(LoadMembers, loadedAs({ admin: true, invitations: [invitation('inv_a'), invitation('inv_b')] }))
       two.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
       two.expect(remove).toHaveAttribute('data-tip', '2 open invitations grant reviewer: revoke them under Open invitations first.')
@@ -730,6 +925,7 @@ describe('Settings › Members creates, edits and deletes custom roles (M52)', (
   it.effect('scene: switching organization clears the role form, so a draft is never saved into the other one', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(LoadLending, MembersMessage.LendingLoaded({}))
       const beta = { id: 'beta', name: 'Beta', isDefault: false, createdBy: 'root', createdAt: 2 }
       s.resolve(LoadMembers, MembersMessage.Loaded({ ...loadedAs({ admin: true }), orgs: [acme, beta] }))
       s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
@@ -750,6 +946,7 @@ describe('Settings › Members creates, edits and deletes custom roles (M52)', (
   it.effect('scene: someone who is not an owner or admin, or a team, gets the table without the editor', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(LoadLending, MembersMessage.LendingLoaded({}))
       s.resolve(LoadMembers, loadedAs({ admin: false }))
       s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
       s.expect(Locator.attr('data-members-role', 'reviewer')).toExist()
@@ -758,6 +955,7 @@ describe('Settings › Members creates, edits and deletes custom roles (M52)', (
       s.expect(Locator.attr('aria-label', 'Delete role reviewer')).toBeAbsent()
 
       const team = yield* HtmlScene.make(MembersNoDeps, {})
+      team.resolve(LoadLending, MembersMessage.LendingLoaded({}))
       team.resolve(
         LoadMembers,
         MembersMessage.Loaded({

@@ -53,6 +53,8 @@ export const webAuthBuiltin = {
         'web.memberRequests',
         'web.memberDecide',
         'web.memberRevoke',
+        'web.memberCode',
+        'web.memberPassphrase',
         'web.requestAccess',
         'web.requestStatus',
         'web.accessRequests',
@@ -102,7 +104,7 @@ export const webAuthBuiltin = {
           const contributed = yield* plugin.setup
           yield* Ref.set(
             mount.signIn,
-            Option.some(kernel => webAuthRoute({ kernel })),
+            Option.some(kernel => webAuthRoute({ kernel, trustedProxies: config.trustedProxies ?? [] })),
           )
           // An invitation's browser session carries the `@guest` ceiling name; a resolver without this answer refuses it.
           yield* Ref.set(
