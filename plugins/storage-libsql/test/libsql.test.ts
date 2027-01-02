@@ -33,6 +33,19 @@ const withDatabase = <A, E>(options: {
 const said = (exit: Exit.Exit<unknown, unknown>) => (Exit.isSuccess(exit) ? 'ok' : String(Cause.squash(exit.cause)))
 
 describe('libSQL behind the storage port', () => {
+  it.effect('applies PRAGMA cache_size = -16000 on local file databases', () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path
+      const filename = path.join(yield* scratchDirectory, 'pragma.db')
+      const [cacheSize] = yield* withDatabase({
+        driver: libsqlDriver,
+        filename,
+        use: sql => sql<{ readonly cache_size: number }>`PRAGMA cache_size`,
+      })
+      assert.strictEqual(cacheSize?.cache_size, -16000)
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('observes what the SQLite driver observes on every case of the driver suite', () =>
     Effect.gen(function* () {
       const path = yield* Path.Path

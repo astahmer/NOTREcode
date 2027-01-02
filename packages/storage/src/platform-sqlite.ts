@@ -93,6 +93,8 @@ const withPragmas = <E, R>(client: Layer.Layer<SqlClient.SqlClient, E, R>, optio
         yield* sql`PRAGMA foreign_keys = ON`
         yield* options.synchronous === 'full' ? sql`PRAGMA synchronous = FULL` : sql`PRAGMA synchronous = NORMAL`
         yield* sql`PRAGMA journal_size_limit = 67108864`
+        // 16 MiB lazy page cache; `temp_store = MEMORY` (VACUUM in RAM) and `mmap_size` (SIGBUS on external truncation) stay off.
+        yield* sql`PRAGMA cache_size = -16000`
         yield* sql.unsafe(`PRAGMA wal_autocheckpoint = ${ownCopyPages}`)
         // FULL has every commit on the disk already, and a read-only connection cannot copy.
         if (options.synchronous === 'full' || options.readonly === true) return

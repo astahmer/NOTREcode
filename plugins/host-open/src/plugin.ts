@@ -94,6 +94,7 @@ export const makeHostOpenPlugin = (options: HostOpenPluginOptions = {}) =>
       const cacheMillis = options.cacheMillis ?? defaultCacheMillis
       const launchTimeoutMillis = options.launchTimeoutMillis ?? defaultLaunchTimeoutMillis
       const cache = yield* Ref.make<DetectionCache | undefined>(undefined)
+      const resolve = yield* makeResolver.pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.provideService(Path.Path, path))
       const deps = { fs, path, home }
 
       const detectOptions = { platform, env, applicationsDirs: options.applicationsDirs }
@@ -173,7 +174,6 @@ export const makeHostOpenPlugin = (options: HostOpenPluginOptions = {}) =>
                 })
               }
               const invocation = yield* CurrentInvocation
-              const resolve = yield* makeResolver.pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.provideService(Path.Path, path))
               const target = yield* resolve(input.path ?? '.').pipe(withInvocation({ ...invocation, scope: { ...invocation.scope, thread: input.thread } }))
               const directory = yield* fs.stat(target.absolute).pipe(
                 Effect.map(metadata => metadata.type === 'Directory'),
@@ -216,7 +216,6 @@ export const makeHostOpenPlugin = (options: HostOpenPluginOptions = {}) =>
           run: input =>
             Effect.gen(function* () {
               const invocation = yield* CurrentInvocation
-              const resolve = yield* makeResolver.pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.provideService(Path.Path, path))
               const target = yield* resolve('.').pipe(withInvocation({ ...invocation, scope: { ...invocation.scope, thread: input.thread } }))
               const found = yield* detect
               const chosen = (yield* preferredOf(found)) ?? found.find(editor => editor.id !== 'file-manager')?.id

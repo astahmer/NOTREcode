@@ -42,8 +42,10 @@ describe('the SQLite driver', () => {
       const sql = yield* SqlClient.SqlClient
       const [journal] = yield* sql<{ readonly journal_mode: string }>`PRAGMA journal_mode`
       const [sync] = yield* sql<{ readonly synchronous: number }>`PRAGMA synchronous`
+      const [cacheSize] = yield* sql<{ readonly cache_size: number }>`PRAGMA cache_size`
       assert.strictEqual(journal?.journal_mode, 'wal')
       assert.strictEqual(sync?.synchronous, 1)
+      assert.strictEqual(cacheSize?.cache_size, -16000)
     }).pipe(Effect.provide(database)),
   )
 

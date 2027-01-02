@@ -163,7 +163,7 @@ export const makeResolver = Effect.gen(function* () {
     })
     if (relative === undefined) return yield* elsewhere
     const realRoot = yield* fs.realPath(root).pipe(Effect.mapError(error => (isNotFound(error) ? missingRoot(root) : toFsFailure(root)(error))))
-    const real = yield* realOfNearest(absolute).pipe(Effect.mapError(toFsFailure(input)))
+    const real = absolute === root ? realRoot : yield* realOfNearest(absolute).pipe(Effect.mapError(toFsFailure(input)))
     if (real === undefined || inside(realRoot, real) === undefined) return yield* elsewhere
 
     return { root, absolute, relative } satisfies Resolved

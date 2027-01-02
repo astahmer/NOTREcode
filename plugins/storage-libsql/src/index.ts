@@ -105,6 +105,7 @@ const pragmas = (options: StorageOpenOptions, remote: boolean) =>
             sql`PRAGMA foreign_keys = ON`,
             options.synchronous === 'full' ? sql`PRAGMA synchronous = FULL` : sql`PRAGMA synchronous = NORMAL`,
             sql`PRAGMA journal_size_limit = 67108864`,
+            sql`PRAGMA cache_size = -16000`,
           ],
       { discard: true },
     ),

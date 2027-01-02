@@ -35,7 +35,8 @@ import type { Attention } from './attention.ts'
 import type { SpawnGuard } from './guard.ts'
 import type { GuardAcquireResult } from './limits.ts'
 import { readLogFrom, readLogTail } from './log.ts'
-import { heldCounts } from './running.ts'
+import { heldTable } from './held-table.ts'
+import { countRunning } from './running.ts'
 import { threadFactsContribution } from './thread-facts.ts'
 import { movableScratchContributions } from './movable-scratch.ts'
 import { processPaths } from './protocol.ts'
@@ -110,7 +111,8 @@ export const processContributions = Effect.fn('process contributions')(function*
     if (!client.spawnable && !(yield* client.attach)) return []
     return yield* client.call({ op: 'list', input: {}, output: Schema.Array(Process) })
   })
-  const counts = heldCounts({ mark, table })
+  const cachedTable = heldTable({ mark, table })
+  const counts = Effect.map(cachedTable, countRunning)
   const recorded = tableReads({ mark, every: watchEvery }).pipe(
     Stream.mapEffect(() => invoke(processesList, {})),
     Stream.map(all => all.map(each => `${each.name} ${each.status} ${each.pid} ${each.restarts}`).join('\n')),
@@ -351,7 +353,7 @@ export const processContributions = Effect.fn('process contributions')(function*
     contribute(processesList).impl({
       name: 'supervisor',
       strength: 'default',
-      run: input => Effect.map(table, all => (input.thread === undefined ? all : all.filter(each => each.thread === input.thread))),
+      run: input => Effect.map(cachedTable, all => (input.thread === undefined ? all : all.filter(each => each.thread === input.thread))),
     }),
 
     contribute(processesRunning).impl({ name: 'supervisor', strength: 'default', run: () => Effect.map(counts, threads => ({ threads })) }),
@@ -375,7 +377,8 @@ export const processContributions = Effect.fn('process contributions')(function*
       strength: 'default',
       run: input =>
         Effect.gen(function* () {
-          const record = yield* get(input.name)
+          const all = yield* cachedTable
+          const record = all.find(each => each.name === input.name) ?? (yield* get(input.name))
           const window = yield* readLogTail(fs, record.log, input.tail ?? defaultTail)
 
           const scanned = withoutEscapes(window.text)

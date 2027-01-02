@@ -133,6 +133,42 @@ describe('machine.where', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
+  it.live('machine.where resolves "." with a single fs.realPath call (no duplicate realRoot lookup)', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'host-where-realpath-root-' })
+      const bin = yield* fs.makeTempDirectoryScoped({ prefix: 'host-where-realpath-bin-' })
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'host-where-realpath-home-' })
+      yield* fs.writeFileString(path.join(bin, 'zed'), '#!/bin/sh\nexit 0\n')
+      yield* fs.chmod(path.join(bin, 'zed'), 0o755)
+
+      let realPathCalls = 0
+      const counting = FileSystem.FileSystem.of({
+        ...fs,
+        realPath: target => {
+          realPathCalls += 1
+          return fs.realPath(target)
+        },
+      })
+      const kernel = yield* makeKernel([makeHostOpenPlugin({ home, applicationsDirs: [] }), toolsCorePlugin()], {}).pipe(
+        Effect.provideService(FileSystem.FileSystem, counting),
+        Effect.provide(
+          Layer.mergeAll(
+            NodeServices.layer,
+            Workspace.layer(root),
+            ShellJobs.layer,
+            ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PATH: bin, HOME: home } })),
+          ),
+        ),
+      )
+
+      const where = yield* kernel.invoke(hostWhere, { thread: 't1' }).pipe(inProject(root))
+      assert.strictEqual(where.folder, root)
+      assert.strictEqual(realPathCalls, 1, 'resolve(".") reuses realRoot without a second realPath')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it("names a folder as a person reads it: a thread's own workspace by its project, never its raw id", () => {
     assert.strictEqual(folderName('/Users/a/dev/notrecode-threads/thread-9037b303-d328-4e02-a752-c1743843e56e'), 'notrecode own workspace')
     assert.strictEqual(folderName('/srv/work/thread-t1'), 'Own workspace')
