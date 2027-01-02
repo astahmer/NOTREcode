@@ -1,6 +1,5 @@
 import { type TuiSlot, TuiContributions } from '@notrecode/cli-plugin/tui'
 import type { ContextCardView } from '@notrecode/runtime-contracts/context-cards'
-import type { DraftSuggestionRow } from '@notrecode/runtime-contracts/draft-suggestions'
 import type { Rect } from '../render/screen.ts'
 import type { Model } from './model.ts'
 import { PanePolicy } from './pane-policy.ts'
@@ -8,10 +7,6 @@ import { Pastes } from './pastes.ts'
 
 const aboveRows = 3
 const cardRows = 3
-
-/** The rows plugins suggest for the new-thread draft, the first three: ctrl+1..3 press them. */
-const suggestions = (model: Model): ReadonlyArray<DraftSuggestionRow> =>
-  model.selected === null && model.messages.length === 0 ? model.suggestions.slice(0, aboveRows) : []
 
 /** The open thread's card views that draw in `slot`; none while the cards read belongs to another thread. */
 const cardsIn = (model: Model, slot: TuiSlot): ReadonlyArray<ContextCardView> =>
@@ -22,18 +17,16 @@ const threadCard = (model: Model): ContextCardView | null =>
   model.pending !== null || model.question !== null ? null : (cardsIn(model, 'tui.thread.card')[0] ?? null)
 
 /**
- * The one-line card summaries above the composer, while the draft's suggested rows do not take the place. A card nobody has
- * looked up yet only offers the look, and the line has no button for it: it stays out.
+ * The one-line card summaries above the composer. A card nobody has looked up yet only offers the look, and the line has
+ * no button for it: it stays out.
  */
 const aboveCards = (model: Model): ReadonlyArray<ContextCardView> =>
-  suggestions(model).length > 0
-    ? []
-    : cardsIn(model, 'tui.composer.above')
-        .filter(view => view.unknown !== true)
-        .slice(0, aboveRows)
+  cardsIn(model, 'tui.composer.above')
+    .filter(view => view.unknown !== true)
+    .slice(0, aboveRows)
 
 const aboveHeight = (model: Model) => {
-  const lines = suggestions(model).length || aboveCards(model).length
+  const lines = aboveCards(model).length
   return lines === 0 ? 0 : lines + 2
 }
 
@@ -60,7 +53,6 @@ const layoutOf = (model: Model) => {
 
 export class Layout {
   static readonly of = layoutOf
-  static readonly suggestions = suggestions
   static readonly threadCard = threadCard
   static readonly aboveCards = aboveCards
   static readonly contains = PanePolicy.contains

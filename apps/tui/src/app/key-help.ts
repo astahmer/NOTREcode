@@ -72,7 +72,6 @@ const keys = {
   search: 'ctrl+f',
   sidebar: 'ctrl+b',
   help: 'f1',
-  suggestion: 'ctrl+1-3',
   newline: 'ctrl+j',
   editor: 'ctrl+g',
   quit: 'ctrl+q',
@@ -384,14 +383,6 @@ const keyBindings: ReadonlyArray<KeyBinding> = [
     input: () => ({ thread: null }),
     keys: [keys.newThread],
     help: [{ spelling: keys.newThread, what: 'new thread' }],
-  },
-  {
-    _tag: 'command',
-    id: 'tui.key.suggestion',
-    label: 'Pick a suggested row',
-    affects: ['composer.length'],
-    keys: ['ctrl+1', 'ctrl+2', 'ctrl+3'],
-    help: [{ spelling: keys.suggestion, what: 'a suggested row (a starter task), on an empty draft' }],
   },
   {
     _tag: 'command',

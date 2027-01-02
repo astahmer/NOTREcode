@@ -7,9 +7,9 @@ describe('apps reach plugins only through the kernel (G1, G2)', () => {
       "import { runsList } from '@notrecode/runs/contracts'",
       "const loader = () => import('@notrecode/runs')",
       "export * from '@notrecode/runs/settings'",
-      "kernel.invokeById('starters.list')",
+      "kernel.invokeById('nextPrompt.read')",
       'const label = `drafts.get`',
     ].join('\n')
-    assert.deepStrictEqual(CompositionGuards.stringLiterals({ path: 'apps/web/src/x.ts', text }), ['starters.list'])
+    assert.deepStrictEqual(CompositionGuards.stringLiterals({ path: 'apps/web/src/x.ts', text }), ['nextPrompt.read'])
   })
 })

@@ -1,0 +1,48 @@
+{
+  "plugin": "composer-suggest",
+  "features": [
+    {
+      "id": "typing-suggestion",
+      "title": "The message box offers the rest of what a person types",
+      "summary": "composer.suggest returns at most one suggestion for the draft at the caret, from local sources contributed around composer.suggestCandidates: the person's own earlier lines in this project, the thread folder's paths, skills, `/` commands and long words of this thread. Ranked by the typed length, recency and frequency, with nothing below a score, nothing that looks like a secret and nothing from another project. The message box asks it through the ComposerSuggestion seam once typing pauses.",
+      "surfaces": ["web", "agent"],
+      "operations": ["composer.suggest"],
+      "settings": [
+        "composer-suggest.prompts",
+        "composer-suggest.paths",
+        "composer-suggest.skills",
+        "composer-suggest.commands",
+        "composer-suggest.words",
+        "composer-suggest.minScore",
+        "composer-suggest.maxLength"
+      ],
+      "vision": ["4.25"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/composer-suggest/test/composer-suggest.test.ts",
+          "test": "finishes a sentence the person wrote in another thread of the same project"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/composer-suggest/test/composer-suggest.test.ts",
+          "test": "never offers a sentence from another project, nor one that holds a key"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/composer-suggest/test/composer-suggest.test.ts",
+          "test": "takes a source another plugin contributes, ranked with the rest"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/composer-suggest/test/rank.test.ts",
+          "test": "knows the shapes of keys and tokens, and leaves plain words alone"
+        },
+        {
+          "kind": "debt",
+          "id": "CS1"
+        }
+      ]
+    }
+  ]
+}

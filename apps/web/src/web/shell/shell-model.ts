@@ -96,7 +96,7 @@ export const askedOf = (asked: RunAskedEvent, id: number): RunAsked => ({
   input: asked.input,
 })
 
-/** The first-run card's state the shell gates on: open while it holds the starter tasks back, and once dismissed. */
+/** The first-run card's state the shell gates on: open while it holds the empty page's items back, and once dismissed. */
 const FirstRunState = Schema.Struct({ open: Schema.Boolean, dismissed: Schema.Boolean })
 
 /** `web.regions`: what a person set per region, by its slot name. */

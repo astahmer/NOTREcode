@@ -64,11 +64,11 @@ describe('the exposed snapshot covers every enabled built-in', () => {
 
   it('asks no command of a plugin that serves the owner’s page alone, and still misses one that lost its commands', () => {
     const missing = (registered: ReadonlyArray<{ readonly id: string; readonly exposure?: ReadonlyArray<string> }>) =>
-      missingBuiltinOperations({ placements: [placement('starters', ['starters.list'])], operations: [], registered }).map(entry => entry.id)
-    assert.deepStrictEqual(missing([{ id: 'starters.list', exposure: ['ui'] }]), [])
-    assert.deepStrictEqual(missing([{ id: 'starters.list', exposure: ['ui', 'default'] }]), ['starters'])
-    assert.deepStrictEqual(missing([{ id: 'starters.list' }]), ['starters'], 'one that names no audience proves nothing')
-    assert.deepStrictEqual(missing([]), ['starters'], 'nor does one the boot never registered')
+      missingBuiltinOperations({ placements: [placement('next-prompt', ['nextPrompt.read'])], operations: [], registered }).map(entry => entry.id)
+    assert.deepStrictEqual(missing([{ id: 'nextPrompt.read', exposure: ['ui'] }]), [])
+    assert.deepStrictEqual(missing([{ id: 'nextPrompt.read', exposure: ['ui', 'default'] }]), ['next-prompt'])
+    assert.deepStrictEqual(missing([{ id: 'nextPrompt.read' }]), ['next-prompt'], 'one that names no audience proves nothing')
+    assert.deepStrictEqual(missing([]), ['next-prompt'], 'nor does one the boot never registered')
   })
 
   it('asks no command of a plugin whose operations the boot classified as no tool, and still misses one whose commands vanished', () => {

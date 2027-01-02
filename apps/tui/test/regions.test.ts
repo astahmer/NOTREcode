@@ -12,18 +12,11 @@ import { type Rect, type Screen } from '../src/render/screen.ts'
  * every state and at every size.
  */
 
-const suggestions = [
-  { id: 'readme', label: 'Read the README', insert: 'Read README.md and name the three entry points.' },
-  { id: 'scripts', label: 'Run the test suite', insert: 'Run the tests and report the failures.' },
-  { id: 'todos', label: 'Pick the next TODO', insert: 'List the TODO comments in src and pick the smallest fix.' },
-].map(row => ({ ...row, source: 'starters.tasks', title: 'starter tasks' }))
-
-/** The empty-thread draft as the app draws it: ready, with the suggested rows the boot read returns. */
+/** The empty-thread draft as the app draws it: ready. */
 const draft = (width: number, height: number, change: Partial<Model> = {}): Model => ({
   ...TuiModel.initial({ width, height, channel: 'local' }),
   connection: 'ready',
   me: 'local',
-  suggestions,
   ...change,
 })
 

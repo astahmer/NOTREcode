@@ -15,7 +15,7 @@ import { bootShell, shellRegistry } from './fixtures/shell-root.ts'
  * The 2026-11-29 setup quality session, finding 2: `notre serve` is the documented way into the web page — the installer prints its one link — yet
  * the first-run card was gated on `served === false`, so a fresh installation's checklist was unreachable on every
  * page a first-time user can open. The gate narrows from "served" to "served *remotely*": the browser on the machine
- * that runs the installation keeps the card and the starter tasks behind it, and another machine's browser gets the
+ * that runs the installation keeps the card and the empty page's items behind it, and another machine's browser gets the
  * host's slot, whose island names the command only the host can run.
  */
 const ProbeMessage = UiSchema.TaggedEnum({ Drew: {} })
@@ -58,8 +58,8 @@ describe('web: the first-run card belongs to the machine, not to the transport',
     assert.strictEqual(EmptyActions.setupPrompt({ threadId: 't1', remote: false }), 'none', 'a thread page has its own timeline instead')
   })
 
-  it('the empty page asks for the card, the host line or nothing, and the starter tasks follow the card', () => {
-    // The starters are what the card hands over to, so a page that draws the line draws neither (`shell-view.ts`).
+  it('the empty page asks for the card, the host line or nothing, and the empty page items follow the card', () => {
+    // The empty page's items are what the card hands over to, so a page that draws the line draws neither (`shell-view.ts`).
     assert.strictEqual(EmptyActions.setupPrompt({ threadId: '', remote: false }), 'card')
     assert.strictEqual(EmptyActions.setupPrompt({ threadId: '', remote: true }), 'host')
     assert.strictEqual(EmptyActions.setupPrompt({ threadId: '', remote: false }), 'card')
@@ -107,7 +107,7 @@ describe('web: the first-run card belongs to the machine, not to the transport',
   )
 
   // Every phone is a page from another machine. Before 2026-12-26 the shell read "setup is open" there whatever the host
-  // had reported, so a phone's new thread never drew the starter tasks.
+  // had reported, so a phone's new thread never drew the empty page's items.
   it.effect('a page from another machine draws what waits for setup once the host has finished it, and not before', () =>
     Effect.gen(function* () {
       yield* Effect.sync(() => {

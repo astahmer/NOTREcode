@@ -1167,3 +1167,9 @@ Found while a gate learned to name the tests a host skipped (`tooling/land-shard
 | ID   | Claim                                                                                                                        | Where                                                       | Status                                                                                                          |
 | ---- | ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | SUG1 | The suggested task card draws its rows, started link, Start all and error Retry at desktop and phone widths without overflow | `plugins/delegation/test/suggested-tasks-ui.effect.test.ts` | OPEN 2027-01-01: capture the desktop and phone screenshots and add them to the feature proof; none is kept yet. |
+
+## CS — Message box suggestions while typing (2027-01-01)
+
+| ID  | Claim                                                                                                      | Where                     | Status                                                                                                              |
+| --- | ---------------------------------------------------------------------------------------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| CS1 | The web message box draws `composer.suggest`'s text after the caret and Tab takes it, on desktop and phone | `plugins/composer-suggest` | OPEN 2027-01-01: the operation and the seam entry have unit tests; no browser run, pictures or visual review yet |

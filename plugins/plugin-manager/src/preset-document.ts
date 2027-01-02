@@ -67,8 +67,6 @@ const zen: ReadonlyArray<PackPlugin> = [
   // Running subagents keep the same live row under the composer and the same counts on the thread's line as outside zen.
   { id: 'delegation' },
   { id: 'projects' },
-  // The New page has one focus, its composer: no starter tasks above it.
-  { id: 'starters', config: { screens: 'none' } },
   // The Projects page chooses projects, so the rail's bubbles and the chip over the panel would be a second chooser.
   { id: 'bubblify', enabled: false },
   // A run a person started waits for their review; the subagents it starts do not.

@@ -2533,18 +2533,6 @@
         ]
       }
     },
-    "starters/starter-tasks": {
-      "tui": {
-        "files": [
-          "apps/tui/test/__screens__/flow-starters-80x24.txt",
-          "apps/tui/test/__screens__/flow-starters-120x40.txt"
-        ],
-        "from": [
-          "snapshot:flow-starters-80x24",
-          "snapshot:flow-starters-120x40"
-        ]
-      }
-    },
     "terminal/run-in-terminal": {
       "web": {
         "files": [

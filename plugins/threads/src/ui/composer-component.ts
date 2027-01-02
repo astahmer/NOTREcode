@@ -1,6 +1,10 @@
 import { Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { Schema, Stream } from 'effect'
+import { Effect, Schema, Stream } from 'effect'
+import { ComposerOffer, type ComposerSuggestion, ComposerSuggestions } from '@notrecode/runtime-contracts/composer-suggestions'
+import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { composerOffers } from '@notrecode/web-plugin/composer-offers'
 import { classes } from '@notrecode/web-plugin/design'
 import { PluginComposer, composerRemoteEdit, composerSharedRevision } from '@notrecode/web-plugin/composer'
 import { registryVersions, slotItems } from '@notrecode/web-plugin/slot-items'
@@ -58,6 +62,14 @@ export const ComposerMessage = UiSchema.TaggedEnum({
   ClosedAnswering: {},
   /** The closed chip's button: what the field holds answers the question after all. */
   OpenedAnswering: {},
+  /** A plugin's text for what the field asks now (`ComposerSuggestion`), or none. */
+  Offered: { offer: Schema.NullOr(ComposerOffer) },
+  /** The hint's button took the offer (Tab and → take it inside the field). */
+  AcceptedSuggestion: {},
+  /** Escape left the offer (`ComposerSuggestions.keyOf`). */
+  DismissedSuggestion: { key: Schema.String },
+  /** The tab's offer channel moved: the page's `page.composer.suggestion.dismiss` left the offer. */
+  ReceivedOffers: { dismissed: Schema.String },
 })
 export type ComposerMessage = typeof ComposerMessage.Type
 
@@ -104,8 +116,10 @@ export const Editor = Html.customElement({
     imageTokens: Schema.Array(Schema.String),
     draftCaret: Schema.NullOr(DraftCaret),
     draftEdits: Schema.NullOr(Schema.Array(DraftEdit)),
+    suggestion: Schema.NullOr(ComposerOffer),
   },
   events: {
+    [ComposerEditor.dismissedSuggestion]: Schema.Struct({ key: Schema.String }),
     [ComposerEditor.drafted]: Schema.Struct({ value: Schema.String, gone: Schema.optionalKey(Schema.Number) }),
     [ComposerEditor.recalled]: Schema.Struct({ step: RecallStep }),
     [ComposerEditor.openedImage]: Schema.Struct({ imageRef: Schema.String }),
@@ -210,6 +224,41 @@ const styles = {
     touch: { '&::after': { content: '""', position: 'absolute', inset: 'min(0px, calc((100% - 44px) / 2))' } },
   }),
   answeringIcon: css.class({ width: '12px', height: '12px' }),
+  // The offered message stands where the placeholder would, grey; a completion follows the last letter. Neither shows
+  // while the `@` or `/` list is open. The doubled attribute outranks every placeholder rule.
+  suggestion: css.class({
+    '&[data-suggestion][data-suggestion][data-empty="true"]::before': { content: 'attr(data-suggestion)', maxWidth: 'calc(100% - 64px)' },
+    '&[data-suggestion-after]::after': { content: 'attr(data-suggestion-after)', color: 'fg-subtle', pointerEvents: 'none' },
+    // The Tab key (or the arrow) stands at the field's end: the draft and the grey text wrap before it, never under it.
+    '&[data-offered]': { paddingInlineEnd: '44px' },
+    '&[aria-expanded="true"]::after': { content: 'none' },
+  }),
+  // t3code's small Tab key at the field's end: with a finger it is an arrow button with a 44 px target.
+  suggestionAccept: css.class({
+    position: 'absolute',
+    insetInlineEnd: '8px',
+    top: '10px',
+    zIndex: 1,
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    minWidth: '28px',
+    height: '20px',
+    paddingInline: '4px',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    fontSize: 'xs',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
+    touch: { '&::after': { content: '""', position: 'absolute', inset: 'min(0px, calc((100% - 44px) / 2))' } },
+  }),
+  suggestionKey: css.class({ touch: { display: 'none' } }),
+  suggestionArrow: css.class({ display: 'none', touch: { display: 'inline-flex' } }),
   /** The longer line of an empty field, only with a mouse and in a panel wide enough for the whole of it. */
   sendAllHint: css.class({
     wide: {
@@ -265,6 +314,10 @@ const ComposerModel = Schema.Struct({
   /** Cmd/Ctrl is held over the field: the seat previews steering instead of queueing. */
   modifierHeld: Schema.Boolean,
   panel: Schema.String,
+  /** The last text a plugin offered (`ComposerSuggestion`); `ComposerSuggestions.current` says whether it still fits. */
+  offer: Schema.NullOr(ComposerOffer),
+  /** The offer Escape or the page's command left (`ComposerSuggestions.keyOf`). */
+  offerDismissed: Schema.String,
 })
 type ComposerModel = typeof ComposerModel.Type
 
@@ -388,6 +441,74 @@ const send = <S extends { emit(event: typeof ComposerEvents.Type): S }>(
   return $.evolve({ draft: '', echoes: [...$.model.echoes, ''] }).emit(ComposerEvents.Typed({ value: '' }))
 }
 
+/** The suggestions plugins declare, read once per plugin registry version: a plugin turned on since is there. */
+const suggestionsRead = new Map<number, ReadonlyArray<ComposerSuggestion>>()
+
+const suggestionsOf = (registry: number) => {
+  const known = suggestionsRead.get(registry)
+  if (known !== undefined) return Effect.succeed(known)
+  return KernelClient.use(client => client.invoke(uiContributions, { evaluated: false })).pipe(
+    Effect.map(entries => ComposerSuggestions.of(entries)),
+    Effect.tap(found =>
+      Effect.sync(() => {
+        suggestionsRead.clear()
+        suggestionsRead.set(registry, found)
+      }),
+    ),
+  )
+}
+
+type Asked = readonly [threadId: string, runId: string, draft: string, busy: boolean, registry: number]
+
+/** A completion waits until the typing pauses; a message for the empty field is asked at once. */
+const typingPause = '300 millis'
+
+/**
+ * One read of what plugins offer for the field now: every declared query of the kind it asks, side by side, the first
+ * text in declaration order wins. A plugin that fails or has nothing offers nothing; the field is never an error.
+ */
+const readOffer = (asked: Asked) => {
+  const [threadId, runId, draft, busy, registry] = asked
+  const state = { threadId, runId, draft, busy }
+  const ask = ComposerSuggestions.ask(state)
+  if (ask === null) return Stream.empty
+  const one = (suggestion: ComposerSuggestion) =>
+    KernelClient.use(client => client.invokeById(suggestion.query.operation, ComposerSuggestions.inputOf(suggestion, state), { readOnly: true })).pipe(
+      Effect.map(answer => ComposerSuggestions.textOf(suggestion, answer)),
+      Effect.timeout('20 seconds'),
+      Effect.orElseSucceed(() => ''),
+      Effect.map(text => ({ source: `${suggestion.plugin}.${suggestion.id}`, text })),
+    )
+  const read = suggestionsOf(registry).pipe(
+    Effect.flatMap(suggestions =>
+      Effect.forEach(
+        suggestions.filter(suggestion => suggestion.offers === ask.offers),
+        one,
+        { concurrency: 'unbounded' },
+      ),
+    ),
+    Effect.map(texts => {
+      const found = texts.find(each => each.text !== '')
+      return ComposerMessage.Offered({ offer: found === undefined ? null : { ...found, offers: ask.offers, for: ask.for } })
+    }),
+    Effect.orElseSucceed(() => ComposerMessage.Offered({ offer: null })),
+  )
+  return Stream.fromEffect(ask.offers === 'typing' ? Effect.andThen(Effect.sleep(typingPause), read) : read)
+}
+
+/** The offer the field shows now, as the page's commands read it too. */
+const shownOffer = (model: ComposerModel): ComposerOffer | null =>
+  ComposerSuggestions.current({
+    offer: model.offer,
+    ask: ComposerSuggestions.ask({ threadId: model.facts.threadId, runId: model.facts.runId, draft: model.draft, busy: model.facts.busy }),
+    dismissed: model.offerDismissed,
+  })
+
+const publishOfferDismissed = (panel: string, dismissed: string): void => {
+  const channel = composerOffers.of(panel)
+  channel.publish({ ...channel.current(), dismissed })
+}
+
 export const Composer = ComposerDef.make({
   init: $ => {
     const facts = composerChannels.of($.props.panel).current()
@@ -406,6 +527,8 @@ export const Composer = ComposerDef.make({
       registry: 0,
       modifierHeld: false,
       panel,
+      offer: null,
+      offerDismissed: composerOffers.of(panel).current().dismissed,
     })
   },
   subscriptions: $ => [
@@ -416,6 +539,11 @@ export const Composer = ComposerDef.make({
       composerAnswers.of($.props.panel).changes.pipe(Stream.map(answer => ComposerMessage.ReceivedAnswer({ dismissed: answer.dismissed }))),
     ),
     Subscription.make('registry', registryVersions.pipe(Stream.map(version => ComposerMessage.RegistryChanged({ version })))),
+    Subscription.make('offer', [$.model.facts.threadId, $.model.facts.runId, $.model.draft, $.model.facts.busy, $.model.registry] satisfies Asked, readOffer),
+    Subscription.make(
+      'offers',
+      composerOffers.of($.props.panel).changes.pipe(Stream.map(offers => ComposerMessage.ReceivedOffers({ dismissed: offers.dismissed }))),
+    ),
     Subscription.make(
       'modifier-blur',
       Stream.fromEventListener<Event>(globalThis, 'blur').pipe(Stream.map(() => ComposerMessage.ModifierHeld({ held: false }))),
@@ -467,6 +595,18 @@ export const Composer = ComposerDef.make({
       publishDismissed($.model.panel, '')
       return $.evolve({ dismissed: '' })
     },
+    Offered: ($, { offer }) => $.evolve({ offer }),
+    AcceptedSuggestion: $ => {
+      const offer = shownOffer($.model)
+      if (offer === null) return $.evolve({})
+      const draft = ComposerSuggestions.accept($.model.draft, offer)
+      return $.evolve({ draft, echoes: [...$.model.echoes, draft] }).emit(ComposerEvents.Typed({ value: draft }))
+    },
+    DismissedSuggestion: ($, { key }) => {
+      publishOfferDismissed($.model.panel, key)
+      return $.evolve({ offerDismissed: key })
+    },
+    ReceivedOffers: ($, { dismissed }) => ($.model.offerDismissed === dismissed ? $.evolve({}) : $.evolve({ offerDismissed: dismissed })),
   },
   view: (h, model) => {
     const facts = model.facts
@@ -479,6 +619,10 @@ export const Composer = ComposerDef.make({
     const closed = as === '' && question !== null ? question.as : ''
     const held = as === '' ? '' : (question?.held ?? '')
     channel.publish({ ...channel.current(), as, closed, typing, held, question: as === '' ? '' : (question?.id ?? '') })
+    // The page's `page.composer.suggestion.accept` takes what the field shows.
+    const offer = shownOffer(model)
+    const offers = composerOffers.of(model.panel)
+    offers.publish({ ...offers.current(), shown: offer })
     // The card's choices step back while the field holds words; the field, where the eyes are, says why.
     const typedNote = held !== '' && typing ? held : typing && question !== null && question.options > 0 ? 'Your typed reply will be sent instead' : ''
     const id = (base: string) => (facts.scope === '' ? base : `${base}--${facts.scope}`)
@@ -554,7 +698,7 @@ export const Composer = ComposerDef.make({
             .attr('data-part', 'composer-editor')
             // The draft survives a reload (`draft-store.ts`): a newer build may reload the page while it holds text.
             .attr('data-draft-kept', '')
-            .class(classes(styles.input, PluginComposer.field, styles.sendAllHint))
+            .class(classes(styles.input, PluginComposer.field, styles.sendAllHint, styles.suggestion))
             .attr('data-look-field', '')
             .attr('aria-label', 'Message')
             .attr('aria-busy', facts.preparing > 0 ? 'true' : 'false')
@@ -568,6 +712,9 @@ export const Composer = ComposerDef.make({
             .value(model.draft)
             .draftCaret(facts.draftCaret ?? null)
             .recalling(facts.recalling && facts.draft === model.draft)
+            .suggestion(offer)
+            .attr('data-offered', offer === null ? undefined : '')
+            .on(ComposerEditor.dismissedSuggestion, ({ key }) => ComposerMessage.DismissedSuggestion({ key }))
             .on(ComposerEditor.drafted, typed => ComposerMessage.Typed(typed))
             .on(ComposerEditor.recalled, ({ step }) => ComposerMessage.Recalled({ step }))
             .on(ComposerEditor.openedImage, ({ imageRef }) => ComposerMessage.OpenedImage({ imageRef }))
@@ -599,6 +746,26 @@ export const Composer = ComposerDef.make({
               return undefined
             })
             .on('blur', () => (model.modifierHeld ? ComposerMessage.ModifierHeld({ held: false }) : undefined)),
+          ...(offer === null
+            ? []
+            : [
+                h.button
+                  .key('suggestion-accept')
+                  .attr('type', 'button')
+                  .attr('id', id('composer-suggestion-accept'))
+                  .attr('data-part', 'composer-suggestion-accept')
+                  .attr('aria-label', 'Use the suggestion')
+                  .attr('data-tip', 'Use the suggestion (Tab)')
+                  .class(styles.suggestionAccept)
+                  .on('click', ComposerMessage.AcceptedSuggestion())
+                  .children(
+                    h.span.attr('aria-hidden', 'true').class(styles.suggestionKey).children('Tab'),
+                    h.span
+                      .attr('aria-hidden', 'true')
+                      .class(styles.suggestionArrow)
+                      .children(h.span.class(`${iconMasks.arrowRight} ${styles.answeringIcon}`)),
+                  ),
+              ]),
           // A field binder (the drafts plugin's shared draft) draws inside the form, keyed by thread: another thread is
           // another item; it reports through the field's events (`@notrecode/web-plugin/composer`).
           ...(facts.threadId === ''

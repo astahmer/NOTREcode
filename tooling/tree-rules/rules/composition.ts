@@ -82,7 +82,7 @@ export const builtinIds = treeRule({
 /** G8: the core exposure tables, which name no plugin operation id. */
 export const coreExposure = literals({ id: 'exposure-ids', reads: path => path === 'packages/runtime-contracts/src/exposure-groups.ts' })
 
-/** The operation ids a plugin defines (`defineOperation({ id: 'starters.list'`). */
+/** The operation ids a plugin defines (`defineOperation({ id: 'nextPrompt.read'`). */
 export const operationIds = treeRule({
   id: 'operation-ids',
   reads: path => path.startsWith('plugins/') && path.includes('/src/') && isSource(path),

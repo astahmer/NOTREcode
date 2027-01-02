@@ -1313,15 +1313,6 @@ const collapsedPasteAt = (model: Model): number | undefined => {
   return undefined
 }
 
-/**
- * A suggested row picked, by its key or by a click: its text goes in the composer, caret at the end, and nothing is
- * sent. Only the rows the draft draws can be picked, so an open thread ignores the keys and the clicks.
- */
-const pickSuggestion = (model: Model, index: number): Next => {
-  const row = Layout.suggestions(model)[index]
-  return row === undefined ? stay(model) : stay({ ...model, composer: { text: row.insert, caret: row.insert.length } })
-}
-
 const updateComposer = (model: Model, key: KeyPress): Next => {
   if (key.id === 'return') {
     const paste = collapsedPasteAt(model)
@@ -1331,9 +1322,6 @@ const updateComposer = (model: Model, key: KeyPress): Next => {
   if (key.id === 'meta+return' || key.id === 'ctrl+s') return submit(model, 'now')
   // Esc ends a walk through the prompts with the draft it started from; with nothing open it never touches the draft.
   if (key.id === 'escape') return stay(PromptHistory.abandon(model) ?? model)
-  // ctrl+1..ctrl+3 pick a suggested row, but only on an empty draft: a key never eats what the user typed.
-  const suggestion = /^ctrl\+([1-3])$/u.exec(key.id)
-  if (suggestion !== null && model.composer.text === '') return pickSuggestion(model, Number(suggestion[1]) - 1)
   // Up on the first line walks the prompts this thread sent, Down on the last line walks back; elsewhere they move the caret.
   if (key.id === 'up' || key.id === 'down') {
     const walked = key.id === 'up' ? PromptHistory.previous(model) : PromptHistory.next(model)
@@ -1416,13 +1404,13 @@ const runContributed = (model: Model, command: TuiCommand, given: Readonly<Recor
 }
 
 /**
- * The keys plugins contribute, after the shell's own: ctrl+1..4 press the thread card's actions (while no suggested row
- * takes them), any other key the one page command whose `keys` claim it.
+ * The keys plugins contribute, after the shell's own: ctrl+1..4 press the thread card's actions, any other key the one
+ * page command whose `keys` claim it.
  */
 const contributedKey = (model: Model, key: KeyPress): Next | undefined => {
   const action = /^ctrl\+([1-4])$/u.exec(key.id)
   const card = Layout.of(model).card === null ? null : Layout.threadCard(model)
-  if (action !== null && card !== null && Layout.suggestions(model).length === 0) {
+  if (action !== null && card !== null) {
     const pressed = card.actions[Number(action[1]) - 1]
     const command = pressed === undefined ? undefined : model.tuiCommands.find(candidate => candidate.id === pressed.command)
     if (pressed !== undefined && command === undefined) return stay({ ...model, notice: `${pressed.title} runs in the web page only` })
@@ -1652,7 +1640,6 @@ const updatePointer = (model: Model, action: Extract<Msg, { _tag: 'Pointer' }>['
         pastes: pressed.pastes.map((block, index) => (index === target.index ? { ...block, expanded: !block.expanded } : block)),
       }),
     ComposerLine: (target): Next => stay({ ...pressed, focus: 'composer', pointerDrag: 'composer', composer: composerAt(pressed, target, x, false) }),
-    Suggestion: (target): Next => pickSuggestion({ ...pressed, focus: 'composer' }, target.index),
     Region: (target): Next => stay({ ...pressed, focus: target.focus }),
     Row: (): Next => stay(pressed),
     Overlay: (): Next => stay(pressed),
@@ -1695,7 +1682,6 @@ const update = (model: Model, msg: Msg): Next => {
       return run(
         { ...model, connection: 'ready', me: msg.me, error: '' },
         { _tag: 'LoadStatusItems', thread: model.selected },
-        { _tag: 'LoadSuggestions' },
         { _tag: 'LoadSharing' },
         ...paired,
       )
@@ -1974,8 +1960,6 @@ const update = (model: Model, msg: Msg): Next => {
     CardsLoaded: (msg): Next => stay(msg.thread === model.selected ? { ...model, cards: { thread: msg.thread, views: msg.cards }, cardsRead: true } : model),
     // A read that did not answer draws no cards, but it is over: the composer stops waiting for it (and the banner names why).
     CardsRead: (msg): Next => stay(msg.thread === model.selected ? { ...model, cardsRead: true } : model),
-    // The draft's suggestions: a project without one, or an installation with no project, simply has no rows.
-    SuggestionsLoaded: (msg): Next => stay({ ...model, suggestions: msg.rows, suggestionsLoaded: true }),
     // A read answers for the query it was asked for: a newer query never shows an older read's paths or items.
     MentionsLoaded: (msg): Next =>
       stay(

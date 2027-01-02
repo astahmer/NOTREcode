@@ -213,21 +213,6 @@ const drawSidebar = (screen: Screen, rect: Rect, model: Model, theme: Theme, hit
   })
 }
 
-/**
- * The rows plugins suggest for the draft (`DraftSuggestion`), one each, drawn right above the composer under the first
- * one's heading, each naming the key that presses it. A row is a press target: picking it writes its text into the
- * composer without sending. Open threads never draw the block.
- */
-const drawSuggestions = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits: Array<Hit>) => {
-  const rows = Layout.suggestions(model)
-  Canvas.box(screen, rect, theme.border, rows[0]?.title ?? '')
-  rows.forEach((row, index) => {
-    const y = rect.y + 1 + index
-    Canvas.put(screen, rect.x + 2, y, Text.truncate(`ctrl+${index + 1} ${row.label}`, Math.max(1, rect.width - 4)), theme.muted, rect.x + rect.width - 2)
-    hits.push({ rect: { x: rect.x + 1, y, width: rect.width - 2, height: 1 }, target: { _tag: 'Suggestion', index } })
-  })
-}
-
 /** The other cards of the open thread, one `title · summary` line each, right above the composer: the phone strip's lines. */
 const drawAboveCards = (screen: Screen, rect: Rect, model: Model, theme: Theme) => {
   Canvas.box(screen, rect, theme.border, 'context')
@@ -794,14 +779,12 @@ export const view = (drawn: Model, theme: Theme): Frame => {
     named(regions, 'tui.thread.card', layout.card, [Layout.threadCard(model)?.id ?? coreItemOf('tui.thread.card')])
   }
   if (layout.above !== null) {
-    const suggested = Layout.suggestions(model)
-    if (suggested.length > 0) drawSuggestions(screen, layout.above, model, theme, hits)
-    else drawAboveCards(screen, layout.above, model, theme)
+    drawAboveCards(screen, layout.above, model, theme)
     named(
       regions,
       'tui.composer.above',
       layout.above,
-      suggested.length > 0 ? [...new Set(suggested.map(row => row.source))] : Layout.aboveCards(model).map(card => card.id),
+      Layout.aboveCards(model).map(card => card.id),
     )
   }
   const composerCursor = drawComposer(screen, layout.composer, model, theme, hits)

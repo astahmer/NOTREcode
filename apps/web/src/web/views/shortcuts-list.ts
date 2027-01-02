@@ -77,6 +77,10 @@ export const shortcutGroups: ReadonlyArray<ShortcutGroup> = [
         action: 'Steer the running turn now, or interrupt it and send now when Enter steers',
         commands: ['page.agentloop.interrupt', 'page.composer.send'],
       },
+      // Only while a suggestion shows in grey; otherwise these keys keep their normal meaning.
+      { keys: ['Tab'], action: 'Take the whole suggestion', commands: [] },
+      { keys: ['Mod', 'ArrowRight'], action: 'Take the next word of the suggestion', commands: [] },
+      { keys: ['Escape'], action: 'Hide the suggestion', commands: [] },
     ],
   },
   {

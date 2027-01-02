@@ -172,7 +172,7 @@ export const archiveConnection = Effect.fn('archive connection')(function* (opti
     })
 
   /**
-   * A recorded failure of a call made by id (`starters.list`, `ui.statusItems`, a screen's own operation) keeps its tag
+   * A recorded failure of a call made by id (`ui.statusItems`, a screen's own operation) keeps its tag
    * too: the plugin the session ran without hides its rows instead of drawing a banner, so a drift here would replay a
    * `Failed` the session never showed. This build knows no error Schema for a by-id call, so the failure is one the
    * kernel classifies, and anything else is drift.
@@ -302,7 +302,7 @@ export const archiveConnection = Effect.fn('archive connection')(function* (opti
                   hint: replayHint,
                 }),
               )
-            // A call by id names an operation a plugin declared (a card's query, a draft's suggestions): with no contract
+            // A call by id names an operation a plugin declared (a card’s query): with no contract
             // here, the recorded JSON is compared and answered as it is.
             const claimed = yield* claim(operationId, known.get(operationId)?.input ?? Schema.Json, input)
             const answer = options.records.filter(isAnswerRecord).find(record => record.call === claimed.call)

@@ -2,7 +2,6 @@ import { agentEvents, agentInterrupt, agentRun, agentsList, agentSteer, isAgentP
 import { ComposerCommands } from '@notrecode/cli-plugin/composer-commands'
 import { TuiContributions, type TuiFeatureSpec } from '@notrecode/cli-plugin/tui'
 import { ContextCards } from '@notrecode/runtime-contracts/context-cards'
-import { DraftSuggestions } from '@notrecode/runtime-contracts/draft-suggestions'
 import { ApprovalAnswers } from './approval-answers.ts'
 import { StatusItemText } from '@notrecode/runtime-contracts/status-items'
 import { toolsList } from '@notrecode/runtime-contracts/exposure'
@@ -325,33 +324,6 @@ const body = (connection: Connection, command: Command, emit: Emit, settings: Co
           pages += 1
         } while (cursor !== null && archived.length < archivedRows && pages < archivedPageWalks)
         yield* emit({ _tag: 'ThreadsListed', threads: archived })
-      }),
-    LoadSuggestions: (): Effect.Effect<void, unknown> =>
-      Effect.gen(function* () {
-        // Every path answers, even with nothing to suggest: the composer's layout depends on knowing this read landed, and
-        // a read that stays silent would leave it waiting for a frame that never comes.
-        const declared = yield* connection.invokeEncoded('ui.contributions', {}).pipe(Effect.result)
-        // A server without the UI registry (or one that does not expose it) has no suggestions: the draft simply has none.
-        if (declared._tag === 'Failure') {
-          if (isMissing(declared.failure)) return yield* emit({ _tag: 'SuggestionsLoaded', rows: [] })
-          return yield* Effect.fail(declared.failure)
-        }
-        const suggestions = DraftSuggestions.of(Array.isArray(declared.success) ? declared.success : [])
-        if (suggestions.length === 0) return yield* emit({ _tag: 'SuggestionsLoaded', rows: [] })
-        const rows = yield* Effect.forEach(suggestions, suggestion =>
-          Effect.gen(function* () {
-            const result = yield* connection.invokeEncoded(suggestion.query.operation, suggestion.query.input ?? {}).pipe(Effect.result)
-            // A plugin that is off, or an operation the server does not expose, offers no rows; any other failure is a banner.
-            if (result._tag === 'Failure') {
-              if (isMissing(result.failure)) return []
-              return yield* Effect.fail(result.failure)
-            }
-            const answer = yield* Schema.decodeUnknownEffect(Schema.Json)(result.success)
-
-            return DraftSuggestions.rows({ suggestion, answer })
-          }),
-        )
-        yield* emit({ _tag: 'SuggestionsLoaded', rows: rows.flat() })
       }),
     // A menu that cannot list paths still opens: the row that failed says why, exactly as the web composer does. The
     // backlog is optional (its plugin is off by default): it contributes no rows there, never an error on the menu.

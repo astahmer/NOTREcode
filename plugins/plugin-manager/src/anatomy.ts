@@ -26,7 +26,7 @@ const uiKinds = {
   StatusItem: 'status-item',
   ContextCard: 'context-card',
   ThreadBand: 'thread-band',
-  DraftSuggestion: 'draft-suggestion',
+  ComposerSuggestion: 'composer-suggestion',
   Walkthrough: 'walkthrough',
   Theme: 'theme',
 } satisfies Record<UiContribution['_tag'], string>
@@ -37,6 +37,7 @@ const titleOf = (contribution: UiContribution): string =>
     Match.tag('ApprovalView', view => view.actions.map(action => action.label).join(' · ')),
     Match.tag('SlotItem', 'SettingControl', item => item.title ?? item.id),
     Match.tag('PaletteFallback', fallback => fallback.label[0] ?? fallback.id),
+    Match.tag('ComposerSuggestion', suggestion => suggestion.id),
     Match.orElse(other => other.title),
   )
 

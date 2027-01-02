@@ -83,7 +83,7 @@ describe('the terminal as a frame', () => {
     assert.notInclude(JSON.stringify(frame), 'check the watcher')
   })
 
-  it("lists the parked call, the run holding it and the thread's cards, not the starters of a thread", () => {
+  it("lists the parked call, the run holding it and the thread's cards", () => {
     const model: Model = {
       ...boot(),
       overlay: { _tag: 'Palette', query: { text: '', caret: 0 }, index: 0 },

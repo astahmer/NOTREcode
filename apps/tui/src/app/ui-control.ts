@@ -38,8 +38,6 @@ export class TuiItems {
   static readonly approvals = 'approvals'
   /** The open thread's context cards, by `plugin.id`: the thread card and the lines above the composer. */
   static readonly cards = 'cards'
-  /** The draft's suggested rows, by `source:id`. */
-  static readonly suggestions = 'suggestions'
   static readonly pastes = 'pastes'
 
   /** The rows of the open screen, by the screen's own id: what `tui.screen.act` names as `row`. */
@@ -176,12 +174,6 @@ const snapshotOf = (model: Model, revision: number): UiSnapshot => ({
           TuiItems.cards,
           model.cards.views.map(card => card.id),
         )),
-    ...(model.selected === null
-      ? rows(
-          TuiItems.suggestions,
-          model.suggestions.map(row => `${row.source}:${row.id}`),
-        )
-      : []),
     ...rows(
       TuiItems.pastes,
       model.pastes.map((_, index) => String(index)),

@@ -4,7 +4,7 @@ import { Effect, Result, Schema } from 'effect'
 import { approvalButtons } from './approval-buttons.ts'
 import { ApprovalView } from './approval-view.ts'
 import { ContextCard as ContextCardEntry } from './context-cards.ts'
-import { DraftSuggestion as DraftSuggestionEntry } from './draft-suggestions.ts'
+import { ComposerSuggestion as ComposerSuggestionEntry } from './composer-suggestions.ts'
 import { slotPatterns } from './slot-patterns.ts'
 import { SettingsCategory } from './settings-category.ts'
 import { StatusItem as StatusItemEntry } from './status-items.ts'
@@ -700,7 +700,7 @@ export const UiContribution = Schema.Union([
   StatusItemEntry,
   ContextCardEntry,
   ThreadBandEntry,
-  DraftSuggestionEntry,
+  ComposerSuggestionEntry,
   Schema.TaggedStruct('PanelKind', {
     plugin: Schema.NonEmptyString,
     id: Schema.NonEmptyString,

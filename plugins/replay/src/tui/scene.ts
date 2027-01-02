@@ -76,8 +76,6 @@ export const tuiReplayProjectors: ReadonlyArray<Projector> = [
   { operations: ['ui.contributions'], fields: [] },
   // Solo, shared or team, asked once connected: the palette offers the first Share on it.
   { operations: ['sharing.status'], fields: [] },
-  // The starters plugin's draft suggestions, read by the id its `DraftSuggestion` declares.
-  { operations: ['starters.list'], fields: [] },
   { operations: ['ui.statusItems'], fields: ['threadId'] },
   // The thread cards plugins declare through `ui.contributions`: each query names the open thread, nothing else.
   { operations: ['workstream.board'], fields: ['threadId'] },

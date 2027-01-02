@@ -1,0 +1,29 @@
+{
+  "name": "@notrecode/composer-suggest",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./builtin": "./src/builtin.ts",
+    "./contracts": "./src/contracts.ts",
+    "./plugin": "./src/plugin.ts"
+  },
+  "dependencies": {
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/threads": "workspace:*",
+    "effect": "catalog:"
+  },
+  "notrecode": {
+    "id": "composer-suggest",
+    "name": "Message box suggestions",
+    "description": "Suggestions in the message box while you type: the rest of a sentence you wrote before in this project, a file path, a skill, a / command or a word of this thread. Local only, no tokens.",
+    "capabilities": {
+      "operations": [
+        "composer.suggest",
+        "composer.suggestCandidates"
+      ]
+    }
+  }
+}

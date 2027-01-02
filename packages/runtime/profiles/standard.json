@@ -72,6 +72,9 @@
         "advisor": {
           "source": "notrecode:standard"
         },
+        "next-prompt": {
+          "source": "notrecode:standard"
+        },
         "reviews": {
           "source": "notrecode:standard"
         },
@@ -195,6 +198,9 @@
           "source": "notrecode:standard"
         },
         "prompt-stash": {
+          "source": "notrecode:standard"
+        },
+        "composer-suggest": {
           "source": "notrecode:standard"
         },
         "whiteboard": {
@@ -409,9 +415,6 @@
           "source": "notrecode:standard"
         },
         "projects": {
-          "source": "notrecode:standard"
-        },
-        "starters": {
           "source": "notrecode:standard"
         },
         "side-chat": {

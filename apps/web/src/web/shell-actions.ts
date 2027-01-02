@@ -1,5 +1,7 @@
 import { DockSide, DropTarget, Layouts, type Panel, type RailEdit, Rails } from '@notrecode/runtime-contracts/layout'
 import { composerAnswers, sendAnswer } from '@notrecode/web-plugin/composer-answers'
+import { composerOffers } from '@notrecode/web-plugin/composer-offers'
+import { ComposerSuggestions } from '@notrecode/runtime-contracts/composer-suggestions'
 import { commandPresses } from '@notrecode/web-plugin/command-presses'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { HintActions } from '@notrecode/web-plugin/hint-actions'
@@ -1494,6 +1496,44 @@ export const shellActions: ReadonlyArray<ShellAction> = [
             : `${draft}${call.input.text}`
       const value = call.input.append === true ? joined : call.input.text
       return toThreadView(call, [ThreadViewMessage.UpdatedDraft({ value })], panel)
+    },
+  }),
+  action({
+    name: 'composer.suggestion.accept',
+    affects: [WebPaths.composer],
+    when: WebWhen.focused,
+    paletteless: 'Tab or → in the composer takes the suggestion, and the Tab button beside it',
+    webmcpLocal: true,
+    title: 'Use the suggestion',
+    description:
+      "Takes the grey text a plugin offers in the focused thread's composer (a suggested next message in the empty box, or the words after the caret), as Tab or → does there: it becomes the draft to edit. Nothing is sent.",
+    input: noInput,
+    run: call => {
+      const thread = currentThread(call.model)
+      if (typeof thread === 'string') return thread
+      const offer = composerOffers.of(call.model.currentPanel).current().shown
+      if (offer === null) return "The focused thread's composer shows no suggestion: it offers one only while a plugin has text for it."
+      return toThreadView(call, [ThreadViewMessage.UpdatedDraft({ value: ComposerSuggestions.accept(thread.threadView.draft, offer) })])
+    },
+  }),
+  action({
+    name: 'composer.suggestion.dismiss',
+    affects: [WebPaths.composer],
+    when: WebWhen.focused,
+    paletteless: 'Escape in the composer leaves the suggestion',
+    webmcpLocal: true,
+    title: 'Hide the suggestion',
+    description:
+      "Hides the grey text a plugin offers in the focused thread's composer, as Escape does there, until the next turn or the next words typed. Run only when the person asked.",
+    input: noInput,
+    run: call => {
+      const thread = currentThread(call.model)
+      if (typeof thread === 'string') return thread
+      const channel = composerOffers.of(call.model.currentPanel)
+      const offer = channel.current().shown
+      if (offer === null) return "The focused thread's composer shows no suggestion."
+      channel.publish({ ...channel.current(), dismissed: ComposerSuggestions.keyOf(offer) })
+      return []
     },
   }),
   action({
