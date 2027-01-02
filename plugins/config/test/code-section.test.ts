@@ -8,7 +8,7 @@ import { Effect, Schema } from 'effect'
 import { codeSettingKeys, codeSettingKeysShown, codeSettingsSection } from '../src/ui-metadata.ts'
 import { ConfigMessage, ConfigNoDeps } from '../src/ui/settings-form.ts'
 
-const info = (key: string, jsonSchema: Schema.Json): SettingInfo => ({
+const info = (key: string, jsonSchema: SettingInfo['jsonSchema']): SettingInfo => ({
   key,
   plugin: key.slice(0, key.indexOf('.')),
   description: '',
