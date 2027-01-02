@@ -91,20 +91,23 @@ const session = <A, E>(
 
 const createParent = (kernel: KernelShape, project: string) => kernel.invoke(threadsCreate, { title: 'Parent thread', project }).pipe(withInvocation(alice))
 
-const suggest = (kernel: KernelShape, thread: string, tasks: ReadonlyArray<{ readonly title: string; readonly prompt: string; readonly folder?: string }>) =>
-  kernel.invoke(delegationSuggestTasks, { thread, tasks: [...tasks] }).pipe(withInvocation(lead))
+const suggest = (
+  kernel: KernelShape,
+  thread: string,
+  tasks: readonly [{ readonly title: string; readonly prompt: string; readonly folder?: string }, ...{ readonly title: string; readonly prompt: string; readonly folder?: string }[]],
+) => kernel.invoke(delegationSuggestTasks, { thread, tasks }).pipe(withInvocation(lead))
 
 const start = (
   kernel: KernelShape,
   input: {
     readonly thread: string
     readonly message: string
-    readonly taskIds: ReadonlyArray<string>
+    readonly taskIds: readonly [string, ...string[]]
     readonly where: 'workspace' | 'here'
     readonly base?: string
   },
   as: Invocation = alice,
-) => kernel.invoke(delegationStartSuggested, { ...input, taskIds: [...input.taskIds] }).pipe(withInvocation(as))
+) => kernel.invoke(delegationStartSuggested, input).pipe(withInvocation(as))
 
 const state = (kernel: KernelShape, thread: string, message: string) => kernel.invoke(delegationSuggestedState, { thread, message }).pipe(withInvocation(alice))
 
@@ -164,7 +167,9 @@ describe('delegation.startSuggested', () => {
           { title: 'Count apples', prompt: 'Count the apples.' },
           { title: 'Count pears', prompt: 'Count the pears.' },
         ])
-        const ids = suggested.tasks.map(task => task.id)
+        const [firstTask, ...otherTasks] = suggested.tasks
+        assert.isDefined(firstTask)
+        const ids: [string, ...string[]] = [firstTask.id, ...otherTasks.map(task => task.id)]
         const started = yield* start(kernel, { thread: parent.id, message: suggested.messageId, taskIds: ids, where: 'workspace' })
         const threads = ids.map(id => started.started[id])
         assert.lengthOf(new Set(threads), 2)
@@ -207,7 +212,7 @@ describe('delegation.startSuggested', () => {
         const parent = yield* createParent(kernel, root)
         const suggested = yield* suggest(kernel, parent.id, [{ title: 'Once', prompt: 'Run only once.' }])
         const taskId = suggested.tasks[0]?.id ?? ''
-        const input = { thread: parent.id, message: suggested.messageId, taskIds: [taskId], where: 'workspace' as const }
+        const input = { thread: parent.id, message: suggested.messageId, taskIds: [taskId] as const, where: 'workspace' as const }
         const first = yield* start(kernel, input)
         const threadsAfterFirst = (yield* kernel.invoke(threadsList, {}).pipe(withInvocation(alice))).threads.length
         const second = yield* start(kernel, input)

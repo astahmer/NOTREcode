@@ -32,7 +32,7 @@ const exposureBase = definePlugin({
   setup: Effect.succeed([contribute(toolsExposed).impl({ name: 'base', strength: 'default', run: () => Effect.succeed([]) })]),
 })
 
-const input = {
+const input: typeof delegationSuggestTasks.input.Type = {
   thread: '',
   tasks: [
     { title: 'Add the changelog', prompt: 'Write the changelog entry.\nThen commit it.' },
