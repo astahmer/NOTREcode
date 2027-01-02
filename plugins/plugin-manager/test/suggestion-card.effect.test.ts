@@ -9,15 +9,15 @@ import { makeNodeHttpServer } from '@notrecode/transport'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect, FileSystem, Option, Path } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
-import { pluginsAddSuggestion, pluginsCatalog, pluginsList } from '../src/contracts.ts'
-import AddSuggestionIsland, { AddSuggestion, LoadCard, SuggestionCardMessage, SuggestionCardNoDeps, suggestionOfParams } from '../src/ui/suggestion-card.ts'
+import { pluginsInstallSuggested, pluginsCatalog, pluginsList } from '../src/contracts.ts'
+import SuggestionCardIsland, { InstallSuggested, LoadCard, SuggestionCardMessage, SuggestionCardNoDeps, suggestionOfParams } from '../src/ui/suggestion-card.ts'
 import { suggestionCard } from '../src/ui-metadata.ts'
 import { scratch, session, writeFixture } from './harness.ts'
 
 /**
  * The plugin suggestion card (`timeline.part:plugin-manager.suggestion`): the plugin's title and pitch from the catalog,
- * the agent's reason, Add and Not now. Add calls plugins.addSuggestion, which only a person runs, installing and then
- * enabling the plugin; Added links to its settings; Not now hides the card in the page state; errors offer Retry.
+ * the agent's reason, Install (Enable for an installed plugin that is off) and Not now. The button calls
+ * plugins.installSuggested, which only a person runs, installing and then enabling the plugin; Installed links to its settings; Not now hides the card in the page state; errors offer Retry.
  */
 
 const boots = 30_000
@@ -44,6 +44,7 @@ const loaded = (over: Partial<LoadedFields> = {}) =>
     pitch: 'See who is here while you edit.',
     reason: 'It shows who is in the thread.',
     added: false,
+    installed: false,
     ...over,
   })
 
@@ -66,34 +67,34 @@ describe('the plugin suggestion card', () => {
         title: 'Plugin suggestion',
         source: { _tag: 'Island', module: '@notrecode/plugin-manager/ui/suggestion-card' },
       })
-      assert.isDefined(AddSuggestionIsland.component)
-      assert.strictEqual(AddSuggestionIsland.events, IslandEvents)
+      assert.isDefined(SuggestionCardIsland.component)
+      assert.strictEqual(SuggestionCardIsland.events, IslandEvents)
     }),
   )
 
-  it.effect('draws the plugin title, pitch, reason and Add, and Add dispatches the typed AddSuggestion command', () =>
+  it.effect('draws the plugin title, pitch, reason and Install, and Install dispatches the typed InstallSuggested command', () =>
     Effect.gen(function* () {
       const s = yield* card()
       s.expect(Locator.attr('data-part', 'suggestion-title')).toHaveText('Presence')
       s.expect(Locator.attr('data-part', 'suggestion-pitch')).toHaveText('See who is here while you edit.')
       s.expect(Locator.attr('data-part', 'suggestion-reason')).toHaveText('It shows who is in the thread.')
-      s.expect(Locator.attr('data-part', 'suggestion-add')).toHaveText('Add')
+      s.expect(Locator.attr('data-part', 'suggestion-install')).toHaveText('Install')
       s.expect(Locator.attr('data-part', 'suggestion-not-now')).toHaveText('Not now')
-      s.click(Locator.attr('data-part', 'suggestion-add'))
-        .expectExact(AddSuggestion.make({ plugin: 'presence' }))
-        .resolve(AddSuggestion, SuggestionCardMessage.Added({ plugin: 'presence' }))
+      s.click(Locator.attr('data-part', 'suggestion-install'))
+        .expectExact(InstallSuggested.make({ plugin: 'presence' }))
+        .resolve(InstallSuggested, SuggestionCardMessage.Installed({ plugin: 'presence' }))
     }),
   )
 
-  it.effect('After Add shows Added with Open settings, and Not now hides the card for this message', () =>
+  it.effect('After Install shows Installed with Open settings, and Not now hides the card for this message', () =>
     Effect.gen(function* () {
       const s = yield* card()
-      s.click(Locator.attr('data-part', 'suggestion-add'))
-        .expectExact(AddSuggestion.make({ plugin: 'presence' }))
-        .resolve(AddSuggestion, SuggestionCardMessage.Added({ plugin: 'presence' }))
-        .expect(Locator.attr('data-part', 'suggestion-added'))
-        .toHaveText('Added')
-        .expect(Locator.attr('data-part', 'suggestion-add'))
+      s.click(Locator.attr('data-part', 'suggestion-install'))
+        .expectExact(InstallSuggested.make({ plugin: 'presence' }))
+        .resolve(InstallSuggested, SuggestionCardMessage.Installed({ plugin: 'presence' }))
+        .expect(Locator.attr('data-part', 'suggestion-installed'))
+        .toHaveText('Installed')
+        .expect(Locator.attr('data-part', 'suggestion-install'))
         .toBeAbsent()
         .expect(Locator.attr('data-part', 'suggestion-open-settings'))
         .toHaveText('Open settings')
@@ -105,19 +106,32 @@ describe('the plugin suggestion card', () => {
     }),
   )
 
-  it.effect('an Add error shows its message and Retry runs the same command again', () =>
+  it.effect('says Enable and Enabled for a plugin that is installed but off (Install is the word only for a new plugin)', () =>
+    Effect.gen(function* () {
+      const s = yield* card({ installed: true })
+      s.expect(Locator.attr('data-part', 'suggestion-install'))
+        .toHaveText('Enable')
+        .click(Locator.attr('data-part', 'suggestion-install'))
+        .expectExact(InstallSuggested.make({ plugin: 'presence' }))
+        .resolve(InstallSuggested, SuggestionCardMessage.Installed({ plugin: 'presence' }))
+        .expect(Locator.attr('data-part', 'suggestion-installed'))
+        .toHaveText('Enabled')
+    }),
+  )
+
+  it.effect('an Install error shows its message and Retry runs the same command again', () =>
     Effect.gen(function* () {
       const s = yield* card()
-      s.click(Locator.attr('data-part', 'suggestion-add'))
-        .expectExact(AddSuggestion.make({ plugin: 'presence' }))
-        .resolve(AddSuggestion, SuggestionCardMessage.AddFailed({ message: 'PluginPermissionsMissing: it asks for net.' }))
+      s.click(Locator.attr('data-part', 'suggestion-install'))
+        .expectExact(InstallSuggested.make({ plugin: 'presence' }))
+        .resolve(InstallSuggested, SuggestionCardMessage.InstallFailed({ message: 'PluginPermissionsMissing: it asks for net.' }))
         .expect(Locator.attr('data-part', 'suggestion-error'))
         .toHaveText('PluginPermissionsMissing: it asks for net.')
         .expect(Locator.attr('data-part', 'suggestion-retry'))
         .toHaveText('Retry')
         .click(Locator.attr('data-part', 'suggestion-retry'))
-        .expectExact(AddSuggestion.make({ plugin: 'presence' }))
-        .resolve(AddSuggestion, SuggestionCardMessage.Added({ plugin: 'presence' }))
+        .expectExact(InstallSuggested.make({ plugin: 'presence' }))
+        .resolve(InstallSuggested, SuggestionCardMessage.Installed({ plugin: 'presence' }))
     }),
   )
 
@@ -132,7 +146,7 @@ describe('the plugin suggestion card', () => {
   )
 
   it.live(
-    'plugins.addSuggestion installs then enables the plugin on a person’s press, and refuses an agent caller',
+    'plugins.installSuggested installs then enables the plugin on a person’s press, and refuses an agent caller',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -171,16 +185,16 @@ describe('the plugin suggestion card', () => {
             const catalog = yield* kernel.invoke(pluginsCatalog, { refresh: true }).pipe(withInvocation(person))
             assert.isDefined(catalog.entries.find(entry => entry.id === 'sugfixture'))
 
-            const denied = yield* Effect.flip(kernel.invoke(pluginsAddSuggestion, { plugin: 'sugfixture' }).pipe(withInvocation(agent)))
+            const denied = yield* Effect.flip(kernel.invoke(pluginsInstallSuggested, { plugin: 'sugfixture' }).pipe(withInvocation(agent)))
             assert.strictEqual(denied._tag, 'OperationDenied')
-            if (denied._tag === 'OperationDenied') assert.include(denied.reason, 'Only a person')
+            if (denied._tag === 'OperationDenied') assert.include(denied.reason, 'press Install or Enable on the plugin suggestion card')
 
-            const added = yield* kernel.invoke(pluginsAddSuggestion, { plugin: 'sugfixture' }).pipe(withInvocation(person))
+            const added = yield* kernel.invoke(pluginsInstallSuggested, { plugin: 'sugfixture' }).pipe(withInvocation(person))
             assert.deepStrictEqual(added, { id: 'sugfixture', installed: true })
             const listed = yield* kernel.invoke(pluginsList, {}).pipe(withInvocation(person))
             assert.strictEqual(listed.find(plugin => plugin.id === 'sugfixture')?.status, 'enabled')
 
-            const refused = yield* Effect.flip(kernel.invoke(pluginsAddSuggestion, { plugin: 'not-a-plugin' }).pipe(withInvocation(person)))
+            const refused = yield* Effect.flip(kernel.invoke(pluginsInstallSuggested, { plugin: 'not-a-plugin' }).pipe(withInvocation(person)))
             assert.strictEqual(refused._tag, 'PluginSuggestionRefused')
             if (refused._tag === 'PluginSuggestionRefused') assert.strictEqual(refused.reason, 'not-in-catalog')
           }),

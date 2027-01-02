@@ -273,6 +273,8 @@ export const unasked = {
     'memory.unarchive',
     'models.route.set',
     'plans.extend',
+    // A plugin suggestion card is one message in the thread: it installs nothing, and a person installs from it.
+    'plugins.suggest',
     'prSteward.check',
     'prSteward.stop',
     'processes.resize',

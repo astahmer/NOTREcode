@@ -2198,7 +2198,7 @@ export type MarketPack = typeof MarketPack.Type
 /** The kind of the Extension part a plugin suggestion card stands for. */
 export const suggestionPartKind = 'plugin-manager.suggestion'
 
-/** Why `plugins.suggest` or `plugins.addSuggestion` refused a plugin. */
+/** Why `plugins.suggest` or `plugins.installSuggested` refused a plugin. */
 export class PluginSuggestionRefused extends Schema.TaggedError<PluginSuggestionRefused>()('PluginSuggestionRefused', {
   plugin: Schema.String,
   reason: Schema.Literals(['not-in-catalog', 'enabled']),
@@ -2226,15 +2226,19 @@ export const pluginsSuggest = defineOperation({
 })
 
 /**
- * Adds a plugin a person pressed Add on in a suggestion card: installs it when it is not installed, then enables it.
- * Only a person may call it; an agent caller is refused by its admit guard.
+ * Installs the plugin a person pressed Install (or Enable) on in a suggestion card: installs it when it is not installed, then enables it.
+ * Only a person may call it: the person gate refuses every other caller (the owner's agent in full access passes and the owner is told).
  */
-export const pluginsAddSuggestion = defineOperation({
-  id: 'plugins.addSuggestion',
+export const pluginsInstallSuggested = defineOperation({
+  id: 'plugins.installSuggested',
   kind: 'mutation',
   exposure: ['ui'],
+  personOnly: {
+    step: 'press Install or Enable on the plugin suggestion card',
+    undo: 'disable the plugin in Settings › Plugins, or run `notre plugins disable <id>`',
+  },
   description:
-    'Add the plugin a suggestion card names: installs it from plugins.catalog when it is not installed, then enables it. Refuses an id not in the catalog. Runs only when the person pressed Add on the suggestion card.',
+    'Install the plugin a suggestion card names: installs it from plugins.catalog when it is not installed, then enables it. Refuses an id not in the catalog. Runs only when the person pressed Install or Enable on the suggestion card.',
   input: Schema.Struct({ plugin: Schema.NonEmptyString.annotate({ description: 'The plugin id from the suggestion card.' }) }),
   output: Schema.Struct({ id: Schema.String, installed: Schema.Boolean }),
   error: Schema.Union([PluginManagerError, PluginSuggestionRefused]),
@@ -2486,7 +2490,7 @@ export const operations = [
   pluginsPublish,
   pluginsCatalog,
   pluginsSuggest,
-  pluginsAddSuggestion,
+  pluginsInstallSuggested,
   pluginsCatalogSources,
   pluginsCatalogCheckSource,
   pluginsCatalogAddSource,

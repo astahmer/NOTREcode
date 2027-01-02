@@ -89,7 +89,7 @@ export const customizeSidebarPlace = {
 
 /**
  * A plugin suggestion card in the thread's messages (`timeline.part:plugin-manager.suggestion`): the plugin, its pitch,
- * the agent's reason, Add and Not now. Only a person presses Add; the part was posted by plugins.suggest.
+ * the agent's reason, Install and Not now. Only a person presses Install; the part was posted by plugins.suggest.
  */
 export const suggestionCard = {
   _tag: 'SlotItem',

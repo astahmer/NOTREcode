@@ -180,7 +180,7 @@ export const CustomizeNoDeps = CustomizeDef.make({
       model.tabs.length === 0
         ? PanelParts.empty(h, {
             icon: panelIcons.list,
-            title: 'No plugin adds a tab here. Turn on MCP or Plugins in Settings › Plugins.',
+            title: 'No plugin adds a tab here. Enable MCP or Plugins in Settings › Plugins.',
             marker: 'data-customize-empty',
             action: { label: 'Open Settings', onPress: CustomizeMessage.OpenSettings() },
           })
@@ -206,7 +206,7 @@ export const CustomizeNoDeps = CustomizeDef.make({
           ? [...tabList, body]
           : []
     return h.section
-      .attr('id', 'customize-panel')
+      .attr('id', `customize-panel-${model.scope}`)
       .attr('data-panel-page', '')
       .attr('data-customize-panel', model.scope)
       .class(panelClasses.pageLane)
@@ -214,7 +214,7 @@ export const CustomizeNoDeps = CustomizeDef.make({
         PanelParts.header(h, { title: 'Customize', subtitle: 'MCP servers, plugins, and any other place a plugin adds here.' }),
         model.error !== ''
           ? PanelParts.error(h, {
-              id: 'customize-error',
+              id: `customize-error-${model.scope}`,
               message: model.error,
               action: { label: 'Retry', onPress: CustomizeMessage.Retry() },
             })

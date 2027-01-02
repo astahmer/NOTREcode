@@ -71,7 +71,7 @@ export const pluginManagerBuiltin: BuiltinPlugin = builtin({
         }),
       }),
     ).annotate({
-      description: 'Plugins an agent suggests in a thread as a card a person adds. On by default: a card spends nothing and installs nothing.',
+      description: 'Plugins an agent suggests in a thread as a card a person installs from. On by default: a card spends nothing and installs nothing.',
     }),
   }),
   manifest: {

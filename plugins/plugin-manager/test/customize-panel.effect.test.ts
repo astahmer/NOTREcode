@@ -159,7 +159,7 @@ describe('the Customize panel', () => {
         .expect(Locator.attr('data-customize-empty', ''))
         .toExist()
         .expect(Locator.inside(Locator.attr('data-customize-empty', ''), Locator.tag('p')))
-        .toHaveText('No plugin adds a tab here. Turn on MCP or Plugins in Settings › Plugins.')
+        .toHaveText('No plugin adds a tab here. Enable MCP or Plugins in Settings › Plugins.')
       empty
         .click(HtmlLocator.role('button', { name: 'Open Settings' }))
         .emitted(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'plugin:plugins' } }))

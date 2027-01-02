@@ -75,7 +75,7 @@ import {
   pluginsPublish,
   pluginsCatalog,
   pluginsSuggest,
-  pluginsAddSuggestion,
+  pluginsInstallSuggested,
   suggestionPartKind,
   PluginSuggestionRefused,
   pluginsCatalogAddSource,
@@ -1032,6 +1032,21 @@ export const makePluginManagerPlugin = (options: {
             sources: indexed.sources,
           }
         })
+      /** The catalog entry a suggestion names, or the refusal both suggestion operations give for an unknown id. */
+      const suggestedEntry = (plugin: string) =>
+        Effect.flatMap(catalogOf(false), whole => {
+          const entry = whole.entries.find(each => each.id === plugin)
+          return entry === undefined
+            ? Effect.fail(
+                new PluginSuggestionRefused({
+                  plugin,
+                  reason: 'not-in-catalog',
+                  message: `${plugin} is not in this installation's plugin catalog`,
+                  hint: 'Run `notre plugins discover` (or plugins.catalog) to see the plugins this installation can install.',
+                }),
+              )
+            : Effect.succeed(entry)
+        })
       // Writing the sources writes this plugin's whole config, so the keys this generation runs with are written back too.
       const configuredSources = options.catalog.sources ?? PluginIndex.defaultSources
       const writeSources = (sources: ReadonlyArray<CatalogSource>) =>
@@ -1187,15 +1202,7 @@ export const makePluginManagerPlugin = (options: {
             runSuggestion(
               Effect.gen(function* () {
                 const kernel = yield* Kernel
-                const whole = yield* catalogOf(false)
-                const entry = whole.entries.find(each => each.id === input.plugin)
-                if (entry === undefined)
-                  return yield* new PluginSuggestionRefused({
-                    plugin: input.plugin,
-                    reason: 'not-in-catalog',
-                    message: `${input.plugin} is not in this installation's plugin catalog`,
-                    hint: 'Run `notre plugins discover` (or plugins.catalog) to see the plugins this installation can add.',
-                  })
+                const entry = yield* suggestedEntry(input.plugin)
                 if (entry.status !== 'available' && entry.status !== 'disabled')
                   return yield* new PluginSuggestionRefused({
                     plugin: input.plugin,
@@ -1222,28 +1229,13 @@ export const makePluginManagerPlugin = (options: {
               }),
             ),
         }),
-        contribute(pluginsAddSuggestion).admit({
-          name: 'person-only',
-          guard: () =>
-            Effect.map(callerIsPerson, person =>
-              person ? Verdict.allow : Verdict.deny('Only a person can add a plugin from a suggestion card: press Add on the card.'),
-            ),
-        }),
-        contribute(pluginsAddSuggestion).impl({
+        contribute(pluginsInstallSuggested).impl({
           name: 'manager',
           run: input =>
             runSuggestion(
               Effect.gen(function* () {
                 const kernel = yield* Kernel
-                const whole = yield* catalogOf(false)
-                const entry = whole.entries.find(each => each.id === input.plugin)
-                if (entry === undefined)
-                  return yield* new PluginSuggestionRefused({
-                    plugin: input.plugin,
-                    reason: 'not-in-catalog',
-                    message: `${input.plugin} is not in this installation's plugin catalog`,
-                    hint: 'Run `notre plugins discover` (or plugins.catalog) to see the plugins this installation can add.',
-                  })
+                const entry = yield* suggestedEntry(input.plugin)
                 if (entry.status !== 'available' && entry.status !== 'disabled') return { id: input.plugin, installed: false }
                 let installed = false
                 if (entry.install !== null) {

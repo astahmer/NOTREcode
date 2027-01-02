@@ -202,6 +202,8 @@ export const defaultOperationRights = {
   'delegation.suggestTasks': 'queue',
   'delegation.startSuggested': 'steer',
   'delegation.suggestedState': 'read',
+  // A plugin suggestion card is a message in the thread; installing from it is a person's press (plugins.installSuggested).
+  'plugins.suggest': 'queue',
   // The thread's message queue (multiplayer M9): a queued message is a send that waits for the turn, and sending one now
   // is a steer or a new turn.
   'agent.queue.list': 'read',

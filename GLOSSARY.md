@@ -99,6 +99,7 @@ One verb per action:
 | Put back a remembered settings value                                         | Revert                                     | Put back; Undo is the toast's immediate undo      |
 | Go back to the default value                                                 | Reset to default                           | Back to the defaults                              |
 | Turn off a simulator                                                         | Power off                                  | Stop (for a device)                               |
+| The panel that gathers what plugins add for setup (MCP, Plugins)             | Customize                                  | —                                                 |
 | Install a plugin                                                             | Install                                    | Add (for a plugin)                                |
 | Stop hearing a thread                                                        | Unsubscribe                                | Stop (for a subscription)                         |
 

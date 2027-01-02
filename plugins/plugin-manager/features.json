@@ -1210,7 +1210,7 @@
       "surfaces": ["web"],
       "operations": [],
       "settings": [],
-      "vision": ["10.217"],
+      "vision": ["10.218"],
       "proof": [
         {
           "kind": "unit",
@@ -1241,7 +1241,7 @@
       "surfaces": ["web", "cli", "agent", "mcp"],
       "operations": ["plugins.suggest"],
       "settings": ["plugin-manager.suggestions.enabled"],
-      "vision": ["10.219"],
+      "vision": ["10.220"],
       "proof": [
         {
           "kind": "unit",
@@ -1257,12 +1257,12 @@
     },
     {
       "id": "suggestion-card",
-      "title": "A plugin suggestion card adds a plugin on one press",
-      "summary": "A plugin-manager.suggestion Extension part draws a card in the thread with the plugin's title and pitch from plugins.catalog and the agent's reason, plus Add and Not now. Add calls plugins.addSuggestion, which refuses an agent caller and installs the plugin when needed then enables it; Added links to the plugin's settings with Open settings, and Not now hides the card for that message in page state until the thread is reopened. Errors show the message with Retry.",
+      "title": "A plugin suggestion card installs a plugin on one press",
+      "summary": "A plugin-manager.suggestion Extension part draws a card in the thread with the plugin's title and pitch from plugins.catalog and the agent's reason, plus Install (Enable for an installed plugin that is off) and Not now. The button calls plugins.installSuggested, which refuses an agent caller and installs the plugin when needed then enables it; Installed (or Enabled) links to the plugin's settings with Open settings, and Not now hides the card for that message in page state until the thread is reopened. Errors show the message with Retry.",
       "surfaces": ["web"],
-      "operations": ["plugins.addSuggestion"],
+      "operations": ["plugins.installSuggested"],
       "settings": [],
-      "vision": ["10.220"],
+      "vision": ["10.221"],
       "proof": [
         {
           "kind": "unit",
@@ -1272,22 +1272,27 @@
         {
           "kind": "unit",
           "file": "plugins/plugin-manager/test/suggestion-card.effect.test.ts",
-          "test": "draws the plugin title, pitch, reason and Add, and Add dispatches the typed AddSuggestion command"
+          "test": "draws the plugin title, pitch, reason and Install, and Install dispatches the typed InstallSuggested command"
         },
         {
           "kind": "unit",
           "file": "plugins/plugin-manager/test/suggestion-card.effect.test.ts",
-          "test": "After Add shows Added with Open settings, and Not now hides the card for this message"
+          "test": "After Install shows Installed with Open settings, and Not now hides the card for this message"
         },
         {
           "kind": "unit",
           "file": "plugins/plugin-manager/test/suggestion-card.effect.test.ts",
-          "test": "an Add error shows its message and Retry runs the same command again"
+          "test": "an Install error shows its message and Retry runs the same command again"
         },
         {
           "kind": "unit",
           "file": "plugins/plugin-manager/test/suggestion-card.effect.test.ts",
-          "test": "plugins.addSuggestion installs then enables the plugin on a person’s press, and refuses an agent caller"
+          "test": "says Enable and Enabled for a plugin that is installed but off (Install is the word only for a new plugin)"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/suggestion-card.effect.test.ts",
+          "test": "plugins.installSuggested installs then enables the plugin on a person’s press, and refuses an agent caller"
         }
       ]
     },
