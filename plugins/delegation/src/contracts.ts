@@ -562,7 +562,7 @@ export const agentTimeLimit = defineOperation({
 export const suggestedTasksPartKind = 'delegation.suggestedTasks'
 
 /** One task an agent suggests to a person: a title, the whole prompt and where it works when it names a folder. */
-export const SuggestedTaskInput = Schema.Struct({
+const SuggestedTaskInput = Schema.Struct({
   title: Schema.NonEmptyString.check(Schema.isMaxLength(120)).annotate({ description: 'The task title, at most 120 characters.' }),
   prompt: Schema.NonEmptyString.check(Schema.isMaxLength(8000)).annotate({
     description: 'The prompt sent when a person starts the task, at most 8000 characters.',
@@ -571,7 +571,6 @@ export const SuggestedTaskInput = Schema.Struct({
     description: 'Absolute path of the folder the task works in; omitted uses the thread’s folder.',
   }),
 })
-export type SuggestedTaskInput = typeof SuggestedTaskInput.Type
 
 /** One suggested task as the card stores and draws it, with the id a person’s press names it by. */
 export const SuggestedTask = Schema.Struct({
@@ -587,8 +586,7 @@ export const SuggestedTasks = Schema.Struct({ tasks: Schema.Array(SuggestedTask)
 export type SuggestedTasks = typeof SuggestedTasks.Type
 
 /** What started from one suggested task card: each started task id maps to the thread it started in. */
-export const SuggestedStarted = Schema.Struct({ started: Schema.Record(Schema.String, Schema.String) })
-export type SuggestedStarted = typeof SuggestedStarted.Type
+const SuggestedStarted = Schema.Struct({ started: Schema.Record(Schema.String, Schema.String) })
 
 export const delegationSuggestTasks = defineOperation({
   id: 'delegation.suggestTasks',
