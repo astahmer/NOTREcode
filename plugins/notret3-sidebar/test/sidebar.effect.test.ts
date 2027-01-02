@@ -33,14 +33,16 @@ const facts = (thread: string, over: Partial<RowFacts> = {}): RowFacts => ({
 })
 
 const threads = [
-  thread('t-done', 'Check the tests', 1 * hour),
+  thread('t-recent', 'Check the tests', 1 * hour),
+  thread('t-marked', 'Ship the export', 6 * hour),
   thread('t-old', 'Make boot logs beautiful', 3 * hour, '/work/linux'),
   thread('t-snoozed', 'Later work', 2 * hour),
   thread('t-settled', 'Quiet one', 5 * hour),
   thread('t-working', 'Fix the rounding', 4 * hour),
 ]
 const allFacts = [
-  facts('t-done', { done: true, settled: true }),
+  facts('t-recent', {}),
+  facts('t-marked', { done: true }),
   facts('t-old', { host: 'build-box', unread: true }),
   facts('t-snoozed', { snoozedUntil: now + hour }),
   facts('t-settled', { settled: true }),
@@ -73,27 +75,28 @@ describe('the NOTREt3 sidebar', () => {
     assert.isTrue(pullRequestsFoot.rank < usageFoot.rank)
   })
 
-  it('places each thread: a snoozed one and a quiet settled one fold away, a done one stays with its Done', () => {
+  it('places each thread: a snoozed one folds away, a done one and a quiet one settle under Settled with their age', () => {
     const rows = SidebarRows.of({ threads, facts: allFacts, now })
     assert.deepStrictEqual(
       rows.map(row => [row.id, row.shelf, row.status.label]),
       [
-        ['t-done', 'list', 'Done'],
+        ['t-recent', 'list', '1h'],
         ['t-snoozed', 'snoozed', '2h'],
         ['t-old', 'list', '3h'],
         ['t-working', 'list', 'Working'],
         ['t-settled', 'settled', '5h'],
+        ['t-marked', 'settled', '6h'],
       ],
     )
     assert.strictEqual(rows.find(row => row.id === 't-old')?.project, 'linux')
-    assert.strictEqual(rows.find(row => row.id === 't-done')?.host, 'This machine')
+    assert.strictEqual(rows.find(row => row.id === 't-recent')?.host, 'This machine')
   })
 
   it.effect('scene: two-line rows with project and status, the title, and where it runs', () =>
     Effect.gen(function* () {
       const s = yield* opened
-      s.expect(Locator.inside(row('t-done'), Locator.attr('data-sidebar-status', 'Done')))
-        .toHaveText('Done')
+      s.expect(row('t-marked'))
+        .toBeAbsent()
         .expect(Locator.inside(row('t-old'), Locator.attr('data-sidebar-project', '')))
         .toHaveText('linux')
         .expect(Locator.inside(row('t-old'), Locator.attr('data-sidebar-meta', '')))
@@ -106,7 +109,7 @@ describe('the NOTREt3 sidebar', () => {
         .expect(Locator.attr('data-sidebar-fold', 'snoozed'))
         .toHaveText('Snoozed1')
         .expect(Locator.attr('data-sidebar-fold', 'settled'))
-        .toHaveText('Settled1')
+        .toHaveText('Settled2')
     }),
   )
 
@@ -118,13 +121,13 @@ describe('the NOTREt3 sidebar', () => {
         .resolve(sidebarUrl.writing, undefined)
         .expect(row('t-working'))
         .toExist()
-        .expect(row('t-done'))
+        .expect(row('t-recent'))
         .toBeAbsent()
         .type(Locator.attr('data-sidebar-search', ''), '')
         .expectExact(sidebarUrl.save({ q: '' }))
         .resolve(sidebarUrl.writing, undefined)
         .click(Locator.attr('data-sidebar-filter', ''))
-        .expect(row('t-done'))
+        .expect(row('t-recent'))
         .toBeAbsent()
         .expect(row('t-old'))
         .toExist()
@@ -172,23 +175,23 @@ describe('the NOTREt3 sidebar', () => {
     const dragged = SidebarRows.of({ threads, facts: allFacts.map(fact => (fact.thread === 't-working' ? { ...fact, orderAt: now } : fact)), now })
     assert.deepStrictEqual(
       dragged.filter(row => row.shelf === 'list').map(row => row.id),
-      ['t-working', 't-done', 't-old'],
+      ['t-working', 't-recent', 't-old'],
     )
     const rows = SidebarRows.of({ threads, facts: allFacts, now }).filter(row => row.shelf === 'list')
-    const [done, old, working] = rows
-    assert.ok(done !== undefined && old !== undefined && working !== undefined)
-    assert.strictEqual(SidebarRows.rankBetween({ order: [old, done, working], dragged: 't-done' }), (old.rank + working.rank) / 2)
-    assert.strictEqual(SidebarRows.rankBetween({ order: [working, done, old], dragged: 't-working' }), done.rank + 1)
-    assert.strictEqual(SidebarRows.rankBetween({ order: [old, working, done], dragged: 't-done' }), working.rank - 1)
-    assert.strictEqual(SidebarRows.rankBetween({ order: [done], dragged: 't-done' }), null)
+    const [recent, old, working] = rows
+    assert.ok(recent !== undefined && old !== undefined && working !== undefined)
+    assert.strictEqual(SidebarRows.rankBetween({ order: [old, recent, working], dragged: 't-recent' }), (old.rank + working.rank) / 2)
+    assert.strictEqual(SidebarRows.rankBetween({ order: [working, recent, old], dragged: 't-working' }), recent.rank + 1)
+    assert.strictEqual(SidebarRows.rankBetween({ order: [old, working, recent], dragged: 't-recent' }), working.rank - 1)
+    assert.strictEqual(SidebarRows.rankBetween({ order: [recent], dragged: 't-recent' }), null)
   })
 
   it.effect('scene: a row dropped on the top half of another lands in front of it and writes its place', () =>
     Effect.gen(function* () {
       const s = yield* opened
-      s.drop(Locator.attr('data-sidebar-item', 't-done'), { data: { 'application/x-notrecode-sidebar-thread': 't-working' }, y: 5, height: 48 })
+      s.drop(Locator.attr('data-sidebar-item', 't-recent'), { data: { 'application/x-notrecode-sidebar-thread': 't-working' }, y: 5, height: 48 })
         .expectExact(PlaceThread.make({ thread: 't-working', orderAt: now - hour + 1 }))
-        .expect(Locator.attr('data-sidebar-item', 't-done'))
+        .expect(Locator.attr('data-sidebar-item', 't-recent'))
         .toHaveAttribute('data-drop-edge', false)
         .resolve(PlaceThread, SidebarMessage.Changed())
         .expectExact(LoadSidebar.make({}))
@@ -199,7 +202,7 @@ describe('the NOTREt3 sidebar', () => {
   it.effect('scene: a drop where the row already is writes nothing', () =>
     Effect.gen(function* () {
       const s = yield* opened
-      s.drop(Locator.attr('data-sidebar-item', 't-old'), { data: { 'application/x-notrecode-sidebar-thread': 't-done' }, y: 5, height: 48 }).expectNone()
+      s.drop(Locator.attr('data-sidebar-item', 't-old'), { data: { 'application/x-notrecode-sidebar-thread': 't-recent' }, y: 5, height: 48 }).expectNone()
     }),
   )
 
@@ -217,10 +220,10 @@ describe('the NOTREt3 sidebar', () => {
         .expect(Locator.inside(Locator.attr('data-sidebar-phone-foot', ''), Locator.attr('data-sidebar-arrange', '')))
         .toExist()
         .click(Locator.attr('data-sidebar-arrange', ''))
-        .expect(Locator.inside(Locator.attr('data-sidebar-item', 't-done'), Locator.attr('data-sidebar-move', 'up')))
+        .expect(Locator.inside(Locator.attr('data-sidebar-item', 't-recent'), Locator.attr('data-sidebar-move', 'up')))
         .toBeDisabled()
-        .click(Locator.inside(Locator.attr('data-sidebar-item', 't-done'), Locator.attr('data-sidebar-move', 'down')))
-        .expectExact(PlaceThread.make({ thread: 't-done', orderAt: now - 3.5 * hour }))
+        .click(Locator.inside(Locator.attr('data-sidebar-item', 't-recent'), Locator.attr('data-sidebar-move', 'down')))
+        .expectExact(PlaceThread.make({ thread: 't-recent', orderAt: now - 3.5 * hour }))
         .resolve(PlaceThread, SidebarMessage.Changed())
         .expectExact(LoadSidebar.make({}))
         .resolve(LoadSidebar, SidebarMessage.Loaded({ threads, facts: allFacts, now }))

@@ -60,15 +60,15 @@ const statusOf = (facts: RowFacts | undefined, updatedAt: number, now: number): 
   if (facts?.state === 'working') return { _tag: 'state', label: 'Working', tone: 'accent' }
   if (facts?.state === 'waiting') return { _tag: 'state', label: 'Needs you', tone: 'warning' }
   if (facts?.state === 'failed') return { _tag: 'state', label: 'Failed', tone: 'danger' }
-  if (facts?.done === true) return { _tag: 'state', label: 'Done', tone: 'success' }
   return { _tag: 'age', label: TextKit.age({ now, at: updatedAt, style: 'row' }) }
 }
 
 const shelfOf = (facts: RowFacts | undefined, now: number): Shelf => {
   if (facts === undefined) return 'list'
   if (facts.snoozedUntil !== null && facts.snoozedUntil > now) return 'snoozed'
-  // A thread marked done stays in the list with its green Done; one only settled (quiet past the settle delay) folds away.
-  if (facts.settled && !facts.done && facts.state === 'idle') return 'settled'
+  // t3code's Settle thread (its circle-check action, no Done badge) folds the thread under Settled: a thread marked done
+  // goes there, as does one left quiet past the settle delay.
+  if (facts.state === 'idle' && (facts.done || facts.settled)) return 'settled'
   return 'list'
 }
 
@@ -114,7 +114,7 @@ const matching = (rows: ReadonlyArray<SidebarRow>, query: string): ReadonlyArray
 }
 
 /** The rows the filter button keeps: those that want a look (unread, working, waiting or failed). */
-const wantingALook = (row: SidebarRow) => row.unread || (row.status._tag === 'state' && row.status.label !== 'Done')
+const wantingALook = (row: SidebarRow) => row.unread || row.status._tag === 'state'
 
 /**
  * The `orderAt` that puts `dragged` where `order` (the shown rows, top first, `dragged` already moved) has it: halfway

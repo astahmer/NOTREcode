@@ -5,11 +5,10 @@ copied), as one panel kind the NOTREt3 pack's layout preset puts in the left doc
 
 - a **Search** row with a filter button (only the threads that are unread, working, waiting or failed) and a
   **New thread** button (`page.thread.new`);
-- **two-line rows**: the project's folder and the status (Working, Needs you, Failed, Done, or the age of the last
+- **two-line rows**: the project's folder and the status (Working, Needs you, Failed, or the age of the last
   write) on top, the title under them, and the host and model below; a press runs `page.thread.open`;
 - **Snoozed** and **Settled** rows at the foot, each with its count, that open the threads they hold under the list.
-  A thread marked done stays in the list with its green Done; one that is only settled (quiet past the settle delay)
-  folds into Settled.
+  As t3code's Settle thread, a thread marked done folds into Settled, as does one left quiet past the settle delay.
 - **manual order**, as t3code's drag ordering: drag a row onto another (the upper half lands in front of it, the lower
   half behind it), press Alt+ArrowUp or Alt+ArrowDown on a row, or on a phone press **Arrange threads** and use each
   row's 44 px Move up and Move down buttons. The place is the reader's own `orderAt` mark (`threads.mark`), kept on the
