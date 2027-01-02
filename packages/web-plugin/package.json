@@ -27,6 +27,7 @@
     "./anchored-panel": "./src/anchored-panel.ts",
     "./phone-look": "./src/phone-look.ts",
     "./density": "./src/density.ts",
+    "./stack-unwrap": "./src/stack-unwrap.ts",
     "./button-classes": "./src/button-classes.ts",
     "./header-chip": "./src/header-chip.ts",
     "./safe-triangle": "./src/safe-triangle.ts",

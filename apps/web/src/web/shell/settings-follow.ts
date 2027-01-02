@@ -5,6 +5,7 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Density } from '@notrecode/web-plugin/density'
 import { PhoneLook } from '@notrecode/web-plugin/phone-look'
+import { StackUnwrap } from '@notrecode/web-plugin/stack-unwrap'
 import { Effect, Option, Schedule, Stream } from 'effect'
 import { recording } from '../page-recorder.ts'
 import { describeError } from '../errors.ts'
@@ -105,6 +106,14 @@ const clockStyle = followWebSettings(['web.clockStyle']).pipe(
   }),
 )
 
+/** `web.stackUnwrap`, followed live: whether foldable composer-stack rows open upward (default) or downward. */
+const stackUnwrap = Stream.concat(
+  Stream.suspend(() => Stream.make([StackUnwrap.remembered()])),
+  followWebSettings(['web.stackUnwrap']),
+).pipe(
+  Stream.mapEffect(([value]) => StackUnwrap.follow(StackUnwrap.decode(value))),
+  Stream.drain,
+)
 const recorder = followWebSettings(['web.pageFreezeRecorder']).pipe(
   Stream.switchMap(([on]) =>
     recording(on !== false).pipe(
@@ -126,6 +135,7 @@ const pageStreams: ReadonlyArray<Stream.Stream<ShellMessage, never, KernelClient
   phoneLook,
   density,
   clockStyle,
+  stackUnwrap,
   recorder,
 ]
 

@@ -341,7 +341,15 @@ const styles = {
     fontSize: 'sm',
     overflowWrap: 'anywhere',
   }),
-  list: css.class({ display: 'flex', flexDirection: 'column', margin: 0, padding: 0, paddingBottom: 0.5, listStyle: 'none' }),
+  list: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    margin: 0,
+    padding: 0,
+    paddingBottom: 0.5,
+    listStyle: 'none',
+    ':root[data-stack-unwrap="upward"] [data-part="thread-status"] :has(> [data-row-fold]) > &': { paddingTop: 0.5, paddingBottom: 0 },
+  }),
   row: css.class({
     display: 'flex',
     /**

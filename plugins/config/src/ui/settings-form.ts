@@ -842,6 +842,7 @@ const generalTopics: ReadonlyArray<{
       { key: 'web.theme', label: 'Appearance' },
       { key: 'web.fontSize', label: 'Font size', unit: 'px', preview: 'font-size' },
       { key: 'web.density', label: 'Density' },
+      { key: 'web.stackUnwrap', label: 'Status rows open' },
       { key: 'web.newestAtBottom', label: 'Newest at the bottom' },
       { key: 'web.floatingPhoneLook', label: 'Floating phone look' },
     ],

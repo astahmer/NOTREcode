@@ -20,6 +20,17 @@ export const stackCard = css.class({
   borderStyle: 'solid',
   borderColor: 'border',
   borderRadius: 'md',
+  // Above the composer (`thread-status`), when `web.stackUnwrap` is `upward`, a foldable parent stays at the foot of
+  // its card and unwraps upward so the pointer remains on the parent row and a quick second click folds it back in place.
+  ':root[data-stack-unwrap="upward"] [data-part="thread-status"] &': {
+    '&:has(> [data-row-fold])': {
+      display: 'flex',
+      flexDirection: 'column',
+    },
+    '&:has(> [data-row-fold]) > [data-row-fold]': {
+      order: 1,
+    },
+  },
   '[data-part="thread-status"][data-open]:not(:has([data-dock-approval])) &': {
     borderInlineWidth: 0,
     borderBottomWidth: 0,
@@ -263,6 +274,12 @@ export const stackRow = {
     fontSize: 'xs',
     color: 'fg-muted',
     '[data-part="thread-status"][data-open]:not(:has([data-dock-approval])) &': { paddingInlineStart: '40px' },
+    ':root[data-stack-unwrap="upward"] [data-part="thread-status"] :has(> [data-row-fold]) > &': {
+      borderTopWidth: 0,
+      borderBottomWidth: '1px',
+      borderBottomStyle: 'solid',
+      borderBottomColor: 'border',
+    },
   }),
   /** An output tail: a few lines in the code face, the newest last. */
   tail: css.class({
@@ -335,7 +352,12 @@ export const stackBanner = {
     '[data-phone] [data-part="thread-status"][data-open]:not(:has([data-dock-approval])) &': { top: '14px' },
   }),
   count: css.class({ flex: 'none', color: 'fg-muted', fontVariantNumeric: 'tabular-nums' }),
-  rows: css.class({ display: 'flex', flexDirection: 'column', paddingBottom: 0.5 }),
+  rows: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    paddingBottom: 0.5,
+    ':root[data-stack-unwrap="upward"] [data-part="thread-status"] :has(> [data-row-fold]) > &': { paddingTop: 0.5, paddingBottom: 0 },
+  }),
   row: css.class({
     display: 'flex',
     alignItems: 'center',

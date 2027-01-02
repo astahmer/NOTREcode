@@ -12,3 +12,6 @@ shown and reordered like any other item; Settings is offered there and starts hi
 `web.floatingPhoneLook` (off by default) switches a phone to the floating look: the bottom bar as a dock, pickers as sheets
 from the bottom, calmer lists and headers. The page loads that look's code only while it is on (`PhoneLook`,
 `@notrecode/web-plugin/phone-look`). `web.phoneBar`, which zen sets, keeps its own bar and takes the rest of the look.
+
+`web.stackUnwrap` (`downward` by default) chooses whether foldable status rows above the composer open below (`downward`)
+or above (`upward`, keeping the parent row under the pointer) their parent row (`StackUnwrap`, `@notrecode/web-plugin/stack-unwrap`).

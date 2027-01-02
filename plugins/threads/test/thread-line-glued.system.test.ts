@@ -73,8 +73,10 @@ describe('the thread line on the queue', () => {
           yield* invoke('config.set', { key: 'agent-loop.agents', value: [{ id: 'default', tools: ['shell.run'] }] })
           yield* invoke('config.set', { key: 'approvals.mode', value: 'full-access' })
           yield* invoke('config.set', { key: 'tools.shellDetachAfterMs', value: 0 })
+          yield* invoke('config.set', { key: 'web.stackUnwrap', value: 'upward' })
           const page = yield* open(viewport)
           yield* seeVisible(page, '#message-draft', 30_000)
+          yield* Effect.promise(() => page.locator(':root[data-stack-unwrap="upward"]').waitFor({ state: 'attached', timeout: 10_000 }))
           yield* fill(page, '#message-draft', 'Fill the page')
           yield* press(page, '#message-draft', 'Enter')
           yield* seeVisible(page, '#messages :text("Line 40 of a long answer")', 30_000)
@@ -108,14 +110,34 @@ describe('the thread line on the queue', () => {
           yield* shoot('3-queued')
 
           const header = page.locator('[data-part="thread-status"] [data-part="queue-header"]')
-          yield* Effect.promise(() => header.click())
+          const headerBefore = yield* Effect.promise(() => header.boundingBox())
+          assert.isNotNull(headerBefore, 'the folded queue header has a box')
+          const clickX = (headerBefore?.x ?? 0) + (headerBefore?.width ?? 0) / 2
+          const clickY = (headerBefore?.y ?? 0) + (headerBefore?.height ?? 0) / 2
+          yield* Effect.promise(() => page.mouse.click(clickX, clickY))
           yield* seeVisible(page, '[data-part="thread-status"] [data-part="queue-list"]', 10_000)
           yield* Effect.promise(() => page.waitForTimeout(400))
+          const headerAfter = yield* Effect.promise(() => header.boundingBox())
+          const listAfter = yield* Effect.promise(() => page.locator('[data-part="thread-status"] [data-part="queue-list"]').boundingBox())
+          assert.isNotNull(headerAfter, 'the open queue header has a box')
+          assert.isNotNull(listAfter, 'the open queue list has a box')
+          assert.isAtMost(
+            Math.abs((headerAfter?.y ?? 0) - (headerBefore?.y ?? 0)),
+            1,
+            `the queue header stays under the pointer when unwrapped: before=${JSON.stringify(headerBefore)} after=${JSON.stringify(headerAfter)}`,
+          )
+          assert.isAtMost(
+            (listAfter?.y ?? 0) + (listAfter?.height ?? 0),
+            (headerAfter?.y ?? 0) + 1,
+            `the queue rows unwrap above the parent header: list=${JSON.stringify(listAfter)} header=${JSON.stringify(headerAfter)}`,
+          )
           const unfolded = yield* placed(page)
           const onOpenQueue = (unfolded.queue?.top ?? 0) - (unfolded.line?.bottom ?? 0)
           assert.isTrue(onOpenQueue >= 0 && onOpenQueue <= 8, `the line rides up on the open queue: ${JSON.stringify(unfolded)}`)
           yield* shoot('4-queue-open')
-          yield* Effect.promise(() => header.click())
+          // Clicking again at the exact same pointer coordinates folds it back without moving the mouse.
+          yield* Effect.promise(() => page.mouse.click(clickX, clickY))
+          yield* Effect.promise(() => page.locator('[data-part="thread-status"] [data-part="queue-list"]').waitFor({ state: 'detached', timeout: 5_000 }))
           yield* Effect.promise(() => page.waitForTimeout(400))
 
           yield* scrollBy(page, -400)
