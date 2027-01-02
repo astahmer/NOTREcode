@@ -106,7 +106,7 @@ describe('web: revisions and images an answer names', () => {
 
           // Phone first (the layout the desktop's chip changes is shared): no hover; a tap on the image opens the gallery.
           const small = yield* open(phone)
-          // A phone's first load shows New thread: the rail's panels wait in the More sheet.
+          // A phone's first load shows New thread: the rail's panels wait in the Search screen.
           yield* send(small)
           yield* seeVisible(small, chip, 30_000)
           yield* paths.shoot(small, 'chat-refs/phone-01-answer.png')

@@ -8,7 +8,6 @@ import { DevSession, paletteRow, pressKey, seeAttached, SessionLayer, seeVisible
  * popover's list scrolls itself, inside its column, and never the page or the whole panel around a fixed header.
  */
 const short: Viewport = { name: 'desktop', width: 1280, height: 560, colorScheme: 'light' }
-const phone: Viewport = { name: 'phone', width: 390, height: 640, colorScheme: 'light', touch: true }
 
 /** The page itself never scrolls: every overflow belongs to a column inside it. */
 const pageScrolls = (page: Page) => Effect.promise(() => page.evaluate(() => (document.scrollingElement?.scrollHeight ?? 0) - globalThis.innerHeight > 1))
@@ -36,40 +35,35 @@ describe('columns that scroll themselves', () => {
   // One dev process and Chromium for the file: both tests open fresh pages on an empty home and change nothing the other reads.
   it.layer(SessionLayer({ script: '[]' }), { excludeTestServices: true, timeout: '90 seconds' })(it => {
     it.effect(
-      'the rail + lists every view in a list that scrolls between its search and its foot, on a short window and a phone',
+      'the rail + lists every view in a list that scrolls between its search and its foot, on a short window',
       () =>
         Effect.gen(function* () {
           const { paths, open, pageErrors } = yield* DevSession
-          for (const viewport of [short, phone]) {
-            const page = yield* open(viewport)
-            yield* seeAttached(page, '#connection[data-status="connected"]')
-            // A phone lists the views on its More sheet, which scrolls as one column.
-            const onPhone = viewport.name === 'phone'
-            const plus = onPhone ? '#open-sidebar' : '[data-wb-rail="left"] [data-wb-rail-add="left"]'
-            yield* seeVisible(page, plus, 30_000)
-            yield* Effect.promise(() => page.locator(plus).click())
-            const popover = onPhone ? '#sidebar' : '[data-wb-rail-add-popover="left"]'
-            yield* seeVisible(page, `${popover} [data-wb-rail-add-kind] >> nth=0`, 30_000)
-            // Plugin views register as their plugins load: the list grows past the old cap of eight.
-            yield* Effect.promise(() =>
-              page.waitForFunction(selector => document.querySelectorAll(selector).length > 8, `${popover} [data-wb-rail-add-kind]`, { timeout: 20_000 }),
-            )
-            const box = yield* Effect.promise(() => page.locator(popover).boundingBox())
-            assert.isAtMost((box?.y ?? 0) + (box?.height ?? 0), viewport.height + 1, 'the popover ends inside the window')
-            // The phone's sheet scrolls whole, its search with it: only the desktop's search stays put.
-            const scrolled = yield* scrollsAlone(page, onPhone ? popover : `${popover} [role="menu"]`, `${popover} [data-wb-rail-add-search]`)
-            assert.isTrue(scrolled.moved, `the list scrolls ${scrolled.reason}`)
-            if (!onPhone) assert.isTrue(scrolled.stayed, 'the search stays put while the list scrolls')
-            if (onPhone) yield* Effect.promise(() => page.locator(`${popover} [data-wb-rail-organize]`).scrollIntoViewIfNeeded())
-            yield* seeVisible(page, `${popover} [data-wb-rail-organize]`)
-            assert.isFalse(yield* pageScrolls(page), 'the page does not scroll')
-            yield* paths.shoot(page, `messages-chrome/rail-add-${viewport.name}-01-scrolls.png`)
-            yield* pressKey(page, 'Escape')
-            yield* Effect.promise(() => page.close())
-          }
+          // A phone lists its views as the Search screen's tiles, whose own tests cover its scroll (`search-screen`).
+          const page = yield* open(short)
+          yield* seeAttached(page, '#connection[data-status="connected"]')
+          const plus = '[data-wb-rail="left"] [data-wb-rail-add="left"]'
+          yield* seeVisible(page, plus, 30_000)
+          yield* Effect.promise(() => page.locator(plus).click())
+          const popover = '[data-wb-rail-add-popover="left"]'
+          yield* seeVisible(page, `${popover} [data-wb-rail-add-kind] >> nth=0`, 30_000)
+          // Plugin views register as their plugins load: the list grows past the old cap of eight.
+          yield* Effect.promise(() =>
+            page.waitForFunction(selector => document.querySelectorAll(selector).length > 8, `${popover} [data-wb-rail-add-kind]`, { timeout: 20_000 }),
+          )
+          const box = yield* Effect.promise(() => page.locator(popover).boundingBox())
+          assert.isAtMost((box?.y ?? 0) + (box?.height ?? 0), short.height + 1, 'the popover ends inside the window')
+          const scrolled = yield* scrollsAlone(page, `${popover} [role="menu"]`, `${popover} [data-wb-rail-add-search]`)
+          assert.isTrue(scrolled.moved, `the list scrolls ${scrolled.reason}`)
+          assert.isTrue(scrolled.stayed, 'the search stays put while the list scrolls')
+          yield* seeVisible(page, `${popover} [data-wb-rail-organize]`)
+          assert.isFalse(yield* pageScrolls(page), 'the page does not scroll')
+          yield* paths.shoot(page, `messages-chrome/rail-add-${short.name}-01-scrolls.png`)
+          yield* pressKey(page, 'Escape')
+          yield* Effect.promise(() => page.close())
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Justified: Chromium at two viewports.
+      // Justified: Chromium at a short viewport.
       90_000,
     )
 

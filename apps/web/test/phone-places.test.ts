@@ -121,7 +121,7 @@ describe('the phone bar’s resolved places', () => {
     ])
   })
 
-  it('decodes the zen bar and refuses a malformed value as unset', () => {
+  it('decodes a set bar and refuses a malformed value as unset', () => {
     const declared = { operation: 'threads.counts', field: 'needsYou', watch: 'threads.countsWatch' }
     const decoded = decodePhoneBar({
       places: ['threads', 'new', 'projects', 'search'],

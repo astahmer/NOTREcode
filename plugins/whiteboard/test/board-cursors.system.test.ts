@@ -17,7 +17,7 @@ const waitFor = (page: Page, selector: string, state: 'visible' | 'attached' = '
 const openBoard = (page: Page, link: string) =>
   Effect.gen(function* () {
     yield* Effect.promise(() => page.goto(link))
-    // A phone draws the connection dot inside its closed drawer: there, not visible.
+    // A phone draws the connection dot in the Search screen's App group, parked while that screen is shut: there, not visible.
     yield* waitFor(page, '#connection[data-status="connected"]', 'attached')
     yield* Effect.promise(() => page.goto(new URL('/?view=whiteboard', link).href))
     yield* waitFor(page, '[data-board-action="open"]')

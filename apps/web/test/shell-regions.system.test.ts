@@ -100,8 +100,8 @@ describe('the shell’s regions on the real page', () => {
             if (look.phone)
               yield* waitStep({
                 page,
-                step: 'the drawer drew',
-                locator: page.locator('[data-ui-region="shell.drawer"] #sidebar'),
+                step: 'the Search screen App group drew',
+                locator: page.locator('[data-ui-region="shell.overlays"] [data-search-app-parked]'),
                 state: 'attached',
               })
             yield* paths.shoot(page, `${look.id}.png`)

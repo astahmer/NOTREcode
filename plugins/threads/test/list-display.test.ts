@@ -22,6 +22,7 @@ const defaults = {
   filterRow: true,
   largeIcon: false,
   quietHead: false,
+  stateLine: false,
 } as const
 
 const choice = (value: Record<string, boolean>): DisplayChoice => Schema.decodeUnknownSync(DisplayChoice)(value)
@@ -40,9 +41,19 @@ const fields: ReadonlyArray<Exclude<keyof typeof defaults, 'runningShows'>> = [
   'filterRow',
   'largeIcon',
   'quietHead',
+  'stateLine',
 ]
 
 describe('the thread list Display resolution', () => {
+  it('puts the state under the title on phones unless the installation or device says otherwise', () => {
+    assert.isTrue(resolveListDisplay({}, {}, true).stateLine)
+    assert.isFalse(resolveListDisplay({}, {}, false).stateLine)
+    assert.isFalse(resolveListDisplay({ stateLine: false }, {}, true).stateLine)
+    assert.isTrue(resolveListDisplay({ stateLine: 'phone' }, {}, true).stateLine)
+    assert.isFalse(resolveListDisplay({ stateLine: 'phone' }, {}, false).stateLine)
+    assert.isTrue(resolveListDisplay({ stateLine: false }, { stateLine: true }, true).stateLine)
+  })
+
   it('hides model logos on phones unless the installation or device asks for them', () => {
     assert.isFalse(resolveListDisplay({}, {}, true).modelLogos)
     assert.isTrue(resolveListDisplay({ modelLogos: true }, {}, true).modelLogos)

@@ -1037,7 +1037,7 @@ const cardPad = 0.75
 const styles = {
   wrap: css.class({ position: 'relative', display: 'inline-flex', minWidth: 0, maxWidth: '100%' }),
   // One line, never a second: the chips the bar has no room for fold into its "+N" chip (`FitChips`). A phone draws the
-  // bar on its More sheet, which scrolls: every chip shows there, on as many lines as they need.
+  // bar on its Search screen, which scrolls: every chip shows there, on as many lines as they need.
   row: css.class({ display: 'inline-flex', flexWrap: 'nowrap', minWidth: 0, alignItems: 'center', gap: 0.25, outline: 'none', phone: { flexWrap: 'wrap' } }),
   // One chip and its hover card: a flex box, so the chip's line box adds nothing to the bar's 20 px.
   slot: css.class({ display: 'inline-flex' }),

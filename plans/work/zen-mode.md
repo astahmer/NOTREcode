@@ -1,6 +1,6 @@
 # Zen mode (2026-12-26)
 
-Status: `DECIDED` (owner, 2026-12-25/26, after the mockup rounds); the rows marked _lead_ are the lead's and the owner may veto them.
+Status: `REMOVED` 2026-12-30 (owner: "on supprimera ce mode zen qui du coup ne sert plus à rien"). The phone default took what zen showed: the thread rows' state line, the receipt under the title, Projects in the bar and Search's grid in place of More. The preset, its Settings section and its tests are gone; every option it set stays a plugin setting. An installation that applied it can still `notre presets leave zen`, since leaving reads the installation record. Earlier status: `DECIDED` (owner, 2026-12-25/26, after the mockup rounds).
 
 One phone-first way to use NOTREcode: a bottom bar with Threads, New, Projects and Search, a project page that gathers everything about a project, and reviews decided where the change is read. Zen is a **configuration**, never a fork: the built-in preset `zen` switches plugins on and sets their options, leaving it puts the earlier values back, and no plugin asks "is this zen?".
 

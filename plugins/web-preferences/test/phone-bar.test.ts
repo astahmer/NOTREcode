@@ -4,7 +4,7 @@ import { webBuiltin } from '../src/builtin.ts'
 
 const decode = Schema.decodeUnknownOption(webBuiltin.config)
 
-const zen = {
+const setBar = {
   places: ['threads', 'new', 'projects', 'search'],
   badges: { threads: { operation: 'threads.counts', field: 'needsYou', watch: 'threads.countsWatch' } },
   current: { threads: ['thread'] },
@@ -23,8 +23,8 @@ describe('web.phoneBar and web.searchOpensIn', () => {
     assert.strictEqual(schema.properties['searchOpensIn']?.default, 'screen')
   })
 
-  it('accepts the zen bar and the search screen', () => {
-    assert.deepStrictEqual(Option.getOrThrow(decode({ phoneBar: zen, searchOpensIn: 'screen' })), { phoneBar: zen, searchOpensIn: 'screen' })
+  it('accepts a set bar and the search screen', () => {
+    assert.deepStrictEqual(Option.getOrThrow(decode({ phoneBar: setBar, searchOpensIn: 'screen' })), { phoneBar: setBar, searchOpensIn: 'screen' })
   })
 
   it('refuses a bar with one place or six, an unknown hide mode, and an unknown search place', () => {
@@ -40,7 +40,7 @@ describe('web.phoneBar and web.searchOpensIn', () => {
 
   it('accepts a declared badge tone and per-place icons, refusing an unknown tone', () => {
     const styled = {
-      ...zen,
+      ...setBar,
       badges: { threads: { operation: 'threads.counts', field: 'needsYou', watch: 'threads.countsWatch', tone: 'attention' } },
       icons: { new: 'plus', projects: 'grid' },
     } as const

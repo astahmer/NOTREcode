@@ -14,11 +14,11 @@ import { AccountView, accountsList, accountsNext, accountsRefresh, type QuotaWin
 import { QuotaSummary } from '../quota-summary.ts'
 import { accountWatch } from './account-changes.ts'
 import { AccountParts } from './parts.ts'
-import { QuotaAnswer, quotaRingMark } from './quota-ring.ts'
+import { QuotaAnswer, quotaRingMark } from './quota-mark.ts'
 import { QuotaWindowView } from './quota-window.ts'
 
 /**
- * Quota (`ai-accounts-quota`), opened from the thread list's ring: "Next turn uses <name>" with the ring, the percent
+ * Quota (`ai-accounts-quota`), opened from Search: "Next turn uses <name>" with the ring, the percent
  * used and when it resets (accounts.next, recorded readings only), then one card per account with its windows and reset
  * times, built from the account card and the same quota meter the status bar and AI accounts draw. Phone first. Every
  * action is a typed command: Refresh (`Reload`), an account card and the empty state's Open AI accounts open the AI

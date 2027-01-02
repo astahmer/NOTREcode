@@ -40,16 +40,16 @@ export const phoneLookCss = `
     & [data-phone-dock] > [data-phone-new] > #phone-nav-new > span:first-child { width: 20px; height: 20px; }
     & [data-phone-dock] > [data-phone-new] > #phone-quick-menu { right: 0; bottom: 0; margin-bottom: 0; width: 46px; height: 46px; }
 
-    /* More: button rows take the same 12 px inset as wrapped rows (4 px wrapper + 8 px button), so icons, labels, chevrons
+    /* Search's App group: button rows take the same 12 px inset as wrapped rows (4 px wrapper + 8 px button), so icons, labels, chevrons
        and close buttons line up across every card; the hairline starts at the words (12 px + a 30 px tile + 12 px). */
-    & #sidebar [role='menu']:not(:where([popover] *)) > button { padding-inline: var(--notre-space-1-5); }
-    & #sidebar [role='menu']:not(:where([popover] *)) > div:has([data-wb-switch-close]) { padding-right: 0; }
-    & #sidebar [role='menu']:not(:where([popover] *)) > :not(p):not(:last-child) { position: relative; }
-    & #sidebar [role='menu']:not(:where([popover] *)) > :not(p):not(:last-child)::before {
+    & [data-wb-tile-group='app'] [role='menu']:not(:where([popover] *)) > button { padding-inline: var(--notre-space-1-5); }
+    & [data-wb-tile-group='app'] [role='menu']:not(:where([popover] *)) > div:has([data-wb-switch-close]) { padding-right: 0; }
+    & [data-wb-tile-group='app'] [role='menu']:not(:where([popover] *)) > :not(p):not(:last-child) { position: relative; }
+    & [data-wb-tile-group='app'] [role='menu']:not(:where([popover] *)) > :not(p):not(:last-child)::before {
       content: ''; position: absolute; left: 54px; right: 0; bottom: 0; height: 1px; background-color: var(--notre-color-border);
     }
     /* Centres the chevron under the 44 px close button's cross in the card above. */
-    & #sidebar :is([data-wb-rail-row], [data-wb-rail-add-kind], [data-ui-item='core:settings'] button, [data-ui-item='open-notifications'] button)::after {
+    & [data-wb-tile-group='app'] :is([data-ui-item='core:settings'] button, [data-ui-item='open-notifications'] button)::after {
       padding-right: var(--notre-space-0-75);
     }
 

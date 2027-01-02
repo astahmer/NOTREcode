@@ -115,22 +115,17 @@ describe('rail polish', () => {
           )
           yield* seeVisible(page, '[data-wb-rail="left"] [data-wb-rail-folder]', 10_000)
           yield* Effect.promise(() => page.setViewportSize({ width: 390, height: 844 }))
-          yield* seeVisible(page, '#open-sidebar', 30_000)
-          yield* Effect.promise(() => page.locator('#open-sidebar').click())
-          const sheet = '#sidebar [data-wb-phone-more-sheet]'
-          const section = `${sheet} [data-wb-rail-section]`
-          yield* seeVisible(page, section, 30_000)
-          assert.strictEqual(yield* count(page, `${section} [data-wb-rail-row]`), 2, 'the folder holds Threads and Traces')
-          yield* Effect.promise(() => page.locator(`${section} [data-wb-rail-section-head]`).click())
-          yield* seeVisible(page, `${section} [data-wb-rail-row] >> nth=1`)
+          yield* seeVisible(page, '#phone-nav-search', 30_000)
+          yield* Effect.promise(() => page.locator('#phone-nav-search').click())
+          // A phone draws no rail: the folder's views are the Search screen's Pinned tiles.
+          const pinned = '#search-screen [data-wb-tile-group="pinned"]'
+          yield* seeVisible(page, `${pinned} [data-wb-tile]`, 30_000)
+          assert.strictEqual(yield* count(page, `${pinned} [data-wb-tile]:has-text("Traces")`), 1, 'the folder’s Traces is pinned')
           const rows = yield* Effect.promise(() =>
-            page
-              // The bottom bar holds Threads, so the sheet hides that row: only the rows a finger can reach count.
-              .locator(`:is(${sheet} [data-wb-rail-row], ${sheet} [data-wb-rail-section-head]):visible`)
-              .evaluateAll(items => items.map(item => item.getBoundingClientRect().height)),
+            page.locator(`${pinned} [data-wb-tile]:visible`).evaluateAll(items => items.map(item => item.getBoundingClientRect().height)),
           )
-          assert.isAtLeast(Math.min(...rows), 44, '44 px rows on a phone')
-          yield* paths.shoot(page, 'rail-polish/phone-01-folder-section.png')
+          assert.isAtLeast(Math.min(...rows), 44, '44 px tiles on a phone')
+          yield* paths.shoot(page, 'rail-polish/phone-01-folder-pinned.png')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       // Justified: one dev process, Chromium, four drags and a viewport change.

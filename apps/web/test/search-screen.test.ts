@@ -416,6 +416,18 @@ describe('the phone Search screen', () => {
     }).pipe(Effect.scoped),
   )
 
+  it.effect('an answer that arrives after Search was opened again leaves the screen open', () =>
+    Effect.gen(function* () {
+      const page = yield* boot()
+      openFromPlace(page)
+      yield* appeared(page.element, '#search-screen')
+      page.root.send(ShellMessage.PaletteAnswered({ state: '' }))
+      yield* afterFrames()
+      assert.isTrue(page.model().palette.open, 'the answer does not close a palette opened after the ask')
+      assert.isNotNull(page.element.querySelector('#search-screen'), 'the screen stays drawn')
+    }).pipe(Effect.scoped),
+  )
+
   it.effect('Escape closes a tile’s sheet before the screen, then the screen, and the focus returns to Search', () =>
     Effect.gen(function* () {
       const page = yield* boot()

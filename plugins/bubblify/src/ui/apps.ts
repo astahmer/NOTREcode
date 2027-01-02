@@ -15,7 +15,7 @@ import { FollowingView, KnownProject, ScopeParts } from './parts.ts'
  * Threads and VCS history) on the scoped project's tint, the second 60 px column beside the rail, the bubbles' neighbour
  * (`shell.rail-project-apps`), each app a glyph over a short label, the project named only in its `aria-label` (the
  * bubble beside it already shows which). A desktop part only: a phone draws no second column (VP20), its views are on its
- * bottom bar and More sheet. A press opens or shows that view through the page's own `panel.open`; the app whose view is
+ * bottom bar and Search screen. A press opens or shows that view through the page's own `panel.open`; the app whose view is
  * on screen (`data-shown-panel-kinds`) is filled and `aria-current`.
  *
  * A drag onto another app moves it before or after by the half it lands on, and Alt with an arrow along the column moves

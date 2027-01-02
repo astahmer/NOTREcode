@@ -16,13 +16,14 @@ import { PhonePlaces, resolvePhonePlaces, type PhonePlaceView } from './phone-pl
 import { ShellMessage, type ShellModel } from './shell-model.ts'
 
 /**
- * The phone's bottom bar (research/mobile-nav-2026-12-15.md): Threads, Inbox, Search and More, the shape
+ * The phone's bottom bar (research/mobile-nav-2026-12-15.md): Threads, Inbox, Projects and Search, the shape
  * Slack's, Linear's and GitHub's phone apps share, and New as a round button over it. Its places are the items of
  * `shell.phone-bar`: the shell's own and the command items plugins declare (PRs), each hidden or moved in Settings ›
- * Page regions, as Slack and Linear let a person choose theirs. More always ends the bar: it leads to everything a person
- * took off it. Threads, Inbox and a plugin's panel are places (`aria-current`); the rest are actions.
+ * Page regions, as Slack and Linear let a person choose theirs. Search leads to everything a person took off it: its
+ * screen lists every view, then the app's own rows. Threads, Inbox and a plugin's panel are places (`aria-current`); the
+ * rest are actions.
  *
- * `web.phoneBar` replaces that bar as a whole (zen mode does): the places it names, in its order, each drawn by its panel
+ * `web.phoneBar` replaces that bar as a whole: the places it names, in its order, each drawn by its panel
  * kind's own title, icon and badge, with New as an ordinary item when it names it. Its `hides` works on both.
  */
 const styles = {
@@ -338,8 +339,8 @@ const styles = {
   }),
 }
 
-/** The kinds the bar's two places open: the threads plugin's list and the inbox plugin's panel. */
-const kinds = { threads: 'threads', inbox: PhonePlaces.pendingInbox } as const
+/** The kinds the bar's panel places open: the threads plugin's list, the inbox plugin's panel and the Projects view. */
+const kinds = { threads: 'threads', inbox: PhonePlaces.pendingInbox, projects: 'projects' } as const
 const threadKind = 'thread'
 /** Settings, as a tab or over the page, is a form: the floating New would cover its fields and buttons, as Gmail's compose leaves its settings. */
 const isSettingsKind = (kind: string | undefined): boolean => kind === 'settings' || kind === 'settings-section'
@@ -551,8 +552,8 @@ interface BarOptions {
   readonly active: string | undefined
 }
 
-/** The kind marked as the place you are on: More stands for the sheet and Search for its screen while open, so nothing under them is marked too. */
-const shownKind = (model: ShellModel, options: BarOptions) => (model.sidebarOpen || model.palette.open ? undefined : options.active)
+/** The kind marked as the place you are on: Search stands for its screen while open, so nothing under it is marked too. */
+const shownKind = (model: ShellModel, options: BarOptions) => (model.palette.open ? undefined : options.active)
 
 /** The shell's own places, by core item id (`coreRegionItems`): one that has nothing to open here draws nothing. */
 const places = (h: Html.H<ShellMessage>, model: ShellModel, options: BarOptions) => {
@@ -582,6 +583,17 @@ const places = (h: Html.H<ShellMessage>, model: ShellModel, options: BarOptions)
             badge: options.badge(options.inbox),
           })
         : null,
+    'core:projects': () =>
+      place(kinds.projects)
+        ? item(h, {
+            id: 'phone-nav-projects',
+            label: 'Projects',
+            icon: iconMasks.folder,
+            onClick: openPanel(kinds.projects),
+            current: shown === kinds.projects,
+            badge: options.badge(kinds.projects),
+          })
+        : null,
     // The Search screen leaves the bar pressable (`web.searchOpensIn: 'screen'`): a second press closes it.
     'core:search': () =>
       item(h, {
@@ -589,7 +601,7 @@ const places = (h: Html.H<ShellMessage>, model: ShellModel, options: BarOptions)
         label: 'Search',
         icon: iconMasks.search,
         onClick: model.palette.open ? ShellMessage.ClosedPalette() : ShellMessage.OpenedPalette({ from: '' }),
-        current: model.palette.open && !model.sidebarOpen,
+        current: model.palette.open,
       }),
     'core:settings': () =>
       item(h, {
@@ -651,10 +663,10 @@ const view = (
   // A folding bar on an open thread keeps the folded strip's place in the layout and draws over the page while open
   // (`styles.bar`, `data-phone-bar-over`): a new page keeps the bar it had, as does every other view.
   const overPage = hidesScroll && options.active === threadKind && !options.newPage
-  // More stands for the sheet and Search for its screen while they are open, so the place under them is not marked too.
-  const shown = model.sidebarOpen || model.palette.open ? undefined : options.active
+  // Search holds every place the bar does not, so a layout that hides it still ends the bar with it: nothing leaves reach.
+  const searchKept = chosen.length === 0 && (model.regionLayout['shell.phone-bar']?.hidden ?? []).includes('core:search')
+  const shown = shownKind(model, options)
   const isCurrent = (place: PhonePlaceView): boolean => {
-    if (model.sidebarOpen) return false
     if (place.type === 'search') return model.palette.open
     if (place.type === 'new') return onNewPage && !model.palette.open
     if (place.panel === undefined || onNewPage) return false
@@ -663,12 +675,6 @@ const view = (
   const badgeOfPlace = (place: PhonePlaceView) => (place.badge === undefined ? undefined : options.badge(place.badge))
   /** The icon a place draws: its `icons[place]` name when the set knows it, else the place's own icon. */
   const maskOfPlace = (place: PhonePlaceView, fallback: string) => (place.icon !== undefined && isMask(place.icon) ? iconMasks[place.icon] : fallback)
-  // `open-sidebar`: the control the sheet gives the focus back to when it closes (`ClosedSidebar`).
-  const more = (drawn: { readonly icon: string; readonly badge?: BadgeCount | undefined; readonly tone?: string | undefined }) =>
-    item(h, { id: 'open-sidebar', label: 'More', onClick: ShellMessage.ToggledSidebar(), ...drawn })
-      .attr('aria-haspopup', 'dialog')
-      .attr('aria-expanded', String(model.sidebarOpen))
-      .attr('aria-controls', 'sidebar')
   const draw = (place: PhonePlaceView) => {
     switch (place.type) {
       case 'new':
@@ -693,8 +699,6 @@ const view = (
           badge: badgeOfPlace(place),
           tone: place.tone,
         })
-      case 'more':
-        return more({ icon: maskOfPlace(place, iconMasks.dots), badge: badgeOfPlace(place), tone: place.tone })
       case 'panel': {
         const kindId = place.panel ?? place.place
         const kind = options.kind(kindId)
@@ -721,9 +725,9 @@ const view = (
     .attr('data-new-page', onNewPage ? '' : undefined)
     .children(
       ...(docked
-        ? [h.div.attr('data-phone-dock-places', '').children(options.places, more({ icon: iconMasks.dots }))]
+        ? [h.div.attr('data-phone-dock-places', '').children(options.places, searchKept && places(h, model, options)['core:search']())]
         : chosen.length === 0
-          ? [options.places]
+          ? [options.places, searchKept && places(h, model, options)['core:search']()]
           : chosen.map(place => draw(place))),
       // A thread's page has its own composer and Settings is a form: the floating New draws over the lists and views
       // only. A bar that holds New itself draws it as an ordinary item and no corner button.
@@ -733,7 +737,6 @@ const view = (
         !model.settings.isOpen &&
         !holdsNew &&
         quick(h, model, options.shellActions, options.inbox, 'fab', false, bar?.icons?.new),
-      chosen.length === 0 && !docked && more({ icon: iconMasks.dots }),
       hidesScroll &&
         h.button
           .key('phone-nav-show')

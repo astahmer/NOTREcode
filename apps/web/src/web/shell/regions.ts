@@ -192,8 +192,6 @@ export class Regions {
 
 /** The regions, by the name a plugin says in `contributeUi`: `shell.<part>`. */
 export const ShellRegions = {
-  drawer: 'shell.drawer',
-  scrim: 'shell.scrim',
   notices: 'shell.notices',
   emptyMain: 'shell.empty-main',
   railFoot: 'shell.rail-foot',
@@ -211,7 +209,7 @@ export const ShellRegions = {
   /**
    * Beside the left rail, between it and the list (VP8's second column): the project's apps a plugin draws. The shell has
    * no item here and draws no region while nothing fills it, so the rail is today's. A desktop region only: a phone draws
-   * no second column, not even in its More sheet (VP20).
+   * no second column, not even on its Search screen (VP20).
    */
   railProjectApps: 'shell.rail-project-apps',
   phoneLead: 'shell.phone-lead',
@@ -261,8 +259,6 @@ const coreItem = (
  * the palette and the `?` sheet. The model picker opens from the composer card's chip (`thread-regions.ts`).
  */
 export const coreRegionItems: ReadonlyArray<ShellSlotItem> = [
-  coreItem(ShellRegions.drawer, 'core:drawer', 100),
-  coreItem(ShellRegions.scrim, 'core:scrim', 100),
   coreItem(ShellRegions.notices, 'core:connection', 100),
   coreItem(ShellRegions.notices, 'core:webmcp', 200),
   coreItem(ShellRegions.notices, 'core:rail-undo', 300),
@@ -285,6 +281,7 @@ export const coreRegionItems: ReadonlyArray<ShellSlotItem> = [
   // catalog entry (`slotCatalog`, `items`).
   coreItem(ShellRegions.phoneBar, 'core:threads', 100),
   coreItem(ShellRegions.phoneBar, 'core:inbox', 200),
+  coreItem(ShellRegions.phoneBar, 'core:projects', 300),
   coreItem(ShellRegions.phoneBar, 'core:search', 900),
   coreItem(ShellRegions.phoneBar, 'core:settings', 950, { hiddenByDefault: true }),
   coreItem(ShellRegions.statusbar, 'core:status-row', 100),
@@ -309,6 +306,8 @@ export const coreRegionItems: ReadonlyArray<ShellSlotItem> = [
   coreItem(ShellRegions.overlays, 'core:walkthrough', 750),
   // The first visit's hand-over to the setup page, drawn by its island and nothing on screen.
   coreItem(ShellRegions.overlays, 'core:first-visit', 800),
+  // A phone's Search screen App group, kept drawn and hidden while the screen is shut (`shell-view.ts`).
+  coreItem(ShellRegions.overlays, 'core:search-app', 900),
 ]
 
 const styles = {

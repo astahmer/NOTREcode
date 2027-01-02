@@ -81,13 +81,13 @@ describe('web: the + sheet of views and the focus', () => {
           const { paths, open, pageErrors } = yield* openLiveSession(JSON.stringify([{ text: ['Done.'] }]))
 
           const small = yield* open(phone)
-          // A phone's views are on its More sheet.
-          yield* seeVisible(small, '#open-sidebar', 30_000)
-          yield* Effect.promise(() => small.locator('#open-sidebar').tap())
-          yield* seeVisible(small, '#sidebar [data-wb-rail-add-kind] >> nth=0', 30_000)
+          // A phone's views are its Search screen's tiles.
+          yield* seeVisible(small, '#phone-nav-search', 30_000)
+          yield* Effect.promise(() => small.locator('#phone-nav-search').tap())
+          yield* seeVisible(small, '#search-screen [data-wb-tile] >> nth=0', 30_000)
           yield* paths.shoot(small, 'rail-add-focus/phone.png')
           assert.isFalse(yield* focusIsSearch(small), 'the search field waits for a tap')
-          assert.isTrue(yield* focusInSheet(small, '#sidebar'), 'the sheet holds the focus, so Escape and Tab start there')
+          assert.isTrue(yield* focusInSheet(small, '#search-screen'), 'the screen holds the focus, so Escape and Tab start there')
 
           const wide = yield* open(desktop)
           yield* Effect.promise(() => wide.locator('[data-wb-rail-add="left"]').first().click())

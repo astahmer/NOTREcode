@@ -43,16 +43,16 @@ describe('web: the rail foot tips', () => {
           yield* seeVisible(page, '#backlog')
           yield* Effect.promise(() => page.close())
 
-          // A phone draws no rail: the same items are the More sheet's rows, in words. Notifications is the bottom bar's
-          // Inbox, so the sheet does not list it twice (`chrome.ts`, visual council round 3).
+          // A phone draws no rail: the same items are the Search screen's App rows, in words. Notifications is the bottom bar's
+          // Inbox, so the screen does not list it twice (`chrome.ts`, visual council round 3).
           const small = yield* open(phone)
           yield* openMenu(small, phone)
-          yield* seeVisible(small, '#sidebar #open-board')
+          yield* seeVisible(small, '#search-screen #open-board')
           yield* seeVisible(small, '#phone-nav-inbox')
-          assert.isFalse(yield* Effect.promise(() => small.locator('#sidebar #open-notifications').isVisible()), 'the bar holds the inbox')
+          assert.isFalse(yield* Effect.promise(() => small.locator('#search-screen #open-notifications').isVisible()), 'the bar holds the inbox')
           const rows = yield* Effect.promise(() =>
             small
-              .locator('#sidebar #open-board, #sidebar #open-settings')
+              .locator('#search-screen #open-board, #search-screen #open-settings')
               .evaluateAll(nodes => nodes.map(node => ({ id: node.id, words: node.textContent, height: node.getBoundingClientRect().height }))),
           )
           assert.deepStrictEqual(

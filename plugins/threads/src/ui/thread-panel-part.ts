@@ -7,6 +7,7 @@ import { pageCode, pagePart } from '@notrecode/web-plugin/page-part'
 import { IslandEvents, IslandInstance } from '@notrecode/web-plugin'
 import { type TurnRef, turnList } from '@notrecode/web-plugin/turn-list'
 import type { TurnSummary } from '@notrecode/threads/contracts'
+import { ModelChanges } from '../model-changes.ts'
 import { ThreadTitles } from '../titles.ts'
 import { turnKind } from './turn-kind.ts'
 import { ProjectMark } from './project-mark.ts'
@@ -1594,6 +1595,10 @@ const styles = {
     // Spelled whole: nested under `phoneLayout`, the panel's selector would land before `[data-phone]`, not inside it.
     '[data-phone] [data-thread-panel]:not([data-thread-panel=""]) &': { flex: '1 0 160px' },
   }),
+  /** The title over the first answer's receipt: two lines in the bar's row. */
+  titleWithReceipt: css.class({ phoneLayout: { flexDirection: 'column', alignItems: 'stretch', justifyContent: 'center' } }),
+  titleText: css.class({ minWidth: 0, margin: 0, fontSize: 'inherit', fontWeight: 'inherit', lineHeight: 'snug' }),
+  titleReceipt: css.class({ minWidth: 0, color: 'fg-subtle', fontSize: 'xs', fontWeight: 'normal', lineHeight: 'snug' }),
   /** A phone header's Back button: a 44 px target at the bar's start. */
   phoneBack: css.class({
     display: 'inline-grid',
@@ -2049,11 +2054,10 @@ const styles = {
     // Many rows (a running turn, reminders, a long queue, the goal) scroll inside a fifth of the window, so a short one
     // still shows the conversation above them (owner round 17, r17-img14).
     maxHeight: '20dvh',
-    // A row waiting on a person (`data-dock-approval`: a subagent or a step parked on an approval, or the usage-limit card
-    // with `data-limit-card`) gets twice the room, so its question, its card and their answers stay readable without
+    // A row waiting on a person (`data-dock-approval`: a subagent or a step parked on an approval) gets twice the room, so its question, its card and their answers stay readable without
     // scrolling the stack; so does a row a person unfolded, whose body and the rows under it would otherwise scroll out of
     // a fifth of the window.
-    '&:has([data-dock-approval], [data-limit-card], [aria-expanded="true"])': { maxHeight: '40dvh' },
+    '&:has([data-dock-approval], [aria-expanded="true"])': { maxHeight: '40dvh' },
     // A form's answers stay at the foot of this box: what takes the focus scrolls clear of them. A field scrolls to its
     // caret, not to its edge, so this is the answers' 62 px and the field's own room under the line.
     '&:has([data-dock-approval])': { scrollPaddingBottom: '80px' },
@@ -2501,7 +2505,21 @@ const headerView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thread
                     h.h2.attr('id', scopedId('thread-title')).class(classes(styles.sideTitle, truncate)).children(inputs.title),
                     inputs.label !== '' && h.span.class(classes(styles.sideLabel, truncate)).attr('data-part', 'side-label').children(inputs.label),
                   )
-              const heading = h.h1.attr('id', scopedId('thread-title')).class(styles.title).children(h.span.class(truncate).children(inputs.title))
+              // A phone reads where and on what the first answer ran under the title, not under that answer (owner 2026-12-30).
+              const receipt = inputs.phone
+                ? ModelChanges.changesOf(threadView.messages)
+                    .map(ModelChanges.receipt)
+                    .find(text => text !== undefined)
+                : undefined
+              const heading =
+                receipt === undefined
+                  ? h.h1.attr('id', scopedId('thread-title')).class(styles.title).children(h.span.class(truncate).children(inputs.title))
+                  : h.div
+                      .class(classes(styles.title, styles.titleWithReceipt))
+                      .children(
+                        h.h1.attr('id', scopedId('thread-title')).class(classes(styles.titleText, truncate)).children(inputs.title),
+                        h.span.class(classes(styles.titleReceipt, truncate)).attr('data-part', 'header-receipt').children(receipt),
+                      )
               // A phone's bar names the thread itself (its strip tab is not drawn there): the title is the field's door, as
               // Notion's and Linear's titles are. The ⋯'s Edit title opens the same field from the keyboard.
               return inputs.phone && threadView.threadId !== ''

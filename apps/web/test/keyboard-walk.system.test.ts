@@ -60,7 +60,7 @@ interface Stop {
 
 /**
  * Tabs through the page from wherever focus is, and reports every stop with the surface it belongs to. A stop that is
- * hidden or off-screen (a closed drawer that still takes focus) or without the ring (a 2 px outline on it or on its box)
+ * hidden or off-screen (a parked group that still takes focus) or without the ring (a 2 px outline on it or on its box)
  * is a problem the callers assert away. The dev-only Foldkit devtools panel ends the page's own Tab order.
  */
 const tabWalk = (page: Page, limit: number, options: { readonly fromTop?: boolean } = {}) =>
@@ -216,7 +216,7 @@ describe('web keyboard: the timeline, Settings tabs, the board and its sheet', (
             // Settings: Enter on the launcher moves focus into the dialog, ArrowDown walks the tablist's roving caret (its
             // rows are the tab stops), and Escape gives focus back to the launcher that opened the dialog.
             if (phone(viewport)) {
-              // A phone keeps Settings in the Menu drawer: the launcher is the drawer's, opened the way a person opens it.
+              // A phone keeps Settings in the Search screen's App group: the launcher is there, opened the way a person opens it.
               yield* openSettings(page, viewport)
             } else {
               yield* focus(page, '#open-settings')
@@ -266,7 +266,7 @@ describe('web keyboard: the timeline, Settings tabs, the board and its sheet', (
             yield* pressKey(page, 'Escape')
             yield* Effect.promise(() => page.locator('[aria-label="Settings sections"]').waitFor({ state: 'detached', timeout: 5_000 }))
             // A wide screen's launcher is in the rail behind the dialog, so Escape gives focus back to it; a phone's
-            // launcher sits in the Menu drawer, which the dialog replaces.
+            // launcher sits in the Search screen, which the dialog replaces.
             if (!phone(viewport)) assert.strictEqual(yield* focused(page), 'button#open-settings', 'Escape gives focus back to the Settings launcher')
 
             // The board: opened by Enter on its launcher, an item added with keys, and the sheet it opens reached by Tab.
@@ -304,9 +304,9 @@ describe('web keyboard: the timeline, Settings tabs, the board and its sheet', (
             yield* Effect.promise(() => page.locator('#backlog-sheet').waitFor({ state: 'detached', timeout: 5_000 }))
             yield* seeVisible(page, '#backlog', 5_000)
             // The sheet's own control is removed with the sheet, so focus lands on the body, or, when the shell's Escape
-            // also closed an open drawer, on the drawer launcher (`ClosedSidebar` in shell-update.ts). Either way closing a
+            // also closed the Search screen, on the bar's Search (`ClosedPalette` in shell-update.ts). Either way closing a
             // sheet does not hand focus back to the card that opened it (the half of W12 this bundle reports).
-            assert.oneOf(yield* focused(page), ['body#', 'button#open-sidebar'], 'closing the sheet leaves focus on the page, not on the card')
+            assert.oneOf(yield* focused(page), ['body#', 'button#phone-nav-search'], 'closing the sheet leaves focus on the page, not on the card')
             yield* shoot('04-closed')
 
             assert.deepStrictEqual(problems, [], `every Tab stop is drawn with its ring at ${viewport.name}`)

@@ -46,7 +46,7 @@ const drawn = (page: Page) =>
 describe('web: the floating phone look is a choice', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'loads nothing while off, follows the switch on the open page, and leaves zen its own bar',
+      'loads nothing while off, follows the switch on the open page, and leaves a set bar its own places',
       () =>
         Effect.gen(function* () {
           const { open, invoke, pageErrors, paths } = yield* openSession(JSON.stringify([{ text: ['Hi.'] }]), { artifacts })
@@ -91,15 +91,15 @@ describe('web: the floating phone look is a choice', () => {
             yield* Effect.promise(() => settings.close())
           }
 
-          // Zen and the look together: zen's bar, the look's sheets.
+          // A set bar and the look together: the set bar's places, the look's sheets.
           yield* invoke('config.set', { key: setting, value: true })
-          yield* invoke('presets.apply', { name: 'zen', confirm: true })
+          yield* invoke('config.set', { key: 'web.phoneBar', value: { places: ['threads', 'new', 'projects', 'search'] } })
           yield* seeVisible(page, 'html[data-phone-look] #phone-nav[data-phone-bar-set]', 20_000)
           yield* seeGone(page, '[data-phone-dock]')
-          yield* paths.shoot(page, 'floating-phone-look/390-with-zen.png')
+          yield* paths.shoot(page, 'floating-phone-look/390-with-set-bar.png')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Justified: one served page, four openings and a preset, on a loaded fleet host.
+      // Justified: one served page, four openings and a set bar, on a loaded fleet host.
       90_000,
     )
 

@@ -8,7 +8,7 @@ import { click, openMenu, openSession, pairedTools, platform, seeAttached, seeVi
  * the tab is open) and no raw pairing id on screen.
  *
  * QA 2026-11-30 row 7 still holds on a phone: the strip is one row, the id is one copy away, and Hide folds the strip
- * into a chip on the More sheet that leaves the tab paired, with Revoke one press further behind it.
+ * into a chip on the Search screen that leaves the tab paired, with Revoke one press further behind it.
  */
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
 const phone: Viewport = { name: 'phone', width: 390, height: 844, touch: true }
@@ -60,7 +60,7 @@ describe('webmcp: the paired strip', () => {
           yield* seeVisible(page, '[data-webmcp-copied="true"]')
 
           // Hide folds the strip into a chip and leaves the pairing alone: the driver's next call still runs.
-          // A phone's status bar is on the More sheet, so the chip is looked for there.
+          // A phone's status bar is in the Search screen's App group, so the chip is looked for there.
           yield* click(page, 'button', 'Hide')
           yield* openMenu(page, phone)
           yield* seeVisible(page, '[data-statusbar] [data-webmcp-chip]')

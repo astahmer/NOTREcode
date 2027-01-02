@@ -246,7 +246,6 @@ export const ShellModel = Schema.Struct({
   /** The hidden strip's menu, which is where Revoke lives. */
   webmcpMenuOpen: Schema.Boolean,
   /** The app menu drawer on a phone. */
-  sidebarOpen: Schema.Boolean,
   /**
    * `web.quickActions` and the phone corner button's fan: the bound built-in actions or `page.<name>` commands, the one
    * this device picked last, whether the fan is open, and the bubble it hovers (`-1`: none).
@@ -537,8 +536,6 @@ export const ShellMessage = UiSchema.TaggedEnum({
   HintPressed: { action: HintActions.HintAction },
   /** `page.hint.run` takes a step through its operation; the page says what changed, or why it did not. */
   RanHint: { action: HintActions.HintAction },
-  ToggledSidebar: {},
-  ClosedSidebar: {},
   /** `web.quickActions`, followed live: the actions the phone corner button holds. */
   ReceivedQuickActions: { bound: Schema.Array(QuickAction) },
   /** `web.searchPins`, followed live, or put back after a refused write. */
@@ -721,8 +718,6 @@ export const ShellMessage = UiSchema.TaggedEnum({
   OpenedTabAt: { threadId: Schema.String, message: Schema.String, open: LayoutMessage },
   /** The focused thread tab is on screen with a message it was opened for. */
   LandedTab: {},
-  /** A row of the phone's More sheet (`part: 'phone-more'`): the layout's message, then the sheet makes way for what it showed. */
-  PickedSheetRow: { message: LayoutMessage },
   /** A row of Settings that shows a panel: the layout's message, then the dialog makes way for that panel. */
   PickedSettingsRow: { message: LayoutMessage },
   /** An entry of a tab's menu (`shell/tab-menu-view.ts`): the page command it stands for, run as a palette row runs one. */

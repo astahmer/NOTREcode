@@ -43,12 +43,12 @@ describe('web: a new thread opens on the scoped project', () => {
           yield* seeFolder(wide, 'No folder')
           // The person's own pick sticks: the folder picker is the composer's own, this test only reads the chip.
 
-          // 390: the chip opens the More sheet, a bubble press closes it, New thread opens on the folder.
+          // 390: the chip opens the Search screen, a bubble press closes it, New thread opens on the folder.
           const narrow = yield* open(phone)
           yield* runPageCommand({ page: narrow, command: 'page.layout.projectscope', input: { on: true } })
           yield* seeVisible(narrow, '[data-scope-chip]', 30_000)
           yield* Effect.promise(() => narrow.locator('[data-scope-chip]').click())
-          yield* Effect.promise(() => narrow.locator(`#sidebar [data-project-bubble="${other}"]`).click())
+          yield* Effect.promise(() => narrow.locator(`#search-screen [data-project-bubble="${other}"]`).click())
           yield* seeVisible(narrow, `[data-scope-chip="${other}"]`, 20_000)
           yield* runPageCommand({ page: narrow, command: 'page.thread.new', input: {} })
           yield* seeFolder(narrow, 'lib')

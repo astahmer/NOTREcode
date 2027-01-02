@@ -157,24 +157,6 @@ export const sharingSettingsSection = {
 } satisfies UiContribution
 
 /**
- * Settings › General › Zen mode: the one place on the page that turns zen on and off (plans/work/zen-mode.md ZM24).
- * Ranked after Plugins (1), whose section draws this plugin's settings form.
- */
-export const zenModeSettingsSection = {
-  _tag: 'SettingsSection',
-  plugin: 'plugin-manager',
-  id: 'zen-mode',
-  title: 'Zen mode',
-  group: 'harness',
-  category: 'general',
-  rank: 3,
-  icon: 'moon',
-  keywords: 'zen preset simple minimal quiet focus bar phone search leave exit turn off',
-  description: 'A calmer page, with four places in the phone’s bottom bar.',
-  source: { _tag: 'Island', module: '@notrecode/plugin-manager/ui/zen-mode' },
-} satisfies UiContribution
-
-/**
  * The What's new panel (Discover G): the change notes of the plugins this installation runs, read through
  * `plugins.whatsNew`, marked read through `plugins.whatsNewAck`. It is a second kind rather than a tab of the packs panel:
  * a person opens it to read news, not to install anything, and it keeps its own presentation state (rule 7).

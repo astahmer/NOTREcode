@@ -7,7 +7,7 @@ import { count, openSession, platform, seeAttached, seeText, seeVisible, text, t
 /**
  * The keep-awake status chip on the real app: the plugin holds an OS sleep inhibitor (`keep-awake.mode: on`, applied
  * live through `config.set`, then a fresh page), and the status bar draws `Keeping awake · 1` at 1280 and 390 px — 390
- * with the drawer open and the pill measured at the 44 px touch target. Clicking it names the work holding the machine
+ * with the Search screen open and the pill measured at the 44 px touch target. Clicking it names the work holding the machine
  * awake and nothing about how it runs, and with the plugin back on `auto` the same page draws no pill at all.
  * Screenshots under `apps/web/artifacts/` with `NOTRECODE_SCREENSHOTS=1`.
  */
@@ -51,18 +51,17 @@ const reload = (page: Page) =>
   })
 
 /**
- * The status row the chip lives in: a wide page docks it at the window's bottom, and a phone draws it in the drawer's foot
- * (`shell-view.ts`), so the drawer has to be open. The bottom bar's Threads opens the thread list instead (`8d94106f30b`,
- * `openPhonePanel`), which leaves the bar's items hidden inside the closed drawer.
+ * The status row the chip lives in: a wide page docks it at the window's bottom, and a phone draws it in the App group of
+ * the Search screen (`shell-view.ts`), so that screen has to be open.
  */
 const openStatusRow = (page: Page, viewport: Viewport) =>
   Effect.gen(function* () {
     if (phone(viewport)) {
-      // Put the caret down first, as a tap outside does, so the bar's drawer opens cleanly.
+      // Put the caret down first, as a tap outside does, so the bar's Search opens cleanly.
       yield* Effect.promise(() =>
         page.evaluate(() => {
           if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
-          if (document.querySelector('#open-sidebar[aria-expanded="true"]') === null) document.querySelector<HTMLElement>('#open-sidebar')?.click()
+          if (document.querySelector('#phone-nav-search[aria-current="page"]') === null) document.querySelector<HTMLElement>('#phone-nav-search')?.click()
         }),
       )
     }

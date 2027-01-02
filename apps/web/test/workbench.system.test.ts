@@ -128,13 +128,13 @@ describe('workbench: panels, plugin UI and slots in the real app', () => {
             if (!isPhone(viewport)) yield* seeText(page, `${centerGroup} [data-wb-tab]`, `Alpha ${viewport.name}`)
 
             // The plugin's statusbar item sits in the status bar along a wide window's bottom, with its own state. A phone
-            // draws no bar there: its status items are on the More sheet (phone-nav.system.test.ts), so open it first.
+            // draws no bar there: its status items are on the Search screen (phone-nav.system.test.ts), so open it first.
             yield* openMenu(page, viewport)
             yield* Effect.promise(() => page.locator('[data-statusbar] [data-scratchpad-status]').click())
             yield* seeAttached(page, '[data-statusbar] [data-scratchpad-status="pinned"]')
             if (isPhone(viewport)) {
-              yield* Effect.promise(() => page.locator('#sidebar [aria-label="Close"]').first().click())
-              yield* seeAttached(page, '[data-sidebar="closed"]')
+              yield* Effect.promise(() => page.locator('#phone-nav-search').first().click())
+              yield* seeAttached(page, 'body:not(:has(#search-screen))')
             }
 
             // Two instances of the plugin's panel kind. Opening one goes through the page's tools, which exist once

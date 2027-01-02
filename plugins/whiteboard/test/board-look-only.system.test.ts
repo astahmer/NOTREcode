@@ -50,7 +50,7 @@ describe('web: a board opened by somebody who may only look', () => {
             const lee = yield* open(viewport, `lee ${viewport.name}`)
             const link = yield* loginLink('mate')
             yield* Effect.promise(() => lee.goto(link))
-            // A phone draws the connection dot inside its closed drawer: there, not visible.
+            // A phone draws the connection dot in the Search screen's App group, parked while that screen is shut: there, not visible.
             yield* waitFor(lee, '#connection[data-status="connected"]', 'attached')
             yield* Effect.promise(() => lee.goto(new URL('/?view=whiteboard', link).href))
             yield* waitFor(lee, '[data-board-action="open"]')

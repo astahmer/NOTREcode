@@ -43,7 +43,7 @@ describe('the phone bottom bar', () => {
           const slots = yield* Effect.promise(() => page.locator('#phone-nav [data-phone-nav-item]').allInnerTexts())
           assert.deepStrictEqual(
             slots.map(label => label.trim()).filter(label => label !== 'Inbox'),
-            ['Threads', 'PRs', 'Search', 'More'],
+            ['Threads', 'Projects', 'PRs', 'Search'],
           )
           yield* paths.shoot(page, 'phone-nav-00-thread.png')
 
@@ -58,41 +58,42 @@ describe('the phone bottom bar', () => {
             await page.locator('#thread-title', { hasText: title }).first().waitFor({ timeout: 10_000 })
           })
 
-          // More: the views and the app's controls on one sheet (a lone open panel is not listed); a view picked opens and the sheet goes.
+          // Search: the views and the app's controls on one screen (a lone open panel is not listed); a view picked opens and the screen goes.
           yield* Effect.promise(async () => {
-            await page.locator('#open-sidebar').click()
-            await page.locator('[data-sidebar="open"]').waitFor({ timeout: 5_000 })
-            await page.locator('#sidebar [data-wb-rail-row]:visible').first().waitFor({ state: 'visible', timeout: 10_000 })
-            await page.locator('#sidebar #open-settings').waitFor({ state: 'attached', timeout: 10_000 })
-            await page.locator('#sidebar [data-statusbar]').waitFor({ state: 'attached', timeout: 10_000 })
+            await page.locator('#phone-nav-search').click()
+            await page.locator('#search-screen').waitFor({ timeout: 5_000 })
+            await page.locator('#search-screen [data-wb-tile]:visible').first().waitFor({ state: 'visible', timeout: 10_000 })
+            await page.locator('#search-screen #open-settings').waitFor({ state: 'attached', timeout: 10_000 })
+            await page.locator('#search-screen [data-statusbar]').waitFor({ state: 'attached', timeout: 10_000 })
           })
-          assert.strictEqual(yield* Effect.promise(() => page.locator('#open-sidebar').getAttribute('aria-expanded')), 'true')
-          yield* paths.shoot(page, 'phone-nav-02-more.png')
-          // Usage is no place of the bar: it is a row of the sheet.
-          const view = page.locator('#sidebar [data-wb-rail-row]:visible', { hasText: 'Usage' })
+          assert.strictEqual(yield* Effect.promise(() => page.locator('#phone-nav-search').getAttribute('aria-current')), 'page')
+          yield* paths.shoot(page, 'phone-nav-02-search.png')
+          // Usage is no place of the bar: it is a tile of the screen.
+          const view = page.locator('#search-screen [data-wb-tile]:visible', { hasText: 'Usage' }).first()
           const viewTitle = (yield* Effect.promise(() => view.textContent()))?.trim() ?? ''
           assert.strictEqual(viewTitle, 'Usage')
           yield* Effect.promise(async () => {
             await view.click()
-            await page.locator('[data-sidebar="closed"]').waitFor({ timeout: 5_000 })
+            await page.locator('body:not(:has(#search-screen))').waitFor({ timeout: 5_000 })
           })
           const shown = yield* Effect.promise(() => page.locator('[data-wb-body]').first().getAttribute('aria-label'))
-          assert.strictEqual(shown, viewTitle, 'the view picked on the sheet is the one shown')
-          // The thread and Settings as a page (as a wide screen's Ctrl-click leaves them): the sheet lists both, and each
+          assert.strictEqual(shown, viewTitle, 'the view picked on the screen is the one shown')
+          // The thread and Settings as a page (as a wide screen's Ctrl-click leaves them): the screen's open pages list both, and each
           // closes from there, as the strip's × closed it.
           yield* Effect.promise(async () => {
-            await page.locator('#open-sidebar').click()
-            await page.locator('[data-sidebar="open"]').waitFor({ timeout: 5_000 })
-            await page.locator('#sidebar #open-settings').click({ modifiers: ['ControlOrMeta'] })
-            await page.locator('[data-sidebar="closed"]').waitFor({ timeout: 5_000 })
-            await page.locator('#open-sidebar').click()
-            const item = page.locator('#sidebar [data-wb-tab-list-item]', { hasText: title })
+            await page.locator('#phone-nav-search').click()
+            await page.locator('#search-screen').waitFor({ timeout: 5_000 })
+            await page.locator('#search-screen #open-settings').click({ modifiers: ['ControlOrMeta'] })
+            await page.locator('body:not(:has(#search-screen))').waitFor({ timeout: 5_000 })
+            await page.locator('#phone-nav-search').click()
+            await page.locator('#search-screen [data-wb-open-fold] > summary').click()
+            const item = page.locator('#search-screen [data-wb-tab-list-item]', { hasText: title })
             await item.waitFor({ state: 'visible', timeout: 10_000 })
             const panel = await item.getAttribute('data-wb-tab-list-item')
-            await page.locator(`#sidebar [data-wb-switch-close="${panel}"]`).click()
-            await page.locator(`#sidebar [data-wb-tab-list-item="${panel}"]`).waitFor({ state: 'detached', timeout: 5_000 })
-            await page.locator('#sidebar [aria-label="Close"]').first().click()
-            await page.locator('[data-sidebar="closed"]').waitFor({ timeout: 5_000 })
+            await page.locator(`#search-screen [data-wb-switch-close="${panel}"]`).click()
+            await page.locator(`#search-screen [data-wb-tab-list-item="${panel}"]`).waitFor({ state: 'detached', timeout: 5_000 })
+            await page.locator('#phone-nav-search').first().click()
+            await page.locator('body:not(:has(#search-screen))').waitFor({ timeout: 5_000 })
           })
 
           // New: a round button over the lists and views, never over Settings (still shown here), whose fields and buttons it

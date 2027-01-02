@@ -3736,6 +3736,17 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     run: call => [call.m.OpenedPalette({ from: '' }), ...(call.input.query === undefined ? [] : [call.m.PaletteTyped({ value: call.input.query })])],
   }),
   action({
+    name: 'palette.close',
+    affects: [WebPaths.overlays],
+    paletteless: 'the palette is what it closes',
+    webmcpLocal: true,
+    title: 'Close the command palette',
+    description:
+      'Closes the command palette, or the phone’s Search screen, when it is open, and does nothing when it is shut: the project bubbles over the Search screen run it once a project is chosen, so the person sees the filtered page.',
+    input: noInput,
+    run: call => [call.m.ClosedPalette()],
+  }),
+  action({
     name: 'palette.pin',
     affects: ['kernel', WebPaths.overlays],
     paletteless: 'it needs a result: each result has its own pin button, and its actions page offers Pin to the top',
@@ -3822,30 +3833,6 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     description: 'Closes the open command palette or picker, as Escape does.',
     input: noInput,
     run: call => [call.m.DismissedOverlays()],
-  }),
-  action({
-    name: 'menu.toggle',
-    affects: [WebPaths.overlays],
-    // Escape closes the phone drawer, which it reaches from the button that opened it.
-    keys: [{ keys: 'Escape', when: WebWhen.open(WebOverlays.drawer) }],
-    paletteless: 'the app menu is a phone drawer the palette sits over',
-    webmcpLocal: true,
-    title: 'Show or hide the app menu',
-    description:
-      'Opens or closes the app menu (Settings, theme, connection) on a phone-sized page; a wide page shows them at the foot of the left rail. The sidebars themselves are layout areas (layout actions toggleLeft / toggleRight).',
-    input: noInput,
-    run: call => [call.m.ToggledSidebar()],
-  }),
-  action({
-    name: 'menu.close',
-    affects: [WebPaths.overlays],
-    paletteless: 'the app menu is a phone drawer the palette sits over',
-    webmcpLocal: true,
-    title: 'Hide the app menu',
-    description:
-      'Closes the phone-sized page’s app menu (the More sheet) when it is open, and does nothing when it is shut: the project bubbles run it once a project is chosen in the sheet, so the person sees the filtered page.',
-    input: noInput,
-    run: call => [call.m.ClosedSidebar()],
   }),
   action({
     name: 'shortcuts.open',

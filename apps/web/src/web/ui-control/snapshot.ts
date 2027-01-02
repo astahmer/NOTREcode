@@ -33,8 +33,6 @@ export interface WebShellFace {
   readonly webmcpMenuOpen: boolean
   /** The `?` sheet. */
   readonly shortcuts: { readonly open: boolean }
-  /** The thread drawer, drawn on a phone only. */
-  readonly sidebarOpen: boolean
   readonly panels: { readonly phone: boolean }
   /** The thread tab the chrome acts on. */
   readonly currentPanel: string
@@ -144,7 +142,6 @@ export class WebOverlays {
   static readonly composerPopover = 'composer-popover'
   static readonly settings = 'settings'
   static readonly shortcuts = 'shortcuts'
-  static readonly drawer = 'drawer'
   static readonly dialog = 'dialog'
   /** The focused thread's Status, open over the end of its messages (`page.thread.status`). */
   static readonly status = 'thread-status'
@@ -188,7 +185,7 @@ export class WebWhen {
 const statusShown = (tab: WebShellFace['threads'][string] | undefined) =>
   tab !== undefined && tab.status.open && tab.threadView.threadId !== '' && tab.threadView.scrub === null
 
-/** Which overlays are open now, in the order the page stacks them. A drawer is an overlay only where it is drawn. */
+/** Which overlays are open now, in the order the page stacks them. */
 const overlaysOf = (model: WebShellFace): ReadonlyArray<UiOverlay> => [
   // A question is on top of everything else while it waits for its answer.
   ...(model.dialog === null ? [] : [{ id: WebOverlays.dialog, kind: 'dialog' }]),
@@ -197,7 +194,6 @@ const overlaysOf = (model: WebShellFace): ReadonlyArray<UiOverlay> => [
   ...(model.composerPopover === '' ? [] : [{ id: WebOverlays.composerPopover, kind: 'popover' }]),
   ...(model.settings.isOpen ? [{ id: WebOverlays.settings, kind: 'dialog' }] : []),
   ...(model.shortcuts.open ? [{ id: WebOverlays.shortcuts, kind: 'sheet' }] : []),
-  ...(model.sidebarOpen && model.panels.phone ? [{ id: WebOverlays.drawer, kind: 'drawer' }] : []),
   // Not modal, so last: the thread under it stays in use. A replay draws none.
   ...(statusShown(model.threads[model.currentPanel]) ? [{ id: WebOverlays.status, kind: 'panel' }] : []),
 ]

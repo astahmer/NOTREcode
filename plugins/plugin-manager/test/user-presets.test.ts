@@ -56,12 +56,12 @@ describe('user presets', () => {
             const listed = yield* kernel.invoke(presetsList, {})
             assert.deepStrictEqual(
               listed.map(entry => entry.name),
-              ['essentials', 'daily', 'team', 'review-first', 'offline', 'zen', 'quiet'],
+              ['essentials', 'daily', 'team', 'review-first', 'offline', 'quiet'],
               'a declared preset is listed after the built-in ones',
             )
             assert.deepStrictEqual(
               listed.filter(entry => entry.name !== 'quiet').map(entry => entry.source),
-              ['builtin', 'builtin', 'builtin', 'builtin', 'builtin', 'builtin'],
+              ['builtin', 'builtin', 'builtin', 'builtin', 'builtin'],
             )
             assert.strictEqual(listed.find(entry => entry.name === 'quiet')?.source, 'project', 'the project file is its layer')
             assert.strictEqual(listed.find(entry => entry.name === 'quiet')?.version, '1.0.0')

@@ -30,7 +30,6 @@ const stateOf = (model: ShellModel, renderRevision: number, registry: ShellRegis
       palette: model.palette.open,
       picker: model.seatPopover !== '',
       settings: model.settings.isOpen,
-      sidebar: model.sidebarOpen,
       quickActions: model.quickActions.open,
     },
     layout: {

@@ -477,25 +477,6 @@ const DispatchPageEvent = Command.make('DispatchPageEvent', { args: { event: Sch
   }),
 )
 
-/**
- * The More sheet back at its top, ready to change project (VP23): the sheet is one scrolling page that stays drawn while
- * closed, so its last scroll would come back with it. Run while the update holds the message, before the render that shows
- * the sheet: a command would run after that render, and the sheet is out of the page in some orders by then, which left it
- * on the scroll it was left at (measured in `web/test/phone-more-sheet.effect.test.ts`).
- */
-const resetSheetScroll = (): void => {
-  const sheet = document.querySelector('#sidebar')
-  if (sheet instanceof HTMLElement) sheet.scrollTop = 0
-}
-
-/** The bar's More or the logo's chip: the sheet opens on its bubbles, or closes leaving its panels' menu behind. */
-const sheetToggled = (model: ShellModel): ShellStep => {
-  if (!model.sidebarOpen) resetSheetScroll()
-  return step({ ...model, sidebarOpen: !model.sidebarOpen, panels: model.sidebarOpen ? model.panels : { ...model.panels, menu: null, menuText: '' } }, [
-    MoveFocus.make({ selector: model.sidebarOpen ? '#open-sidebar' : '#sidebar button, #new-thread' }),
-  ])
-}
-
 /** How long a press waits for its composer: past it the page is stuck, and a caret arriving late would surprise. */
 const focusWaitMs = 10_000
 
@@ -630,7 +611,6 @@ const openThreadFrom = (model: ShellModel, threadId: string, title: string, prev
   const fresh = ShellRead.focusedUrlState(model).thread === ''
   return {
     ...model,
-    sidebarOpen: false,
     threadPanelRequest: preview ? { threadId, title, newTab: !fresh, panel: '', preview: true } : { threadId, title, newTab: false, panel: '' },
     palette: paletteInitial,
     paletteRequest: null,
@@ -674,7 +654,6 @@ const closedPopoverFocus = (model: ShellModel): ReadonlyArray<ShellCommand> => (
 /** Opens the palette over the page, remembering what had the focus: `from` is that control's id (`''` for a command). */
 const openPalette = (model: ShellModel, from: string): ShellModel => ({
   ...model,
-  sidebarOpen: false,
   composerPopover: '',
   palette: Palette.seeded(model.palette, {}),
   paletteFocus: from,
@@ -1137,7 +1116,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     if (keys === 'Mod+K') return model.palette.open ? closePalette(model) : step(openPalette(model, from))
     const bound = [...WebKeys.bindings, ...WebKeys.contributed(registry.pageCommands()).bindings].find(binding => binding.keys === keys)
     if (bound !== undefined) return opened(model, runCommand(model, { id: bound.command, input: {} }), from)
-    return update(model, model.palette.open || model.composerPopover !== '' ? ShellMessage.DismissedOverlays() : ShellMessage.ClosedSidebar())
+    return model.palette.open || model.composerPopover !== '' ? update(model, ShellMessage.DismissedOverlays()) : step(model)
   }
 
   /**
@@ -1180,7 +1159,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       return runCommand(model, { id: pageCommandId('tab.new'), input: { group: message.message.group } })
     if (message.message._tag === 'RequestedRailOrganize') {
       const closed = layout.layoutUpdate(model.panels, message.message)
-      return runCommand({ ...model, panels: closed.model, sidebarOpen: false }, { id: pageCommandId('rail.organize'), input: { side: message.message.side } })
+      return runCommand({ ...model, panels: closed.model }, { id: pageCommandId('rail.organize'), input: { side: message.message.side } })
     }
     const asked = message.message._tag === 'BodyEmitted' ? bodyAsked(model, message.message.event, message.message.instance) : undefined
     if (asked !== undefined) return asked
@@ -1202,19 +1181,20 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     const railUndo = removed === undefined ? model.railUndo : { panel: removed, title: railTitle(model, removed), last }
     // The tab menu's submenu goes with the menu it was open in.
     const submenu = TabMenu.openFor(next.model.menu) === TabMenu.openFor(model.panels.menu) ? model.tabSubmenu : ''
-    // The phone's menu makes way for a panel an island in it opened (the inbox bell's rows), as a row's command does.
+    // The phone's Search screen makes way for a panel an island in it opened (the usage card's Account settings), as a
+    // tile's command does. A panel the page opens at boot (a rail offer, the landing) leaves a screen the person opened.
     const shown = (panels: typeof model.panels) =>
       Object.values(panels.layout.groups)
         .map(group => group.active)
         .join(' ')
-    // The More sheet's own rows close it themselves (`PickedSheetRow`): a panel the page opens at boot (a rail offer,
-    // the landing) is no reason to put away a sheet the person just opened.
     const opened = message.message._tag === 'BodyEmitted' && shown(next.model) !== shown(model.panels)
+    const screenAway = opened && model.panels.phone && model.search === 'screen' && model.palette.open
     // A Settings row dragged out of the dialog (a section, or the panel a row like Usage opens): the modal backdrop takes
     // the presses a drop target needs, so the dialog closes once the press becomes a drag and the layout's own drop
     // zones show through.
     const draggedFromSettings = next.model.gesture.value === 'dragging' && next.model.gesture.context.source !== null && model.settings.isOpen
-    const base = draggedFromSettings ? closeSettings(model) : model
+    const settled = draggedFromSettings ? closeSettings(model) : model
+    const base = screenAway ? { ...settled, palette: paletteInitial, paletteFocus: '' } : settled
     const offerSaved = model.railOfferSave !== null && next.model.saved >= model.railOfferSave
     // A thread tab opened while its thread is pinned (the list's facts) takes the pin too: one pin concept.
     const known = new Set(Object.keys(base.panels.layout.panels))
@@ -1231,7 +1211,6 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         ...base,
         panels: pinnedPanels,
         tabSubmenu: submenu,
-        sidebarOpen: opened ? false : base.sidebarOpen,
         railUndo,
         railOfferSave: offerSaved ? null : model.railOfferSave,
       }),
@@ -1401,9 +1380,6 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       WebMcpMenuToggled: (): ShellStep => step({ ...model, webmcpMenuOpen: !model.webmcpMenuOpen }),
       // The sheet opens on its whole list: a layout popover left open (a folder's, whose name fills the shared search
       // text) closes, and its text does not filter the sheet's views.
-      ToggledSidebar: (): ShellStep => sheetToggled(model),
-      ClosedSidebar: (): ShellStep =>
-        model.sidebarOpen ? step({ ...model, sidebarOpen: false }, [MoveFocus.make({ selector: '#open-sidebar' })]) : step(model),
       ReceivedQuickActions: (message): ShellStep => {
         const bound = message.bound
         const last = rememberedOf(bound, model.quickActions.last)
@@ -1548,7 +1524,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       ChangedInstall: (message): ShellStep => step({ ...model, installable: message.event === 'available' }),
       PressedInstall: (): ShellStep => step({ ...model, installable: false }, [PromptInstall.make({})]),
       AnsweredInstall: (message): ShellStep => step({ ...model, installable: message.outcome === 'unavailable' ? false : model.installable }),
-      OpenedSettings: (): ShellStep => openSettings({ ...model, sidebarOpen: false, quickActions: { ...model.quickActions, open: false, hovered: -1 } }),
+      OpenedSettings: (): ShellStep => openSettings({ ...model, quickActions: { ...model.quickActions, open: false, hovered: -1 } }),
       ReceivedSettingsPlacement: (message): ShellStep => {
         const placed = { ...model, settingsOpensIn: message.opensIn, settingsRestoring: false }
         return model.settingsRestoring ? openSettings(placed) : step(placed)
@@ -1812,7 +1788,10 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       PalettePreviewed: (message): ShellStep => previewRow(model, message.command, message.ends),
       // A command typed into the palette (`page.palette.open`): the body mounts again with the query as its seed.
       PaletteTyped: (message): ShellStep => step({ ...model, palette: Palette.seeded(model.palette, { query: message.value }) }),
-      PaletteAnswered: (): ShellStep => step({ ...model, palette: paletteInitial, paletteRequest: null }, focusComposer(model)),
+      // `Operation` closed the palette as it asked: one the person opened while the answer was on its way is the newer wish
+      // (an Undo's toast over the phone's Search screen), so the answer neither closes it nor takes its caret.
+      PaletteAnswered: (): ShellStep =>
+        model.palette.open ? step({ ...model, paletteRequest: null }) : step({ ...model, paletteRequest: null }, focusComposer(model)),
       // A refused approval, rejection, interrupt or resume reopens the palette with the reason.
       PaletteFailed: (message): ShellStep => step({ ...model, palette: Palette.seeded(model.palette, { error: message.message }), paletteRequest: null }),
       RefusedPanel: message => panelCommand(model, message),
@@ -1875,15 +1854,12 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         const closed = { ...ran.model, palette: { ...ran.model.palette, object: null, objectOnly: false } }
         return movesFocus(ran.commands) ? step(closed, ran.commands) : step(closed, [...ran.commands, ...focusComposer(model)])
       },
-      // A control's press keeps the focus where it was (a dialog it opens gives it back there); the phone's menu holding the
-      // control makes way for what it opened.
+      // A control's press keeps the focus where it was (a dialog it opens gives it back there).
       // A thread opened in the same command is shown first, so what follows the open (its found message) reaches that tab.
       PressedCommand: (message): ShellStep => {
         const shown = shownNow(step(model))
         // A phone bar press while the Search screen is open goes there and puts the screen away first.
-        const base = model.palette.open
-          ? { ...shown.model, palette: paletteInitial, paletteFocus: '', sidebarOpen: false }
-          : { ...shown.model, sidebarOpen: false }
+        const base = model.palette.open ? { ...shown.model, palette: paletteInitial, paletteFocus: '' } : shown.model
         const ran = runCommand(base, message.command)
         return step(ran.model, [...shown.commands, ...ran.commands])
       },
@@ -1957,10 +1933,6 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
           { ...model, theme: next.model },
           lifted(next.commands, inner => ShellMessage.GotThemeMessage({ message: inner })),
         )
-      },
-      PickedSheetRow: (message): ShellStep => {
-        const next = update(model, ShellMessage.GotPanelsMessage({ message: message.message }))
-        return { ...next, model: { ...next.model, sidebarOpen: false } }
       },
       PickedSettingsRow: (message): ShellStep => {
         const next = update(model, ShellMessage.GotPanelsMessage({ message: message.message }))
@@ -2158,7 +2130,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       NewThread: (): ShellStep => {
         const fresh = ShellRead.focusedUrlState(model).thread === ''
         const opened = openThreadFrom(model, '', '')
-        const shown = shownNow(step({ ...opened, sidebarOpen: false, threadPanelRequest: { threadId: '', title: '', newTab: !fresh, panel: '' } }))
+        const shown = shownNow(step({ ...opened, threadPanelRequest: { threadId: '', title: '', newTab: !fresh, panel: '' } }))
         // The caret goes to the box of the tab this opened, not of the one it was pressed over, and last: on a phone the
         // layout's own focus move gives it to the whole panel.
         return step({ ...shown.model, earlyNewThread: shown.model.panels.revision }, [
@@ -2218,7 +2190,6 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       webmcpError: '',
       webmcpHidden: false,
       webmcpMenuOpen: false,
-      sidebarOpen: false,
       quickActions: { bound: defaultQuickActions, last: rememberedOf(defaultQuickActions, readRememberedQuickAction()), open: false, hovered: -1 },
       searchPins: [],
       phoneBar: Option.none(),

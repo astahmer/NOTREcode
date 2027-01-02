@@ -50,7 +50,6 @@ import { PhonePlaces, resolvePhonePlaces } from './phone-places.ts'
 import { quickActionItems } from './quick-actions.ts'
 import type { ShellActions } from './shell-update.ts'
 import { toastView } from './shell-toast.ts'
-import { sidebarView } from './sidebar.ts'
 import { ThemeMessage } from './theme-part.ts'
 import { type ThreadPanelModel, ThreadPanelPart } from '@notrecode/threads/web/thread-panel-part'
 import {
@@ -342,7 +341,7 @@ export const makeShellView = (options: ShellViewOptions) => {
 
   /**
    * The projects at the rail's top (`shell.rail-projects`, Discord's server column, VP8): the slot's items, then a hairline
-   * over the launchers. A phone draws them in its menu (`compact: false`). A slot nothing fills (or every item hidden)
+   * over the launchers. A phone draws them over its Search screen's tiles (`compact: false`). A slot nothing fills (or every item hidden)
    * draws no line.
    */
   const railProjects = (h: H, model: ShellModel, options: { readonly compact: boolean }) =>
@@ -363,7 +362,7 @@ export const makeShellView = (options: ShellViewOptions) => {
 
   /**
    * The project's apps (`shell.rail-project-apps`, VP8): beside the rail, the second column a plugin draws. A desktop part
-   * only: a phone draws no second column, not even in its More sheet (VP20). The region adds no box of its own, so an
+   * only: a phone draws no second column, not even on its Search screen (VP20). The region adds no box of its own, so an
    * item that draws nothing (project scope off) takes no room beside the rail.
    */
   const railProjectApps = (h: H, model: ShellModel) =>
@@ -1035,7 +1034,7 @@ export const makeShellView = (options: ShellViewOptions) => {
   /**
    * DSH's status bar: the folded WebMCP pairing, the follow chip, the layout chip, then the plugins' items, each declared
    * data a person drags into order or takes off the bar (`status-items.ts`); the popover at the end lists them all. A
-   * wide page draws it along the window's bottom, a phone on its More sheet.
+   * wide page draws it along the window's bottom, a phone at the end of its Search screen.
    */
   const statusRow = (h: LayoutH<ShellMessage>, model: ShellModel) =>
     h.div
@@ -1091,20 +1090,19 @@ export const makeShellView = (options: ShellViewOptions) => {
           ),
       )
 
-  /** The layout's rows on the phone's More sheet: the open panels and the rail's views, or the other views to open. */
-  const phoneMore = (h: LayoutH<ShellMessage>, model: ShellModel, part: 'phone-more' | 'phone-more-views') =>
-    layoutView(h, model.panels, {
-      // A row that shows a panel or opens a view puts the sheet away; typing in its search does not.
-      wrap: message => (message._tag === 'ActivatedTab' || message._tag === 'OpenedPanel' ? ShellMessage.PickedSheetRow({ message }) : toPanels(message)),
-      part,
-      registryReady: model.pluginsLoaded,
-      registryHeld: ShellRead.pluginUiHeld(model),
-      panelTitle: panel => ShellRead.panelTitle(model, panel),
-      badge: panel => badgeOf(model, panel.kind),
-      unavailable: panel => RailOrganize.unavailable(model, registry, panel),
-      folderIcons: RailFolderIcons.all,
-      newTab: !viewer.guest(),
-    })
+  /**
+   * The Search screen's last group, as iOS Settings closes on its app rows: the rail foot's items as rows (`shell.rail-foot`:
+   * Notifications, theme, Settings…) and the status bar's items, which a phone draws nowhere else.
+   */
+  const searchAppGroup = (h: LayoutH<ShellMessage>, model: ShellModel) =>
+    h.div
+      .class(shellStyles.appGroup)
+      .attr('data-wb-tile-group', 'app')
+      .children(
+        h.p.class(shellStyles.sheetHeading).attr('aria-hidden', 'true').children('App'),
+        h.div.attr('data-sheet-group', 'app').children(railFoot(h, model, { compact: false })),
+        statusRow(h, model),
+      )
 
   // The root's own `h`, with `keepAlive`: the layout keeps each panel's view alive while it moves or waits behind a tab.
   const view = (h: LayoutH<ShellMessage>, model: ShellModel) => {
@@ -1115,43 +1113,12 @@ export const makeShellView = (options: ShellViewOptions) => {
     const activeKind = Layouts.activePanel(model.panels.layout)?.kind
     const context = paletteContext(model)
     const searchScreenOpen = model.panels.phone && model.search === 'screen' && model.palette.open
-    const drawSheetRows = model.sidebarOpen || model.pluginsLoaded
     return (
       h.div
         .class(shellStyles.app)
-        .attr('data-sidebar', model.sidebarOpen ? 'open' : 'closed')
         // The shell's controls are settled once `plugins.list` answered: a capture waits for it before pressing a row.
         .attr('data-plugins', model.pluginsLoaded ? 'loaded' : 'pending')
         .children(
-          // A phone draws no rail: what its bottom bar does not hold is on the More sheet the bar's More opens. The
-          // layout's two parts are drawn behind the closed sheet once the plugins answered, so their chunk loads after
-          // boot and a press on More only shows what is already there (1.2 s → under 0.3 s at 4× CPU slowdown).
-          region(h, model, {
-            name: ShellRegions.drawer,
-            input: {},
-            key: 'drawer',
-            core: {
-              'core:drawer': () =>
-                model.panels.phone
-                  ? sidebarView(h, model, {
-                      panels: drawSheetRows ? phoneMore(h, model, 'phone-more') : null,
-                      foot: railFoot(h, model, { compact: false }),
-                      projects: railProjects(h, model, { compact: false }),
-                      views: drawSheetRows ? phoneMore(h, model, 'phone-more-views') : null,
-                      status: statusRow(h, model),
-                    })
-                  : null,
-            },
-          }),
-          region(h, model, {
-            name: ShellRegions.scrim,
-            input: {},
-            key: 'scrim',
-            core: {
-              'core:scrim': () =>
-                model.panels.phone ? h.div.class(shellStyles.scrim).attr('aria-hidden', 'true').on('click', ShellMessage.ClosedSidebar()) : null,
-            },
-          }),
           h.main
             .attr('id', 'thread-view')
             .class(classes(shellStyles.main, styles.mainRegions))
@@ -1359,7 +1326,7 @@ export const makeShellView = (options: ShellViewOptions) => {
             core: {
               // A folded WebMCP pairing is the bar's first icon; the layout's own items (the layout chip) always show, so
               // the bar does too.
-              // A phone draws the same items on its More sheet (`sidebar.ts`) instead of a bar under its bottom bar.
+              // A phone draws the same items at the end of its Search screen instead of a bar under its bottom bar.
               'core:status-row': () => (model.panels.phone ? null : statusRow(h, model)),
             },
           }),
@@ -1394,6 +1361,16 @@ export const makeShellView = (options: ShellViewOptions) => {
               },
               // The first visit's hand-over: its island reads the checklist and opens the setup page when it should.
               'core:first-visit': () => slot(h, model, { name: shellSlots.firstVisit, input: {}, key: 'first-visit' }),
+              // While a phone's Search screen is shut, its project bubbles and App group wait drawn and hidden: the plugins'
+              // islands in them keep their state and loaded chunks (the bubbles also publish the scoped project the phone's
+              // chip reads), so opening Search shows them at once.
+              'core:search-app': () =>
+                model.panels.phone && !searchScreenOpen
+                  ? h.div
+                      .attr('hidden', '')
+                      .attr('data-search-app-parked', '')
+                      .children(railProjects(h, model, { compact: false }), searchAppGroup(h, model))
+                  : null,
               // Settings' dialog frame draws with its first open, then stays mounted so its focus trap gives the focus back
               // to the control that opened it when it closes (the sections arrive as the frame's slot).
               'core:settings': () =>
@@ -1417,9 +1394,10 @@ export const makeShellView = (options: ShellViewOptions) => {
                   ? searchScreenOpen
                     ? SearchScreenChild(h, {
                         key: 'search-screen',
+                        slots: { projects: railProjects(h, model, { compact: false }), app: searchAppGroup(h, model) },
                         props: {
                           panels: model.panels,
-                          categories: [...railTileCategories],
+                          categories: [...railTileCategories, { id: 'app', label: 'App' }],
                           palette: model.palette,
                           context,
                           needsReload: ShellRead.pluginCommandsHeld(model),
@@ -1448,10 +1426,7 @@ export const makeShellView = (options: ShellViewOptions) => {
                             Unpreviewed: event => ShellMessage.PalettePreviewed({ command: event.command, ends: true }),
                             RowPinned: event => ShellMessage.PinnedSearchResult({ pin: event.pin, pinned: event.pinned }),
                             RowMoved: event => ShellMessage.MovedSearchPin({ move: event.move }),
-                            Layout: event =>
-                              event.message._tag === 'OpenedPanel' || event.message._tag === 'ActivatedTab'
-                                ? ShellMessage.PickedSheetRow({ message: event.message })
-                                : ShellMessage.GotPanelsMessage({ message: event.message }),
+                            Layout: event => ShellMessage.GotPanelsMessage({ message: event.message }),
                           }),
                         fallback: result =>
                           result._tag === 'Failure'

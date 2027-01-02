@@ -49,8 +49,8 @@ describe('a phone bar that holds New', () => {
   it.effect('marks New on a new page, where the bar stays under the caret, and Threads on the list', () =>
     Effect.gen(function* () {
       const { element, root } = yield* bootPhone('local')
-      const zen = { places: ['threads', 'new', 'projects', 'search'], current: { threads: ['thread'] } }
-      root.send(ShellMessage.ReceivedPhoneBar({ phoneBar: Option.some(zen), search: 'screen' }))
+      const setBar = { places: ['threads', 'new', 'projects', 'search'], current: { threads: ['thread'] } }
+      root.send(ShellMessage.ReceivedPhoneBar({ phoneBar: Option.some(setBar), search: 'screen' }))
       root.send(ShellMessage.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: 'thread', params: { threadId: '' } }) }))
       yield* appeared(element, '#phone-nav[data-new-page] #phone-nav-new[aria-current="page"]')
       assert.isNull(element.querySelector('#phone-nav-threads[aria-current]'), 'one place is marked')

@@ -488,10 +488,10 @@ describe('both status bar popovers', () => {
           const page = yield* open(phone)
           yield* ready(page)
 
-          // The phone draws the status bar in its More sheet: open it, then the items popover.
+          // The phone draws the status bar in its Search screen's App group: open it, then the items popover.
           yield* openMenu(page, phone)
-          yield* wait(page.locator('[data-sidebar="open"]'))
-          yield* wait(page.locator('#sidebar [data-statusbar]'))
+          yield* wait(page.locator('#search-screen'))
+          yield* wait(page.locator('#search-screen [data-statusbar]'))
           yield* Effect.promise(() => page.locator('#status-items-menu').tap())
           yield* wait(page.locator('[data-status-items] [data-status-items-row]'))
           yield* paths.shoot(page, 'status-popovers/after/items-390.png')
@@ -573,8 +573,8 @@ describe('both status bar popovers', () => {
           yield* wait(page.locator('[data-statusbar] [data-ui-item="processes.running"]'))
           yield* pressKey(page, 'Escape')
           yield* wait(page.locator('[data-status-items]'), 'detached')
-          if ((yield* Effect.promise(() => page.locator('[data-sidebar="open"]').count())) === 0) yield* openMenu(page, phone)
-          yield* wait(page.locator('#sidebar [data-statusbar]'))
+          if ((yield* Effect.promise(() => page.locator('#search-screen').count())) === 0) yield* openMenu(page, phone)
+          yield* wait(page.locator('#search-screen [data-statusbar]'))
           const chip = page.locator('#status-item-processes-running')
           yield* wait(chip)
           yield* Effect.promise(() => chip.tap())

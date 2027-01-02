@@ -119,7 +119,7 @@ describe('webmcp: agents drive the real web UI through its tools', () => {
             yield* call('page.layout.activate', { panel: shown.thread.panel })
             yield* Effect.promise(() => page.locator('#messages', { hasText: 'written by an agent' }).first().waitFor({ timeout: 0 }))
             yield* shoot('03-thread-by-agent')
-            // A phone's strip is one row: Hide folds it into a chip in the status bar, which a phone has on its More sheet.
+            // A phone's strip is one row: Hide folds it into a chip in the status bar, which a phone has on its Search screen.
             if (viewport.width < 768) {
               yield* click(page, 'button', 'Hide')
               yield* openMenu(page, viewport)

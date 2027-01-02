@@ -25,8 +25,6 @@ const flagsOf = (args: ReadonlyArray<string>) => {
  * `entry.ts` mounts once it is connected.
  */
 export const openLiveSession = openLive({
-  // The phone's drawer is drawn closed by the shell's media query alone (`chrome.ts`).
-  undrawn: '[data-sidebar="closed"] #sidebar',
   server: ({ home, args }) => {
     // The server runs in this worker, so its host reads the worker's own variables: name the machine as every test's child
     // process does (`Host.hostname`), or a page that shows it carries the real name and its picture is refused.

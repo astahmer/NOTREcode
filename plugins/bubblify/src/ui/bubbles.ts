@@ -512,12 +512,12 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
       return $.model.pending === threadId ? align(next, project) : next
     },
     ResolveFailed: ($, { threadId }) => ($.model.pending === threadId ? $.evolve({ pending: '' }) : $.evolve({})),
-    // On the rail a press shows Threads too (owner, 2026-12-22), the lit bubble pressed again included; in the phone's
-    // More sheet (`compact: false`) the choice is the sheet's whole job: it closes on the press, opens no panel, so the
-    // person sees the filtered page (VP23). The long press's menu (`OpenedMenu`) is no choice and leaves it open.
+    // On the rail a press shows Threads too (owner, 2026-12-22), the lit bubble pressed again included; over the phone's
+    // Search screen (`compact: false`) the choice closes the screen on the press and opens no panel, so the person sees
+    // the filtered page (VP23). The long press's menu (`OpenedMenu`) is no choice and leaves it open.
     ClickedBubble: ($, { project }) => {
       const inSheet = $.model.compact === false
-      const shown = inSheet ? IslandEvents.RunCommand({ command: 'menu.close', input: {} }) : IslandEvents.OpenPanel({ kind: threadsKind, params: {} })
+      const shown = inSheet ? IslandEvents.RunCommand({ command: 'palette.close', input: {} }) : IslandEvents.OpenPanel({ kind: threadsKind, params: {} })
       const next = project === $.model.scoped ? $.evolve({}) : $.evolve({ scoped: project }).run(written({ ...$.model, scoped: project }))
       return next.emit(shown)
     },

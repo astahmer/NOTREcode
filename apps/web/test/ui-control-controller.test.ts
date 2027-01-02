@@ -26,8 +26,8 @@ const apply = (model: ShellModel, message: ShellMessage): ShellModel => {
       return { ...model, palette: { ...model.palette, open: false }, composerPopover: '' }
     case 'OpenedSettings':
       return { ...model, settings: { ...model.settings, isOpen: true } }
-    case 'ToggledSidebar':
-      return { ...model, sidebarOpen: !model.sidebarOpen }
+    case 'ClosedPalette':
+      return { ...model, palette: { ...model.palette, open: false } }
     default:
       return model
   }

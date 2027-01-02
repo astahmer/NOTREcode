@@ -32,57 +32,6 @@ const offline: ReadonlyArray<PackPlugin> = [
   { id: 'relay', enabled: false },
 ]
 
-/**
- * Zen mode (plans/work/zen-mode.md): the phone-first way to use this installation, as options of the plugins that draw
- * it. Every option's default is the behaviour outside zen, so leaving puts the page back.
- */
-const zen: ReadonlyArray<PackPlugin> = [
-  {
-    id: 'web',
-    config: {
-      phoneBar: {
-        places: ['threads', 'new', 'projects', 'search'],
-        badges: { threads: { operation: 'threads.counts', field: 'needsYou', watch: 'threads.countsWatch', tone: 'attention' } },
-        icons: { new: 'plus', projects: 'grid' },
-        current: { threads: ['thread'] },
-        hides: 'scroll',
-      },
-      searchOpensIn: 'screen',
-      quickActions: ['new-thread'],
-      threadMarks: 'list',
-    },
-  },
-  {
-    id: 'threads',
-    config: {
-      listSort: 'needs-you',
-      newPageHeading: true,
-      newPageTint: true,
-      projectTiles: true,
-      phoneLanding: false,
-      phoneHeader: 'project',
-      listDisplay: { dense: false, creators: false, projectIcon: true, largeIcon: 'phone', quietHead: true, filterRow: false, modelLogos: false },
-    },
-  },
-  // Running subagents keep the same live row under the composer and the same counts on the thread's line as outside zen.
-  { id: 'delegation' },
-  { id: 'projects' },
-  // The New page has one focus, its composer: no starter tasks above it.
-  { id: 'starters', config: { screens: 'none' } },
-  // The Projects page chooses projects, so the rail's bubbles and the chip over the panel would be a second chooser.
-  { id: 'bubblify', enabled: false },
-  // A run a person started waits for their review; the subagents it starts do not.
-  { id: 'reviews', config: { mode: 'human', delegated: 'off' } },
-  // The turn's checkpoint is what a review in a folder without a thread workspace reads its lines from.
-  { id: 'checkpoints' },
-  { id: 'annotations', config: { showSent: true } },
-  { id: 'code-viewer', config: { phoneBar: ['files', 'outline', 'previous', 'next', 'review'], phoneTapCard: true } },
-  // Definitions and references for the viewer. Agents' edits stay as they are outside zen: no formatting, no diagnostics.
-  { id: 'code-intel', config: { fileMutations: false } },
-  { id: 'processes' },
-  { id: 'ai-accounts', config: { quotaRing: true, limitCard: true } },
-]
-
 /** One named recipe: a pack document, with one sentence and a stable version. */
 export interface Preset {
   readonly name: string
@@ -145,13 +94,6 @@ const builtinPresets: ReadonlyArray<Preset> = [
     version: '1.0.0',
     description: 'No network: web fetch and search and the transports that dial another machine are off.',
     plugins: offline,
-  }),
-  preset({
-    name: 'zen',
-    version: '1.1.0',
-    description:
-      'Zen mode: a phone-first page with Threads, New, Projects and Search in the bottom bar, and every run you start waits for your review. It changes every device that uses this server. Leaving reverts what zen set unless changed since; reviews already waiting keep waiting.',
-    plugins: zen,
   }),
 ]
 

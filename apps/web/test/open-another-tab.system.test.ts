@@ -73,14 +73,15 @@ describe('web: open another in a tab', () => {
               yield* fill(page, `[data-wb-body="${copy}"] ${search}`, 'codex')
               yield* Effect.promise(() => copyList.waitFor({ state: 'detached', timeout: 10_000 }))
               yield* shoot('copy-searched')
-              // The first one, shown again from the More sheet's open pages (a phone has no tab strip), kept its own empty
+              // The first one, shown again from the Search screen's open pages (a phone has no tab strip), kept its own empty
               // search and its full list. Put the caret down first, as a tap elsewhere does.
               yield* Effect.promise(async () => {
                 await page.locator(`[data-wb-body="${copy}"] ${search}`).blur()
-                await page.locator('#open-sidebar').click()
-                await page.locator('[data-sidebar="open"]').waitFor({ timeout: 5_000 })
-                await page.locator(`#sidebar [data-wb-tab-list-item="${original}"]`).click()
-                await page.locator('[data-sidebar="closed"]').waitFor({ timeout: 5_000 })
+                await page.locator('#phone-nav-search').click()
+                await page.locator('#search-screen').waitFor({ timeout: 5_000 })
+                await page.locator('#search-screen [data-wb-open-fold]:not([open]) > summary').click()
+                await page.locator(`#search-screen [data-wb-tab-list-item="${original}"]`).click()
+                await page.locator('body:not(:has(#search-screen))').waitFor({ timeout: 5_000 })
               })
               yield* Effect.promise(() =>
                 page.locator(`[data-wb-body="${original}"]`, { hasText: 'Claude Work' }).waitFor({ state: 'visible', timeout: 20_000 }),

@@ -20,7 +20,7 @@ import { Effect, FileSystem, Path, Schema } from 'effect'
  *
  * What it proves: the layout carries its bubbles, so a saved layout brings back which projects show and their
  * order (a "view" is a saved layout, VP18); on a wide page the project's apps are a second column beside the rail,
- * on the scoped project's tint; on a phone the thread's bar carries the project chip (All, VP12), and the More sheet holds the
+ * on the scoped project's tint; on a phone the thread's bar carries the project chip (All, VP12), and the Search screen holds the
  * bubbles' row above its list, with no project apps (VP20), stays for a bubble's menu and goes once a project is chosen
  * (VP23). A view that can be filtered by project (Secrets), opened after a bubble is chosen, opens on that project, on
  * both (VP21). Where all this sits is `boxes`'.
@@ -49,7 +49,7 @@ const click = (page: Page, selector: string) => Effect.promise(() => page.locato
 describe('web: project bubbles', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'keeps the bubbles in a saved layout, draws column 2 beside the rail on a wide page, and the chip and the drawer on a phone',
+      'keeps the bubbles in a saved layout, draws column 2 beside the rail on a wide page, and the chip and the Search screen on a phone',
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
@@ -121,37 +121,34 @@ describe('web: project bubbles', () => {
           const small = yield* open(phone)
           // The phone is a device of its own with its own layout: it scopes a project too (a no-op where it already does).
           yield* runPageCommand({ page: small, command: 'page.layout.projectscope', input: { on: true } })
-          // VP11, VP12: the chip over the shown panel names All and opens the More sheet.
+          // VP11, VP12: the chip over the shown panel names All and opens the Search screen.
           yield* seeVisible(small, '[data-scope-chip=""]', 30_000)
           yield* shot(small, 'project-bubbles-phone-01-thread.png')
           yield* seeText(small, '[data-scope-chip=""] [data-part="chip-name"]', 'All')
           yield* Effect.promise(() => small.locator('[data-scope-chip=""]').click())
-          yield* seeVisible(small, '#sidebar [data-bubblify="row"]', 30_000)
-          const order = yield* Effect.promise(() =>
-            small.locator('#sidebar [data-drawer-part]').evaluateAll(parts => parts.map(part => part.getAttribute('data-drawer-part'))),
-          )
-          // The bubbles lead the More sheet; the sheet's own rows (the App group, from the rail's foot) follow. A phone draws
-          // no project apps, neither in the sheet nor beside the panel (VP20).
-          assert.deepStrictEqual(order, ['projects'])
+          yield* seeVisible(small, '#search-screen [data-bubblify="row"]', 30_000)
+          // The bubbles lead the Search screen; its App group follows the tiles. A phone draws no project apps, neither on
+          // the screen nor beside the panel (VP20).
+          yield* seeAttached(small, '#search-screen [data-rail-projects] [data-bubblify="row"]')
           assert.strictEqual(yield* Effect.promise(() => small.locator('[data-project-apps]').count()), 0, 'a phone draws no project apps')
-          yield* seeAttached(small, '#sidebar [data-sheet-group="app"]')
-          yield* shot(small, 'project-bubbles-phone-02-drawer.png')
+          yield* seeAttached(small, '#search-screen [data-sheet-group="app"]')
+          yield* shot(small, 'project-bubbles-phone-02-search.png')
           // VP23: a bubble's long press (its context menu) chooses nothing, so the sheet stays.
-          const bubble = `#sidebar [data-bubblify="row"] [data-project-bubble="${other}"]`
+          const bubble = `#search-screen [data-bubblify="row"] [data-project-bubble="${other}"]`
           yield* Effect.promise(() => small.locator(bubble).dispatchEvent('contextmenu'))
           yield* seeAttached(small, `${bubble}[aria-expanded="true"]`)
-          yield* seeAttached(small, '[data-sidebar="open"]')
+          yield* seeAttached(small, '#search-screen')
           yield* Effect.promise(() => small.keyboard.press('Escape'))
           yield* seeAttached(small, `${bubble}[aria-expanded="false"]`)
           yield* seeVisible(small, bubble)
-          // VP23, VP21: a bubble chosen in the More sheet scopes the page and puts the sheet away, as All does.
+          // VP23, VP21: a bubble chosen on the Search screen scopes the page and puts the sheet away, as All does.
           yield* click(small, bubble)
           yield* seeAttached(small, `[data-scope-chip="${other}"]`)
-          yield* seeAttached(small, '[data-sidebar="closed"]')
+          yield* seeAttached(small, 'body:not(:has(#search-screen))')
           yield* click(small, '[data-scope-chip]')
-          yield* click(small, '#sidebar [data-project-bubble=""]')
+          yield* click(small, '#search-screen [data-project-bubble=""]')
           yield* seeAttached(small, '[data-scope-chip=""]')
-          yield* seeAttached(small, '[data-sidebar="closed"]')
+          yield* seeAttached(small, 'body:not(:has(#search-screen))')
           yield* click(small, '[data-scope-chip]')
           yield* click(small, bubble)
           yield* seeAttached(small, `[data-scope-chip="${other}"]`)

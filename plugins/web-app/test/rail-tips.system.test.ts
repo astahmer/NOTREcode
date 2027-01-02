@@ -88,10 +88,10 @@ describe('web: the rail foot tips', () => {
 
           const small = yield* open(phone)
           yield* openMenu(small, phone)
-          yield* seeVisible(small, '#sidebar #copy-url')
-          assert.strictEqual(yield* Effect.promise(() => small.locator('#sidebar #copy-url').textContent()), 'Copy the NOTREcode URL')
+          yield* seeVisible(small, '#search-screen #copy-url')
+          assert.strictEqual(yield* Effect.promise(() => small.locator('#search-screen #copy-url').textContent()), 'Copy the NOTREcode URL')
           yield* paths.shoot(small, 'rail-foot/rail-foot-link-phone.png')
-          yield* Effect.promise(() => small.locator('#sidebar #pair-phone').click())
+          yield* Effect.promise(() => small.locator('#search-screen #pair-phone').click())
           yield* seeVisible(small, '[data-pair-phone="popover"]', 15_000)
           yield* paths.shoot(small, 'rail-foot/rail-foot-qr-popover-phone.png')
           assert.deepStrictEqual(pageErrors, [])

@@ -75,7 +75,7 @@ describe('the page’s toast keeps clear of the controls', () => {
             yield* Effect.promise(() => expect(page.locator('#toast')).toHaveCount(0))
 
             // A wide page's footer holds its status item at the list's last pixel; a phone keeps its status items on the
-            // More sheet, so its toast clears the bottom bar instead.
+            // Search screen, so its toast clears the bottom bar instead.
             const phone = viewport.width < 768
             if (!phone) yield* seeAttached(page, statusItem)
             yield* archive(page)

@@ -120,7 +120,7 @@ describe('web: the dock after the lead’s review of round 33', () => {
 
           const small = yield* open(phone)
           yield* waitStep({ page: small, step: 'the phone connects', locator: small.locator('#connection[data-status="connected"]'), state: 'attached' })
-          // A phone draws its status items on the More sheet instead of a bar.
+          // A phone draws its status items on the Search screen instead of a bar.
           yield* openMenu(small, phone)
           yield* click(small, '[data-statusbar] [data-wb-layout-chip]')
           yield* seeVisible(small, '[data-wb-menu-popover] [role="menu"] [data-wb-preset="Review"]', 30_000)

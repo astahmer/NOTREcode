@@ -173,26 +173,26 @@ const pressControl = (control: ReturnType<Page['getByRole']>) =>
     await control.press('Enter')
   })
 
-/** The width the shell's phone layout starts at: below it the status bar lives in the sidebar drawer. */
+/** The width the shell's phone layout starts at: below it the status bar lives in the Search screen's App group. */
 const phoneWidth = 768
 
-/** The chip sits in the status bar; on a phone that bar shows in the open drawer's foot. */
+/** The chip sits in the status bar; on a phone that bar shows in the Search screen's App group. */
 const openStatusRow = (page: Page, viewport: Viewport) =>
   viewport.width < phoneWidth
     ? Effect.gen(function* () {
-        if ((yield* Effect.promise(() => page.locator('[data-sidebar="open"]').count())) === 0) {
-          yield* Effect.promise(() => page.locator('#open-sidebar').first().click({ timeout: 15_000 }))
-          yield* Effect.promise(() => page.locator('[data-sidebar="open"]').waitFor({ timeout: 15_000 }))
+        if ((yield* Effect.promise(() => page.locator('#search-screen').count())) === 0) {
+          yield* Effect.promise(() => page.locator('#phone-nav-search').first().click({ timeout: 15_000 }))
+          yield* Effect.promise(() => page.locator('#search-screen').waitFor({ timeout: 15_000 }))
         }
       })
     : Effect.void
 
-/** Closes the phone's More sheet with its own Close (it covers the whole screen), so the layout behind it takes presses again. */
+/** Puts the phone's Search screen away with the bar's Search (it covers the work area), so the layout behind it takes presses again. */
 const closeStatusDrawer = (page: Page, viewport: Viewport) =>
   viewport.width < phoneWidth
     ? Effect.gen(function* () {
-        yield* Effect.promise(() => page.locator('#sidebar [aria-label="Close"]').first().click({ timeout: 10_000 }))
-        yield* Effect.promise(() => page.locator('[data-sidebar="closed"]').waitFor({ timeout: 10_000 }))
+        yield* Effect.promise(() => page.locator('#phone-nav-search').first().click({ timeout: 10_000 }))
+        yield* Effect.promise(() => page.locator('body:not(:has(#search-screen))').waitFor({ timeout: 10_000 }))
       })
     : Effect.void
 

@@ -163,7 +163,7 @@ describe('the matched scene matrix', () => {
             )
           }
           // A folded sidebar's threads, in the same four cells: the rail's own section over a rail folded at 1280, and the
-          // same island re-framed at 390, where a phone opens its More sheet instead of a rail.
+          // same island re-framed at 390, where a phone opens its Search screen instead of a rail.
           const railed: Array<{
             readonly scene: (typeof railCases)[number]
             readonly viewport: '1280' | '390'

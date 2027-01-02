@@ -288,8 +288,8 @@ describe('the shell as docklayout areas', () => {
             await page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined))
           })
           // The app menu is the bar's More: Settings, the theme switch and the connection.
-          yield* Effect.promise(() => page.locator('#open-sidebar').first().click())
-          yield* wait(page.locator('[data-sidebar="open"] #theme-switch'))
+          yield* Effect.promise(() => page.locator('#phone-nav-search').first().click())
+          yield* wait(page.locator('#search-screen #theme-switch'))
           yield* shoot('03-menu')
           yield* Effect.promise(() => page.locator('#open-settings').click())
           // The sheet fills a phone's screen, so it draws no Expand and no Open as tab.

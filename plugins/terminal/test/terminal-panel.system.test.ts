@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schedule, Schema } from 'effect'
-import { fill, openMenu, openSession, paletteRow, platform, pressKey, seeVisible, type Viewport, waitStep } from '@notrecode/web-plugin/testing'
+import { fill, openSession, paletteRow, platform, pressKey, seeVisible, type Viewport, waitStep } from '@notrecode/web-plugin/testing'
 
 /**
  * The terminal panel on the real dev app, at 1280 and 390 px: Open a terminal (palette) opens a login shell for the
@@ -48,6 +48,21 @@ const door = (page: Page) =>
 /** The shell's screen holds `needle`: xterm draws rows as DOM, so the visible text is the signal. */
 const screenShows = (page: Page, needle: string) =>
   waitStep({ page, step: `the terminal shows ${needle}`, locator: page.locator('[data-terminal-screen] .xterm-rows', { hasText: needle }), state: 'attached' })
+
+/** A phone's open pages, each with its close: the fold at the top of the Search screen, opened. */
+const openPhonePages = (page: Page) =>
+  Effect.promise(async () => {
+    await page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined))
+    if ((await page.locator('#search-screen').count()) === 0) await page.locator('#phone-nav-search').click()
+    await page.locator('#search-screen [data-wb-open-fold]').waitFor({ timeout: 15_000 })
+    const shut = page.locator('#search-screen [data-wb-open-fold]:not([open]) > summary')
+    if ((await shut.count()) > 0) await shut.click()
+  })
+
+const closeSearchScreen = (page: Page) =>
+  Effect.promise(async () => {
+    if ((await page.locator('#search-screen').count()) > 0) await page.locator('#phone-nav-search').click()
+  })
 
 describe('Terminal panel', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -128,11 +143,11 @@ describe('Terminal panel', () => {
               running.pipe(Effect.repeat({ until: shells => shells.length === count, schedule: Schedule.spaced('250 millis'), times: 120 }))
             const before = yield* runningReach(1)
             // The visible one: the layout also keeps a Close Terminal for the panel in a strip that is not drawn now. A phone
-            // lists its open panels, each with its close, on the More sheet.
-            yield* openMenu(page, viewport)
+            // lists its open panels, each with its close, in the Search screen's open pages.
+            if (viewport.touch === true) yield* openPhonePages(page)
             yield* Effect.promise(() => page.locator('button[aria-label="Close Terminal"]:visible').first().click())
             assert.deepStrictEqual(yield* runningReach(0), [], `closing the panel ends ${before[0]?.name ?? 'its shell'}`)
-            if (viewport.touch === true) yield* Effect.promise(() => page.locator('#sidebar [aria-label="Close"]').first().click())
+            if (viewport.touch === true) yield* closeSearchScreen(page)
 
             yield* paletteRow({ page, query: 'Open a terminal', value: 'action:panel.open:terminal' })
             yield* seeVisible(page, `${screen} .xterm-screen`, 60_000)
@@ -276,22 +291,15 @@ describe('Terminal panel', () => {
             const terminalPanelsOf = (doc: typeof StoredLayout.Type) => panelsOf(doc).filter(panel => panel.kind === 'terminal')
             const waitLayout = (pick: (doc: typeof StoredLayout.Type) => boolean) =>
               layoutOf().pipe(Effect.repeat({ until: pick, schedule: Schedule.spaced('250 millis'), times: 80 }))
-            /** Shows one panel: its tab in the dock on a desktop, its row in the More sheet on a phone. */
+            /** Shows one panel: its tab in the dock on a desktop, its row in the Search screen's open pages on a phone. */
             const activatePanel = (panelId: string) =>
               viewport.touch === true
                 ? Effect.gen(function* () {
-                    yield* Effect.promise(() =>
-                      page.evaluate(() => {
-                        const active = document.activeElement
-                        if (active instanceof HTMLElement) active.blur()
-                      }),
-                    )
-                    yield* Effect.promise(() => page.locator('#open-sidebar').dispatchEvent('click'))
-                    const row = page.locator(`[data-wb-tab-list-item="${panelId}"]`)
-                    yield* waitStep({ page, step: 'the panel row in the More sheet', locator: row, state: 'visible' })
+                    yield* openPhonePages(page)
+                    const row = page.locator(`#search-screen [data-wb-tab-list-item="${panelId}"]`)
+                    yield* waitStep({ page, step: 'the panel row in the open pages', locator: row, state: 'visible' })
                     yield* Effect.promise(() => row.click())
-                    const closeSheet = page.locator('#sidebar [aria-label="Close"]:visible')
-                    if ((yield* Effect.promise(() => closeSheet.count())) > 0) yield* Effect.promise(() => closeSheet.first().click())
+                    yield* closeSearchScreen(page)
                   })
                 : Effect.promise(() => page.locator(`[data-wb-tab="${panelId}"]`).click())
             const terminalHasFocus = () =>
@@ -356,7 +364,7 @@ describe('Terminal panel', () => {
             assert.isDefined(firstPanel, 'the layout holds the terminal tab')
             const threadPanel = panelsOf(firstLayout).find(panel => panel.kind === 'thread' && panel.params['threadId'] === thread.id)
             assert.isDefined(threadPanel, 'the layout holds this thread’s tab')
-            /** A phone shows one panel at a time: its More sheet brings the thread tab back with the page's state kept. */
+            /** A phone shows one panel at a time: the Search screen's open pages bring the thread tab back with the page's state kept. */
             const showThreadAgain = () =>
               Effect.gen(function* () {
                 yield* activatePanel(threadPanel.id)

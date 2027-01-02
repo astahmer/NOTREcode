@@ -13,8 +13,8 @@ export const aiAccountsBuiltin = {
   // What a person decides: which models a provider's accounts may run (`cli.<kind>.only`) changes what every account of
   // it offers and what a turn may run there, and a person is the one asked about it.
   personSettings: ['enabled', 'cli', 'maximumReadingAgeMs'],
-  // What the status bar, the limit card and the quota ring draw, as values: one `config.values` for the page.
-  pageSettings: ['agents', 'limitCard', 'quotaRing', 'statusBar', 'statusBarOff', 'usageHidden'],
+  // What the status bar draws, as values: one `config.values` for the page.
+  pageSettings: ['agents', 'statusBar', 'statusBarOff', 'usageHidden'],
   personAsks: {
     cli: 'Ask for it with accounts.models.allow: the provider, the models before and after, and which accounts follow the change are on a card, and the person answers there.',
   },

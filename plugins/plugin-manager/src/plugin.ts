@@ -154,7 +154,6 @@ import {
   sharingStatusItem,
   updatePanel,
   whatsNewPanel,
-  zenModeSettingsSection,
 } from './ui-metadata.ts'
 import { makeWhatsNew } from './whats-new.ts'
 
@@ -1397,7 +1396,6 @@ export const makePluginManagerPlugin = (options: {
           pluginsSettingsSection,
           setupSettingsSection,
           sharingSettingsSection,
-          zenModeSettingsSection,
           discoverPanel,
           customizePanel,
           customizePluginsTab,

@@ -57,7 +57,7 @@ describe('webmcp: the tools a page registers follow the plugin generations that 
           /** `getTools()` in this page: the set the bridge registered, as an in-browser agent reads it. */
           const registered = pageTools(page)
 
-          // The documented way a person pairs: the button in the drawer, then the id it shows.
+          // The documented way a person pairs: the button in the App group, then the id it shows.
           const first = yield* pairedTools(page, desktop)
           // A `page.tools` request is the `List` dispatch the page answers by syncing its registry, so every read below
           // runs after one.

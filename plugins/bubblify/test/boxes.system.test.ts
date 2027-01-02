@@ -10,7 +10,7 @@ import { Effect, FileSystem, Path, Schema } from 'effect'
  * over it, and the order is the layout's, so a saved layout brings it back after it was cleared (VP26); the rail keeps its
  * foot in a short window and the second column is as wide as the rail, right of it (VP8). On a phone: the chip and the
  * pairing strip start on the header title's left edge, as iOS Mail, Linear and Slack start their bar (VP22; red-first, the
- * bubble started at 4 and the glyph at 8 against a title at 16); the More sheet opens on its top whatever scroll it was
+ * bubble started at 4 and the glyph at 8 against a title at 16); the Search screen opens on its top whatever scroll it was
  * left on (VP23); targets are 44 px and the lit bubble's pill is a bar.
  *
  * Evidence: `plugins/bubblify/artifacts/project-apps-*`, refreshed with `NOTRECODE_SCREENSHOTS=1`.
@@ -137,7 +137,7 @@ const barSitsOnTheGutter = (page: Page, screen: string) =>
     assert.isAtLeast(Math.round((yield* boxOf(page, '[data-scope-chip]')).height), 44, `${screen}: the chip is a 44 px target`)
   })
 
-const sheetTop = (page: Page) => Effect.promise(() => page.locator('#sidebar').evaluate(node => Math.round(node.scrollTop)))
+const sheetTop = (page: Page) => Effect.promise(() => page.locator('#search-screen').evaluate(node => Math.round(node.scrollTop)))
 
 /** Opened with `opener`, scrolled to its end, closed and opened again, the sheet is on its top. */
 const sheetOpensOnItsTop = (page: Page, opener: string, bubble: string) =>
@@ -148,7 +148,7 @@ const sheetOpensOnItsTop = (page: Page, opener: string, bubble: string) =>
     yield* Effect.promise(() =>
       page.waitForFunction(
         () => {
-          const sheet = document.querySelector('#sidebar')
+          const sheet = document.querySelector('#search-screen')
           sheet?.scrollTo({ top: sheet.scrollHeight })
           return sheet !== null && sheet.scrollTop > 0
         },
@@ -156,8 +156,8 @@ const sheetOpensOnItsTop = (page: Page, opener: string, bubble: string) =>
         { timeout: 10_000 },
       ),
     )
-    yield* click(page, '#sidebar button[aria-label="Close"]')
-    yield* seeAttached(page, '[data-sidebar="closed"]')
+    yield* click(page, '#phone-nav-search')
+    yield* seeAttached(page, 'body:not(:has(#search-screen))')
     yield* click(page, opener)
     yield* seeVisible(page, bubble)
     assert.strictEqual(yield* sheetTop(page), 0, `opened from ${opener}: on its top`)
@@ -195,17 +195,17 @@ describe('web: the boxes of the project bubbles and apps', () => {
           yield* Effect.promise(() => small.locator('#thread-title', { hasText: title }).first().waitFor({ timeout: 20_000 }))
           yield* barSitsOnTheGutter(small, 'open thread, All')
 
-          const bubble = `#sidebar [data-project-bubble="${project}"]`
+          const bubble = `#search-screen [data-project-bubble="${project}"]`
           yield* sheetOpensOnItsTop(small, '[data-scope-chip]', bubble)
-          const pill = yield* boxOf(small, '#sidebar [data-bubblify="row"] [data-part="pill"]')
+          const pill = yield* boxOf(small, '#search-screen [data-bubblify="row"] [data-part="pill"]')
           assert.deepStrictEqual([Math.round(pill.width), Math.round(pill.height)], [18, 3], 'the lit bubble’s pill is an 18 × 3 bar, not a dot')
-          yield* click(small, '#sidebar button[aria-label="Close"]')
-          yield* seeAttached(small, '[data-sidebar="closed"]')
-          yield* sheetOpensOnItsTop(small, '#open-sidebar', bubble)
+          yield* click(small, '#phone-nav-search')
+          yield* seeAttached(small, 'body:not(:has(#search-screen))')
+          yield* sheetOpensOnItsTop(small, '#phone-nav-search', bubble)
 
           yield* click(small, bubble)
           yield* seeVisible(small, `[data-scope-chip="${project}"]`, 20_000)
-          yield* seeAttached(small, '[data-sidebar="closed"]')
+          yield* seeAttached(small, 'body:not(:has(#search-screen))')
           yield* barSitsOnTheGutter(small, 'open thread, project scoped')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),

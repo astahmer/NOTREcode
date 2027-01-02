@@ -16,6 +16,10 @@ const ListDisplaySetting = Schema.Struct({
     description:
       'Draw the project’s picture at 36 px beside a two-line row and put the thread’s state under its title; `phone` does so on phones only. Does nothing while Compact rows is on. Default false.',
   }),
+  stateLine: Schema.optionalKey(Schema.Union([Schema.Boolean, Schema.Literal('phone')])).annotate({
+    description:
+      'A top row puts its state in words under its title, beside a 28 px project picture, instead of the state glyph before the title; `phone` does so on phones only. Large project picture wins over it. Default `phone`.',
+  }),
   quietHead: Schema.optionalKey(Schema.Boolean).annotate({
     description:
       'On a phone, draw a quiet head: the title, the sort row and the toolbar’s slot items, with the search, Add project, Select and Archived in the saved views menu; state groups drop their headings, the needs-you rows sit on a tinted band and each row shows its state as a shape before its second line. A wide window is unchanged. Default false.',

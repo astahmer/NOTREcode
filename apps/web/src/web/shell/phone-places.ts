@@ -6,7 +6,7 @@ import { Option, Schema } from 'effect'
  * The page reads the setting live and resolves it into what it draws without knowing a plugin's kind beyond its id.
  */
 
-/** One place of the bar: `new`, `search`, `more`, `inbox` (the notifications), or any panel kind id. */
+/** One place of the bar: `new`, `search`, `inbox` (the notifications), or any panel kind id. */
 const PhonePlace = Schema.String.check(Schema.isMinLength(1))
 
 /** The tones a bar's declared count may draw: the panel badge's three, plus full red `attention` for a count that needs you. */
@@ -33,7 +33,7 @@ export type PhoneBar = typeof PhoneBar.Type
 /** `web.phoneBar` decoded; absent or invalid is `None` (the declared bar). */
 export const decodePhoneBar = (value: unknown): Option.Option<PhoneBar> => Schema.decodeUnknownOption(PhoneBar)(value)
 
-type PhonePlaceType = 'new' | 'search' | 'more' | 'inbox' | 'panel'
+type PhonePlaceType = 'new' | 'search' | 'inbox' | 'panel'
 
 /** One place as the bar draws it: its setting word, what it opens, its DOM id, badge and current kinds. */
 export interface PhonePlaceView {
@@ -76,7 +76,6 @@ const viewOf = (
   }
   if (word === 'new') return options.guest ? undefined : { ...extra, type: 'new', panel: undefined, id: 'phone-nav-new' }
   if (word === 'search') return { ...extra, type: 'search', panel: undefined, id: 'phone-nav-search' }
-  if (word === 'more') return { ...extra, type: 'more', panel: undefined, id: 'open-sidebar' }
   if (word === 'inbox') {
     const inboxKind = options.inbox
     if (inboxKind === undefined || options.guest || !options.known(inboxKind)) return undefined
@@ -86,8 +85,7 @@ const viewOf = (
   return { ...extra, badge: extra.badge ?? word, type: 'panel', panel: word, id: `phone-nav-${word}` }
 }
 
-const dedupeKey = (view: PhonePlaceView): string =>
-  view.type === 'new' || view.type === 'search' || view.type === 'more' ? `builtin:${view.place}` : `panel:${view.panel ?? ''}`
+const dedupeKey = (view: PhonePlaceView): string => (view.type === 'new' || view.type === 'search' ? `builtin:${view.place}` : `panel:${view.panel ?? ''}`)
 
 /**
  * The bar's places as the view draws them: a configured bar's places in order (unknown kinds left out, `inbox` as the

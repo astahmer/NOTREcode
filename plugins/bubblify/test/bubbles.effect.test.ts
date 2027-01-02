@@ -261,7 +261,7 @@ describe('the project bubbles', () => {
 
   it.effect('VP23: a project chosen in the phone sheet closes it; the rail and the long press do not', () =>
     Effect.gen(function* () {
-      const close = IslandEvents.RunCommand({ command: 'menu.close', input: {} })
+      const close = IslandEvents.RunCommand({ command: 'palette.close', input: {} })
       const sheet = yield* mounted({ layout: true, draft: app.path, compact: false })
       sheet.resolve(WriteScope, Component.noop)
       sheet.click(bubble(lib.path))
@@ -323,7 +323,7 @@ describe('the project bubbles', () => {
 
   it.effect('in the phone sheet a bubble press closes the sheet and opens no panel', () =>
     Effect.gen(function* () {
-      const close = IslandEvents.RunCommand({ command: 'menu.close', input: {} })
+      const close = IslandEvents.RunCommand({ command: 'palette.close', input: {} })
       const sheet = yield* mounted({ layout: true, draft: app.path, compact: false })
       sheet.resolve(WriteScope, Component.noop)
       sheet.click(bubble(lib.path)).emitted(close)

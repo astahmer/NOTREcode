@@ -21,7 +21,8 @@ import type { ShellBodyRequirements } from './shell-layout.ts'
  * The phone's Search screen (`web.searchOpensIn: 'screen'`): one screen in the work area above the phone's bar, as
  * Slack's and Linear's search screens put the field under the thumb and leave the bar reachable. With an empty field it
  * shows the rail's views as tiles, drawn by docklayout's own `phone-more` part, in one scrolling list, with category
- * chips by the field that follow the scroll and scroll their group to the top when tapped; a typed field hands over to
+ * chips by the field that follow the scroll and scroll their group to the top when tapped, and last the app's own rows
+ * (Settings, theme, pairing) and the status items, which the phone draws nowhere else; a typed field hands over to
  * the existing palette body (`screen: true`), which replaces the tiles with its results. For one hand, those grow up
  * from the field: the best one is a large card right over the scope chips. Its own chunk, loaded on the first open like
  * the palette body.
@@ -215,6 +216,9 @@ const SearchScreenDef = Html.component({
   model: SearchScreenModel,
   message: SearchScreenMessage,
   events: SearchScreenEvents,
+  // The shell draws both: the project bubbles over the tiles (`shell.rail-projects`), the app's own rows and the status
+  // items under the last group (`shell.rail-foot`, the status bar).
+  slots: ['projects', 'app'],
 })
 
 const sameGroups = (left: ReadonlyArray<string>, right: ReadonlyArray<string>) =>
@@ -222,7 +226,7 @@ const sameGroups = (left: ReadonlyArray<string>, right: ReadonlyArray<string>) =
 
 /**
  * Builds the lazy Search screen over the shell's own layout view: the tiles are docklayout's `phone-more` part, drawn
- * with the same kinds and titles the phone's More sheet uses, and the palette body is the palette's own child.
+ * with the panels' kinds and titles, and the palette body is the palette's own child.
  */
 export const makeSearchScreen = (inputs: { readonly layoutView: ReturnType<typeof makeLayoutView<ShellBodyRequirements>> }) =>
   SearchScreenDef.make({
@@ -268,6 +272,7 @@ export const makeSearchScreen = (inputs: { readonly layoutView: ReturnType<typeo
               ),
             )
             .children(
+              h.slots.projects,
               inputs.layoutView(h, props.panels, {
                 part: 'phone-more',
                 wrap: message => SearchScreenMessage.LayoutMessage({ message }),
@@ -280,6 +285,7 @@ export const makeSearchScreen = (inputs: { readonly layoutView: ReturnType<typeo
                 newTab: props.newTab,
                 focusedThreadId: props.focusedThreadId,
               }),
+              h.slots.app,
             ),
           chips.length > 0 &&
             h.div

@@ -1446,7 +1446,8 @@ const styles = {
   }),
   notice: css.class({ margin: 0, color: 'fg-subtle', fontSize: 'xs', textAlign: 'center' }),
   // ChatGPT's and Claude's model line under an answer: one quiet line, aligned with the prose it describes.
-  receipt: css.class({ margin: 0, color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
+  // A phone draws the receipt under the thread's title instead (`thread-panel-part.ts`).
+  receipt: css.class({ margin: 0, color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums', phoneLayout: { display: 'none' } }),
   // DSH's process list (ReasoningRow, ToolRow; owner round 52): a turn's Thought, tool and group rows are one tight list
   // of 24 px lines 2 px apart (a 26 px pitch, DSH's "›_ Bash · Check stuck process 2s") on every width; prose keeps the
   // timeline's own gap from them.

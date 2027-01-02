@@ -324,13 +324,11 @@ describe('rail round 31', () => {
           yield* seeVisible(page, `${tile}[data-tip^="Insights"]`, 10_000)
           yield* paths.shoot(page, 'rail-r31/desktop-05-folder-icon.png')
           yield* Effect.promise(() => page.setViewportSize({ width: 390, height: 844 }))
-          // A phone draws no rail: its sheet lists the folder with its icon and name.
-          yield* seeVisible(page, '#open-sidebar', 30_000)
-          yield* Effect.promise(() => page.locator('#open-sidebar').click())
-          yield* seeAttached(page, '[data-sidebar="open"]')
-          yield* seeVisible(page, '#sidebar [data-wb-rail-section-head] [data-wb-folder-glyph="book"]', 30_000)
-          yield* Effect.promise(() => page.locator('#sidebar [data-wb-rail-section-head]').click())
-          yield* paths.shoot(page, 'rail-r31/phone-02-sheet-folder-icon.png')
+          // A phone draws no rail: its Search screen lists the rail's views as its Pinned tiles.
+          yield* seeVisible(page, '#phone-nav-search', 30_000)
+          yield* Effect.promise(() => page.locator('#phone-nav-search').click())
+          yield* seeVisible(page, '#search-screen [data-wb-tile-group="pinned"] [data-wb-tile]', 30_000)
+          yield* paths.shoot(page, 'rail-r31/phone-02-search-pinned.png')
           yield* pressKey(page, 'Escape')
           yield* Effect.promise(() => page.setViewportSize({ width: 1280, height: 800 }))
 
@@ -355,7 +353,7 @@ describe('rail round 31', () => {
           yield* seeVisible(page, '[data-wb-rail-top-zone="left"] [data-ui-item="core:theme"]', 10_000)
           yield* paths.shoot(page, 'rail-r31/desktop-06-rail-sections.png')
           yield* Effect.promise(() => page.setViewportSize({ width: 390, height: 844 }))
-          yield* Effect.promise(() => page.locator('#open-sidebar').click())
+          yield* Effect.promise(() => page.locator('#phone-nav-search').click())
           yield* seeVisible(page, '[data-ui-region="shell.rail-foot"] [data-ui-item="core:theme"]', 10_000)
           yield* paths.shoot(page, 'rail-r31/phone-03-menu-keeps-launchers.png')
 

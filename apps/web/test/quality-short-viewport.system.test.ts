@@ -101,8 +101,8 @@ const timelineBox = (page: Page) =>
     }),
   )
 
-const drawer = (page: Page) => Effect.promise(() => page.locator('[data-sidebar="open"]').waitFor({ timeout: 5_000 }))
-const drawerShut = (page: Page) => Effect.promise(() => page.locator('[data-sidebar="closed"]').waitFor({ timeout: 5_000 }))
+const searchOpen = (page: Page) => Effect.promise(() => page.locator('#search-screen').waitFor({ timeout: 5_000 }))
+const searchShut = (page: Page) => Effect.promise(() => page.locator('body:not(:has(#search-screen))').waitFor({ timeout: 5_000 }))
 
 describe('a short viewport', () => {
   // One dev server and one Chromium for both cases.
@@ -201,26 +201,26 @@ describe('a short viewport', () => {
 
     /**
      * The short-viewport quality session's finding 2: a resize that stays inside the phone widths (390 × 844 →
-     * 390 × 480) drops the phone layout — `[data-wb-root][data-phone]` and `#sidebar` go away, `#open-sidebar` toggles
-     * a `data-sidebar` nothing draws, and the page's own keys (Escape, ⌘K) stop answering, because the layout's
+     * 390 × 480) drops the phone layout — `[data-wb-root][data-phone]` and `#search-screen` go away, `#phone-nav-search` opens
+     * a Search screen nothing draws, and the page's own keys (Escape, ⌘K) stop answering, because the layout's
      * `resize` subscription re-emits the phone flag it closed over at boot (`plugins/docklayout/src/ui/update.ts`, the
      * `docklayout-viewport` subscription) instead of reading the media query again. Skipped, not deleted: it is the
      * failing-first test for that fix, and it un-skips with it.
      */
     it.effect.skip(
-      'keeps the phone drawer and the page keys after a resize that stays inside 390 px',
+      'keeps the phone Search screen and the page keys after a resize that stays inside 390 px',
       () =>
         Effect.gen(function* () {
           const { open } = yield* DevSession
           const page = yield* open(phoneLight)
           yield* ready(page)
           yield* resizeTo(page, short)
-          yield* Effect.promise(() => page.locator('#open-sidebar').first().click())
-          yield* drawer(page)
+          yield* Effect.promise(() => page.locator('#phone-nav-search').first().click())
+          yield* searchOpen(page)
           yield* pressKey(page, 'Escape')
-          yield* drawerShut(page)
-          assert.strictEqual(yield* focusedId(page), 'open-sidebar', 'Escape hands focus back to the drawer button')
-          assert.deepStrictEqual(yield* Effect.promise(() => page.evaluate(() => document.querySelectorAll('#sidebar').length)), 1, 'the drawer is still drawn')
+          yield* searchShut(page)
+          assert.strictEqual(yield* focusedId(page), 'phone-nav-search', 'Escape hands focus back to the Search button')
+          assert.deepStrictEqual(yield* Effect.promise(() => page.evaluate(() => document.querySelectorAll('#phone-nav').length)), 1, 'the bar is still drawn')
           yield* Effect.promise(() => page.close())
         }).pipe(Effect.scoped),
       60_000,

@@ -60,7 +60,7 @@ describe('Account cards above a wrapped status bar', () => {
           ] as const) {
             const page = yield* open(viewport)
             yield* Effect.promise(async () => {
-              if (viewport.touch) await page.locator('#open-sidebar').first().tap()
+              if (viewport.touch) await page.locator('#phone-nav-search').first().tap()
               await page.locator('[data-account-chip="codex-spent"]').first().scrollIntoViewIfNeeded()
               const chip = page.locator('[data-account-chip="claude-work"]').first()
               if (viewport.touch) await chip.tap()

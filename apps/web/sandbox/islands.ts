@@ -966,18 +966,6 @@ const drawn = {
           })
           return
         }
-        if (scene.startsWith('plugin-manager-zen-mode')) {
-          const zen = yield* loading(() => import('@notrecode/plugin-manager/ui/zen-mode'))
-          yield* mountIsland({
-            component: zen.default.component,
-            events: zen.default.events,
-            props: {},
-            element,
-            layer: kernelLayer(client),
-            onEvent: () => {},
-          })
-          return
-        }
         if (scene.startsWith('plugin-manager-share')) {
           const share = yield* loading(() => import('@notrecode/plugin-manager/ui/share-entry'))
           // Like the invitations Share: the sheet opens over the page, at the phone's foot.

@@ -64,7 +64,7 @@ type SheetKind = typeof SheetKind.Type
 const PhoneBarItem = Schema.Literals(['files', 'outline', 'previous', 'next', 'definition', 'references', 'review'])
 type PhoneBarItem = typeof PhoneBarItem.Type
 const PhoneBar = Schema.Array(PhoneBarItem).check(Schema.isMinLength(1), Schema.isMaxLength(6))
-const defaultPhoneBar: ReadonlyArray<PhoneBarItem> = ['files', 'previous', 'next', 'definition', 'references']
+const defaultPhoneBar: ReadonlyArray<PhoneBarItem> = ['files', 'outline', 'previous', 'next', 'review']
 /** The row height the phone head passes to the code view: code and diff rows read at one height. */
 const phoneRowHeight = 24
 
@@ -696,10 +696,10 @@ const readPhoneOptions = Effect.gen(function* () {
       const value = (key: string) => read.settings.find(setting => setting.key === `code-viewer.${key}`)?.value
       return {
         phoneBar: Option.getOrElse(Schema.decodeUnknownOption(PhoneBar)(value('phoneBar')), () => defaultPhoneBar),
-        phoneTapCard: value('phoneTapCard') === true,
+        phoneTapCard: value('phoneTapCard') !== false,
       }
     }),
-    Effect.orElseSucceed(() => ({ phoneBar: defaultPhoneBar, phoneTapCard: false })),
+    Effect.orElseSucceed(() => ({ phoneBar: defaultPhoneBar, phoneTapCard: true })),
   )
 })
 
@@ -1548,7 +1548,7 @@ export const CodeViewerNoDeps = ViewerDef.make({
       trustError: '',
       highlightMax: defaultHighlightMax,
       phoneBar: defaultPhoneBar,
-      phoneTapCard: false,
+      phoneTapCard: true,
       hintSeen: false,
       comment: null,
     }).run(

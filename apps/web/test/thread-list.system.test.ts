@@ -31,7 +31,7 @@ const seeIsland = (page: Page) =>
 describe('the thread list island', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'draws its rows on a wide page and on a phone, and the More sheet from the shell own titles',
+      'draws its rows on a wide page and on a phone, and the Search screen from the shell own titles',
       () =>
         Effect.gen(function* () {
           const { paths, open, pageErrors } = yield* openLiveSession(JSON.stringify([{ text: ['Done.'] }]))
@@ -52,28 +52,29 @@ describe('the thread list island', () => {
           yield* openThreads(page, phone)
           yield* seeIsland(page)
           yield* paths.shoot(page, 'thread-list-island-light-phone.png')
-          // Back on a wide page the thread is the one shown again, which is what the More sheet below lists.
+          // Back on a wide page the thread is the one shown again, which is what the Search screen below lists.
           yield* Effect.promise(() => page.setViewportSize({ width: desktop.width, height: desktop.height }))
           yield* Effect.promise(() => page.locator('[data-wb-root][data-phone]').waitFor({ state: 'detached', timeout: 0 }))
 
-          // The titles the shell keeps for itself: a phone's More sheet lists the open thread by the shell's own title,
+          // The titles the shell keeps for itself: a phone's Search screen lists the open thread by the shell's own title,
           // because that page used to live in the list's Foldkit Model.
           yield* Effect.promise(() => page.setViewportSize({ width: phone.width, height: phone.height }))
           yield* Effect.promise(() => page.locator('[data-wb-root][data-phone]').waitFor({ timeout: 0 }))
           // A lone open page is not listed: Settings as a second page (a wide screen's Ctrl-click) brings the list up.
           yield* Effect.promise(async () => {
-            await page.locator('#open-sidebar').click()
-            await page.locator('[data-sidebar="open"]').waitFor({ timeout: 0 })
-            await page.locator('#sidebar #open-settings').click({ modifiers: ['ControlOrMeta'] })
-            await page.locator('[data-sidebar="closed"]').waitFor({ timeout: 0 })
-            await page.locator('#open-sidebar').click()
-            await page.locator('[data-sidebar="open"]').waitFor({ timeout: 0 })
+            await page.locator('#phone-nav-search').click()
+            await page.locator('#search-screen').waitFor({ timeout: 0 })
+            await page.locator('#search-screen #open-settings').click({ modifiers: ['ControlOrMeta'] })
+            await page.locator('body:not(:has(#search-screen))').waitFor({ timeout: 0 })
+            await page.locator('#phone-nav-search').click()
+            await page.locator('#search-screen').waitFor({ timeout: 0 })
+            await page.locator('#search-screen [data-wb-open-fold]:not([open]) > summary').click()
           })
-          const openRow = page.locator('#sidebar [data-wb-tab-list-item]', { hasText: title })
+          const openRow = page.locator('#search-screen [data-wb-tab-list-item]', { hasText: title })
           yield* Effect.promise(() => openRow.first().waitFor({ state: 'visible', timeout: 0 }))
           // One row for the one thread: the shell read its title itself, since that page left the list's Foldkit Model.
-          assert.strictEqual(yield* Effect.promise(() => openRow.count()), 1, 'the More sheet lists the one thread')
-          yield* paths.shoot(page, 'thread-list-island-phone-more.png')
+          assert.strictEqual(yield* Effect.promise(() => openRow.count()), 1, 'the open pages list the one thread')
+          yield* paths.shoot(page, 'thread-list-island-phone-search.png')
 
           yield* Effect.promise(() => page.close())
           assert.deepStrictEqual(pageErrors, [], 'no page errors')

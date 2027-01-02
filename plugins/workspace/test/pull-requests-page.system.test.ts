@@ -135,7 +135,7 @@ describe('web: pull requests in one tap on a phone', () => {
           yield* fs.writeFileString(signedIn, '')
           yield* Effect.promise(() => setup.getByRole('button', { name: 'Retry' }).tap())
           yield* seeVisible(first, row(148))
-          assert.deepStrictEqual(yield* barFits(first, 390), ['Threads', 'Inbox', 'PRs', 'Search', 'More'])
+          assert.deepStrictEqual(yield* barFits(first, 390), ['Threads', 'Inbox', 'Projects', 'PRs', 'Search'])
           yield* shoot(first, 'phone-light')
 
           // Each row is two targets a thumb can press, and the link goes to the pull request.
@@ -274,10 +274,10 @@ describe('web: pull requests in one tap on a phone', () => {
             }),
           )
           assert.isTrue(longest !== null && longest.text.endsWith('Dec 17, 2025') && longest.age <= longest.button, JSON.stringify(longest))
-          // Usage, out of the bar, is one row of More: a full target, on screen without scrolling.
-          yield* Effect.promise(() => narrow.locator('#open-sidebar').tap())
-          yield* seeVisible(narrow, '[data-sidebar="open"]')
-          const usage = yield* Effect.promise(() => narrow.locator('#sidebar [data-wb-rail-row]:visible', { hasText: 'Usage' }).boundingBox())
+          // Usage, out of the bar, is one tile of Search: a full target, on screen without scrolling.
+          yield* Effect.promise(() => narrow.locator('#phone-nav-search').tap())
+          yield* seeVisible(narrow, '#search-screen')
+          const usage = yield* Effect.promise(() => narrow.locator('#search-screen [data-wb-tile]:visible', { hasText: 'Usage' }).first().boundingBox())
           assert.isTrue(usage !== null && usage.height >= 44 && usage.y >= 0 && usage.y + usage.height <= 844, JSON.stringify(usage))
           yield* Effect.promise(() => narrow.close())
           yield* session.invoke('config.set', { key: 'web.regions', value: { 'shell.phone-bar': { shown: ['usage'] } } })
@@ -285,7 +285,7 @@ describe('web: pull requests in one tap on a phone', () => {
           yield* ready(added)
           yield* Effect.promise(() => added.locator(place).tap())
           yield* seeVisible(added, row(148))
-          assert.deepStrictEqual(yield* barFits(added, 360), ['Threads', 'Inbox', 'PRs', 'Usage', 'Search', 'More'])
+          assert.deepStrictEqual(yield* barFits(added, 360), ['Threads', 'Inbox', 'Projects', 'PRs', 'Usage', 'Search'])
           yield* shoot(added, 'phone-360-light-usage-added')
           // And the new place itself hides the same way.
           yield* session.invoke('config.set', { key: 'web.regions', value: { 'shell.phone-bar': { hidden: ['pull-requests'] } } })
@@ -295,7 +295,7 @@ describe('web: pull requests in one tap on a phone', () => {
           yield* Effect.promise(() => added.close())
           const four = yield* session.openAt(phone('dark'), '/?view=pull-requests')
           yield* seeVisible(four, row(148))
-          assert.deepStrictEqual(yield* barFits(four, 390), ['Threads', 'Inbox', 'Search', 'More'])
+          assert.deepStrictEqual(yield* barFits(four, 390), ['Threads', 'Inbox', 'Projects', 'Search'])
           yield* shoot(four, 'phone-dark-before')
           yield* Effect.promise(() => four.close())
 

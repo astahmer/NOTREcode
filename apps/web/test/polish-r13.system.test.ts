@@ -124,7 +124,7 @@ describe('web: R13-N polish', () => {
       240_000,
     )
 
-    // A crowded phone switcher's whole tabs: a phone draws no switcher now; its open panels are rows on the More sheet (`phone-nav.system.test.ts`).
+    // A crowded phone switcher's whole tabs: a phone draws no switcher now; its open panels are rows in the Search screen's open pages (`phone-nav.system.test.ts`).
 
     it.effect(
       'the first-run card: the composer comes first in Tab order, and the card folds to one line once a thread exists',

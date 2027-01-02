@@ -11,10 +11,11 @@ const CodeViewerOptions = Schema.Struct({
   }),
   phoneBar: Schema.optionalKey(Schema.Array(PhoneBarItem).check(Schema.isMinLength(1), Schema.isMaxLength(6))).annotate({
     description:
-      'The keys along the viewer’s bottom bar on a phone, in order: files, outline, previous, next, definition, references or review (1 to 6). Default files, previous, next, definition, references.',
+      'The keys along the viewer’s bottom bar on a phone, in order: files, outline, previous, next, definition, references or review (1 to 6). Default files, outline, previous, next, review.',
   }),
   phoneTapCard: Schema.optionalKey(Schema.Boolean).annotate({
-    description: 'A tap on a name in the code on a phone opens its definition and references card. Default false.',
+    description: 'A tap on a name in the code on a phone opens its definition and references card. Default true.',
+    default: true,
   }),
 })
 

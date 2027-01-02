@@ -64,16 +64,16 @@ describe('slot tree', () => {
     assert.strictEqual(move(3, 'x'), 3)
   })
 
-  it('leaves out the regions only the shell fills (drawer, scrim, notices) unless they hold the selection or a plugin item', () => {
+  it('leaves out the regions only the shell fills (notices, the empty work area) unless they hold the selection or a plugin item', () => {
     const page: SlotTree = [
-      { id: 0, regionId: 'shell.drawer', itemId: 'core:drawer', parent: null },
-      { id: 1, regionId: 'shell.scrim', itemId: 'core:scrim', parent: null },
+      { id: 0, regionId: 'shell.notices', itemId: 'core:connection', parent: null },
+      { id: 1, regionId: 'shell.empty-main', itemId: 'core:new-thread', parent: null },
       { id: 2, regionId: 'shell.main', itemId: 'core:thread', parent: null },
       { id: 3, regionId: 'thread.composer.dock', itemId: 'goals.row', parent: 2 },
       { id: 4, regionId: 'thread.notices', itemId: 'core:notices', parent: 2 },
     ]
     const regions = (selected: number) => [...new Set(SlotTrees.withoutShell({ tree: page, selected }).map(node => node.regionId))]
     assert.deepStrictEqual(regions(3), ['shell.main', 'thread.composer.dock'], 'core:thread stays: it holds a plugin item')
-    assert.deepStrictEqual(regions(1), ['shell.scrim', 'shell.main', 'thread.composer.dock'], 'the picked shell item stays')
+    assert.deepStrictEqual(regions(1), ['shell.empty-main', 'shell.main', 'thread.composer.dock'], 'the picked shell item stays')
   })
 })

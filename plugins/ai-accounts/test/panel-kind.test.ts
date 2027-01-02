@@ -66,7 +66,7 @@ describe('AI accounts panel kind', () => {
         return decoded._tag === 'Some' ? [`${decoded.value._tag} ${decoded.value.id}`] : []
       })
       assert.includeMembers(reached, defined)
-      assert.include(defined, 'SlotItem ai-accounts.limit-card')
+      assert.include(defined, 'SlotItem ai-accounts.status')
     }).pipe(Effect.scoped),
   )
 })

@@ -7,7 +7,7 @@ import { composerValue, devReady, fill, openMenu, platform, seeAttached, seeText
  * The composer and the phone drawer on WebKit (plans/17-verification-debt.md W2): Safari is the second engine a person
  * opens this app in, and the Chromium suite (`web.system.test.ts`) cannot say anything about it. Two rules the app owns
  * rather than the markup: Enter sends and Shift+Enter inserts a newline (`thread-view.ts`'s composer key handler, where
- * the browser's default must survive the app's own key), and the More sheet opens and closes by touch.
+ * the browser's default must survive the app's own key), and the Search screen opens and closes by touch.
  *
  * The dev session here is `dev-session.ts`'s, with WebKit in Chromium's place: the same scripted provider, the same
  * `--port 0 --home` child and the same ready line, so the page under test is the one `pnpm run dev` serves.
@@ -156,14 +156,14 @@ describe.skipIf(!webkitInstalled)('WebKit (skipped when missing: pnpm exec playw
             yield* seeAttached(page, '#run-state[data-state="completed"]')
 
             if (viewport.touch === true) {
-              // The phone's More sheet, opened with the caret out of the draft so the bar is there and pressable. It
-              // covers the screen, so its Close puts it away: no scrim is left to press.
-              yield* seeAttached(page, '[data-sidebar="closed"]')
+              // The phone's Search screen, opened with the caret out of the draft so the bar is there and pressable. It
+              // covers the page, so the bar's Search puts it away: no scrim is left to press.
+              yield* seeAttached(page, 'body:not(:has(#search-screen))')
               yield* openMenu(page, viewport)
-              yield* seeAttached(page, '[data-sidebar="open"]')
-              yield* Effect.promise(() => page.locator('#sidebar [data-wb-phone-more-sheet]').waitFor({ state: 'visible', timeout: 10_000 }))
-              yield* Effect.promise(() => page.locator('#sidebar [aria-label="Close"]').tap())
-              yield* seeAttached(page, '[data-sidebar="closed"]')
+              yield* seeAttached(page, '#search-screen')
+              yield* Effect.promise(() => page.locator('#search-screen [data-wb-phone-more-sheet]').waitFor({ state: 'visible', timeout: 10_000 }))
+              yield* Effect.promise(() => page.locator('#phone-nav-search').tap())
+              yield* seeAttached(page, 'body:not(:has(#search-screen))')
             }
           }
 

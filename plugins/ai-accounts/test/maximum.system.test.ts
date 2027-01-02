@@ -18,7 +18,7 @@ it.layer(platform, { excludeTestServices: true })(it => {
             yield* readLimits(session)
             yield* Effect.promise(async () => {
               await page.reload()
-              if (touch) await page.locator('#open-sidebar').first().click()
+              if (touch) await page.locator('#phone-nav-search').first().click()
               await page.locator('[data-account-chip="claude-work"]').click()
             })
             yield* seeText(page, '[data-account-card="claude-work"]', 'Up to 40%')

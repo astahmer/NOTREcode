@@ -35,8 +35,7 @@ per concept](PRINCIPLES.md#one-word-per-concept).
 | A turn asked to stop that has not ended yet                        | stopping                         | cancelling, interrupting (as a label)                      |
 | Ending a turn at once when it ran on past Stop                     | force stop                       | hard stop, kill the turn                                   |
 | A command an agent left running past its step                      | background command               | background process, detached job                           |
-| The preset that sets every plugin for a calm phone app             | Zen mode                         | `simple mode`; one panel alone                             |
-| One panel shown alone, its layout kept behind it                   | Focus panel                      | zen (that is the preset); `focus mode`                     |
+| One panel shown alone, its layout kept behind it                   | Focus panel                      | zen; `focus mode`                                          |
 | A panel whose content everyone in the thread changes               | shared panel                     | shared state, live panel, surface                          |
 | A look-only person's request to be let edit a thread               | ask to edit                      | request access, edit access                                |
 | The right to change a thread's shared panels, nothing else         | edit                             | write access, panel access                                 |

@@ -12,8 +12,8 @@ import { KnownProject, ScopeParts } from './parts.ts'
 
 /**
  * The phone's project chip (views-and-projects VP11, VP12; the M1 mockup): in the strip over the phone's shown panel
- * (`shell.phone-lead`), the scoped project's mini bubble and its name, or All's bubble and All, one 44 px target; a press opens the More
- * sheet (`page.menu.toggle`), where the bubbles' row changes it. A wide page draws none (its rail has the bubbles), and it draws
+ * (`shell.phone-lead`), the scoped project's mini bubble and its name, or All's bubble and All, one 44 px target; a press opens the
+ * Search screen (`page.palette.open`), whose bubbles' row over the tiles changes it. A wide page draws none (its rail has the bubbles), and it draws
  * nothing while the page scopes no project. A project with a picture draws it in the mini bubble (VP17), its initials once
  * the picture fails to load.
  */
@@ -78,7 +78,7 @@ const styles = {
     _hover: { backgroundColor: 'bg-hover' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
     // The plate sits 12 px in so its 24 px bubble, 4 px inside it, starts on the 16 px gutter the thread header, the lists and the
-    // More sheet start on (VP22).
+    // Search screen start on (VP22).
     phone: { display: 'inline-flex', marginLeft: 1.5 },
   }),
   bubble: css.class({
@@ -109,7 +109,7 @@ export const ChipNoDeps = ChipDef.make({
     BrokeImage: ($, { path }) => ($.model.broken.includes(path) ? $.evolve({}) : $.evolve({ broken: [...$.model.broken, path] })),
     ProjectsFailed: $ => $.evolve({}),
     ScopeChanged: ($, { project }) => $.evolve({ scoped: project }),
-    Pressed: $ => $.emit(IslandEvents.RunCommand({ command: 'menu.toggle', input: {} })),
+    Pressed: $ => $.emit(IslandEvents.RunCommand({ command: 'palette.open', input: {} })),
   },
   subscriptions: () => [Subscription.make('scope', scopedProject.changes.pipe(Stream.map(project => ChipMessage.ScopeChanged({ project: project ?? null }))))],
   view: (h, model) => {

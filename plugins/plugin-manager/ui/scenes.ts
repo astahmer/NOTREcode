@@ -18,8 +18,6 @@ import type { InstallationVersion, MarketEntry, PluginSummary, UpdateStatus } fr
  * Share on a solo home (`src/ui/share-entry.ts`, multiplayer M34): pressed open, listing what sharing turns on, on a desktop
  * and on a phone. A scene answers `sharing.status`.
  *
- * Settings › General › Zen mode (`src/ui/zen-mode.ts`): off on a desktop, on on a phone. A scene answers `presets.active`.
- *
  * Settings › People & sharing › Sharing (`src/ui/sharing-settings.ts`, multiplayer M36): a solo home with Turn on sharing,
  * on a desktop and on a phone. A scene answers `sharing.status`. M42 adds a team home offering Switch back to solo, and a
  * shared home listing what keeps it shared with the button disabled, each on a desktop and on a phone.
@@ -378,20 +376,6 @@ export default defineScenes({
       state: 'phone',
       viewport: 'phone',
       fixtures: [{ operation: 'sharing.status', reply: answered(solo) }],
-    },
-    {
-      id: 'plugin-manager-zen-mode-off',
-      label: 'Settings › Zen mode while it is off, with Enable zen mode',
-      state: 'populated',
-      viewport: 'desktop',
-      fixtures: [{ operation: 'presets.active', reply: answered([]) }],
-    },
-    {
-      id: 'plugin-manager-zen-mode-on-phone',
-      label: 'Settings › Zen mode while it is on, on a phone',
-      state: 'phone',
-      viewport: 'phone',
-      fixtures: [{ operation: 'presets.active', reply: answered(['zen']) }],
     },
     {
       id: 'plugin-manager-sharing-settings-populated',

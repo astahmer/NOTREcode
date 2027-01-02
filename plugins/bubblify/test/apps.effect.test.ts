@@ -219,7 +219,7 @@ describe('the phone’s project chip', () => {
       s.expect(chip).toHaveAttribute('data-scope-chip', lib.path)
       s.expect(Locator.attr('data-part', 'chip-name')).toHaveText('lib')
       s.expect(Locator.attr('data-part', 'chip-bubble')).toHaveText('LI')
-      s.click(chip).emitted(IslandEvents.RunCommand({ command: 'menu.toggle', input: {} }))
+      s.click(chip).emitted(IslandEvents.RunCommand({ command: 'palette.open', input: {} }))
       s.subscription('scope', ChipMessage.ScopeChanged({ project: '' }))
       // M1: All is a mini bubble and a name too, never a bare bubble.
       s.expect(Locator.attr('data-part', 'chip-bubble')).toExist()

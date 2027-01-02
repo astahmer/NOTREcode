@@ -190,7 +190,7 @@ const WebConfig = Schema.Struct({
   ),
   floatingPhoneLook: Schema.optionalKey(
     Schema.Boolean.annotate({
-      description: 'A phone gets a floating bar, bottom sheets and calmer rows; Quota shows provider colors. Zen mode keeps its own bar.',
+      description: 'A phone gets a floating bar, bottom sheets and calmer rows; Quota shows provider colors. A bar set in `web.phoneBar` keeps its own places.',
       default: false,
     }),
   ),

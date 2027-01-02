@@ -191,7 +191,7 @@ describe('the web command catalog', () => {
   it('reads a key the frame decides from the action that declares it, before the keys that always run', () => {
     const keys = WebCommands.keys(commands)
     const escape = keys.filter(binding => binding.keys === 'Escape').map(binding => binding.command)
-    assert.includeMembers(escape, [WebCommands.id('overlays.dismiss'), WebCommands.id('menu.toggle'), WebCommands.id('replay.close')])
+    assert.includeMembers(escape, [WebCommands.id('overlays.dismiss'), WebCommands.id('replay.close')])
     const modK = keys.filter(binding => binding.keys === 'Mod+K').map(binding => binding.command)
     assert.deepEqual(modK, [WebCommands.id('overlays.dismiss'), WebCommands.id('palette.open')], 'the closing ⌘K comes first')
     assert.strictEqual(WebCommands.key({ snapshot: frame(), keys: 'Mod+K', actions: commands })?.command, WebCommands.id('palette.open'))
@@ -237,10 +237,9 @@ describe('the web command catalog', () => {
       'layout.projects',
       'layout.apps',
       'layout.projectscope',
-      'menu.close',
-      'menu.toggle',
       'overlays.dismiss',
       // A row's actions (Mod+.): it opens the palette on them; each one's form still runs it.
+      'palette.close',
       'palette.forobject',
       'palette.open',
       'palette.pin',

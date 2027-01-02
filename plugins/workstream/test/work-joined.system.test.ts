@@ -194,7 +194,7 @@ describe('web: the joined Workstreams list', () => {
 
           const small = yield* open(phone)
           yield* openMenu(small, phone)
-          yield* Effect.promise(() => small.locator('#sidebar #open-workstreams').click())
+          yield* Effect.promise(() => small.locator('#search-screen #open-workstreams').click())
           yield* seeText(small, '[data-work-state="active"] [data-work-joined-row]', 'Refunds fail when an order has two payments')
           yield* seeText(small, '[data-work-state="to-do"] [data-work-joined-row]', 'Partial refunds')
           const heights = yield* Effect.promise(() =>

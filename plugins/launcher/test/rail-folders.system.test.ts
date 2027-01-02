@@ -127,18 +127,18 @@ describe('rail folders', () => {
           const { paths, open, pageErrors } = yield* openSession('[]', { artifacts: new URL('../artifacts', import.meta.url).pathname })
           const page = yield* open(phone)
           yield* seeAttached(page, '#connection[data-status="connected"]')
-          // A phone's views are on its More sheet.
-          yield* seeVisible(page, '#open-sidebar', 30_000)
-          yield* Effect.promise(() => page.locator('#open-sidebar').click())
-          const sheet = '#sidebar'
-          yield* seeVisible(page, `${sheet} [data-wb-rail-add-kind] >> nth=0`, 30_000)
+          // A phone's views are its Search screen's tiles.
+          yield* seeVisible(page, '#phone-nav-search', 30_000)
+          yield* Effect.promise(() => page.locator('#phone-nav-search').click())
+          const sheet = '#search-screen'
+          yield* seeVisible(page, `${sheet} [data-wb-tile] >> nth=0`, 30_000)
           const box = yield* Effect.promise(() => page.locator(sheet).boundingBox())
           assert.isNotNull(box)
           assert.strictEqual(Math.round(box?.width ?? 0), phone.width, 'full width')
-          assert.approximately((box?.y ?? 0) + (box?.height ?? 0), phone.height, 1, 'at the bottom')
+          const bar = yield* Effect.promise(() => page.locator('#phone-nav').boundingBox())
+          assert.approximately((box?.y ?? 0) + (box?.height ?? 0), bar?.y ?? 0, 1, 'down to the bottom bar')
           const rows = yield* Effect.promise(() =>
-            // The rows the bottom bar already holds (Threads, the inbox) are not drawn on the sheet.
-            page.locator(`${sheet} [role="menuitem"]:visible`).evaluateAll(items => items.map(item => item.getBoundingClientRect().height)),
+            page.locator(`${sheet} [data-wb-tile]:visible`).evaluateAll(items => items.map(item => item.getBoundingClientRect().height)),
           )
           assert.isAtLeast(Math.min(...rows), 44)
           yield* paths.shoot(page, 'rail-folders/phone-01-add.png')

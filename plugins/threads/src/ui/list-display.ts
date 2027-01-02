@@ -23,6 +23,7 @@ export const DisplayOption = Schema.Literals([
   'filterRow',
   'largeIcon',
   'quietHead',
+  'stateLine',
 ])
 export type DisplayOption = typeof DisplayOption.Type
 
@@ -45,6 +46,7 @@ const displayDefaults: ListDisplay = {
   filterRow: true,
   largeIcon: false,
   quietHead: false,
+  stateLine: false,
 }
 
 /**
@@ -66,13 +68,15 @@ export const DisplayChoice = Schema.Struct({
   filterRow: Schema.optionalKey(Schema.Boolean),
   largeIcon: Schema.optionalKey(Schema.Boolean),
   quietHead: Schema.optionalKey(Schema.Boolean),
+  stateLine: Schema.optionalKey(Schema.Boolean),
 })
 export type DisplayChoice = typeof DisplayChoice.Type
 
-/** What `threads.listDisplay` holds: a device's switches, and `'phone'` for a large icon on phones only. */
+/** What `threads.listDisplay` holds: a device's switches, and `'phone'` for a large icon or a state line on phones only. */
 export const InstallationDisplay = Schema.Struct({
   ...DisplayChoice.fields,
   largeIcon: Schema.optionalKey(Schema.Union([Schema.Boolean, Schema.Literal('phone')])),
+  stateLine: Schema.optionalKey(Schema.Union([Schema.Boolean, Schema.Literal('phone')])),
 })
 export type InstallationDisplay = typeof InstallationDisplay.Type
 
@@ -93,6 +97,8 @@ export const resolveListDisplay = (installation: InstallationDisplay, chosen: Di
   filterRow: chosen.filterRow ?? installation.filterRow ?? displayDefaults.filterRow,
   largeIcon: chosen.largeIcon ?? (installation.largeIcon === 'phone' ? phone : installation.largeIcon) ?? displayDefaults.largeIcon,
   quietHead: chosen.quietHead ?? installation.quietHead ?? displayDefaults.quietHead,
+  // A phone's row says its state in words under the title: the glyph alone was a dot to decode (owner 2026-12-30).
+  stateLine: chosen.stateLine ?? (installation.stateLine === 'phone' ? phone : installation.stateLine) ?? (phone || displayDefaults.stateLine),
 })
 
 /**

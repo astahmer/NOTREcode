@@ -2139,7 +2139,7 @@ describe('the quiet thread list on a phone', () => {
         Subscription.keyOf('facts', ['asks', 0]),
         ThreadListMessage.LoadedFacts({ facts: [{ ...fact('asks', false), state: 'waiting', waitingOn: 'fs.edit' }] }),
       )
-      s.subscription('list-display', ThreadListMessage.LoadedListDisplay({ display: { dense: false, quietHead: true } }))
+      s.subscription('list-display', ThreadListMessage.LoadedListDisplay({ display: { dense: false, quietHead: true, stateLine: false } }))
       const row = Locator.attr('data-thread', 'asks')
       s.expect(Locator.inside(row, Locator.attr('data-part', 'row-detail'))).toExist()
       s.expect(Locator.inside(row, Locator.attr('data-shape', 'waiting'))).toExist()

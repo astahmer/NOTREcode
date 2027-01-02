@@ -27,7 +27,7 @@ import { bootShell, commandMessages, shellRegistry, until } from './fixtures/she
 
 /**
  * Every region of the shell is a named slot whose built-in content is a core item (golden rule 1, VISION 1.30 and
- * 10.56): the drawer, the scrim, the notices, the empty work area, the rail's foot, the phone's lead control, the
+ * 10.56): the notices, the empty work area, the rail's foot, the phone's lead control, the
  * threads panel, the phone's landing list and the overlays are each resolved through `resolveSlot`, so a plugin reads
  * them as data (`ui.contributions`) and replaces or reorders any of them without a forked view.
  *
@@ -37,8 +37,6 @@ import { bootShell, commandMessages, shellRegistry, until } from './fixtures/she
 
 /** The regions, in the shell's own words: each region's built-in items, in the order they are drawn. */
 const regions = {
-  'shell.drawer': ['core:drawer'],
-  'shell.scrim': ['core:scrim'],
   'shell.notices': ['core:connection', 'core:webmcp', 'core:rail-undo', 'core:follow'],
   'shell.empty-main': ['core:new-thread'],
   'shell.rail-foot': ['core:install', 'core:theme', 'core:settings', 'core:connection'],
@@ -50,11 +48,11 @@ const regions = {
   'shell.rail-project-apps': [],
   // The bubblify plugin's chip (VP11) is the phone lead's only item; the shell has none of its own there.
   'shell.phone-lead': [],
-  // The page's one toast sits in the bar's row, above the bar itself: a phone reads a notice over a page whose drawer is
-  // closed, and a desktop draws it in the window's corner (`shell-toast.ts`).
+  // The page's one toast sits in the bar's row, above the bar itself: a phone reads a notice over its page,
+  // and a desktop draws it in the window's corner (`shell-toast.ts`).
   'shell.phone-nav': ['core:toast', 'core:phone-nav'],
   // The bar's own places; Settings is offered hidden, and the plugins' items stand between (`phone-bar.effect.test.ts`).
-  'shell.phone-bar': ['core:threads', 'core:inbox', 'core:search', 'core:settings'],
+  'shell.phone-bar': ['core:threads', 'core:inbox', 'core:projects', 'core:search', 'core:settings'],
   // The threads plugin's list is the landing's one item (its `ui-metadata.ts`); the shell has none of its own there.
   'shell.phone-landing': [],
   'shell.overlays': [
@@ -68,6 +66,7 @@ const regions = {
     'core:tips',
     'core:walkthrough',
     'core:first-visit',
+    'core:search-app',
   ],
   'shell.statusbar': ['core:status-row'],
 } as const
@@ -79,9 +78,9 @@ const railFootRanks = [200, 500, 600, 700]
 /** The bottom bar's own ranks: the toast is its first row and the bar itself the second (`coreRegionItems`). */
 const phoneNavRanks = [50, 100]
 /** The bar's places leave ranks free between Inbox and Search for the plugins' (Usage 400). */
-const phoneBarRanks = [100, 200, 900, 950]
+const phoneBarRanks = [100, 200, 300, 900, 950]
 /** The overlays rank 100 apart, except the walkthrough (750) that sits between the tips (700) and the first visit (800). */
-const overlayRanks = [100, 200, 300, 400, 410, 500, 600, 700, 750, 800]
+const overlayRanks = [100, 200, 300, 400, 410, 500, 600, 700, 750, 800, 900]
 /** The regions whose core items leave such gaps; every other one ranks its items 100 apart. */
 const gapRanks = new Map<string, ReadonlyArray<number>>([
   [ShellRegions.railFoot, railFootRanks],
@@ -100,7 +99,7 @@ const drawn = (root: Element) => [...root.querySelectorAll('[data-ui-region]')].
 
 /** The conformance every state of the shell answers: regions inside the app and the work area, items inside a region. */
 const conform = (root: Element) => {
-  const app = root.querySelector('[data-sidebar]')
+  const app = root.querySelector('[data-plugins]')
   const main = root.querySelector('main#thread-view')
   assert.isNotNull(app, 'the shell draws its app element')
   assert.isNotNull(main, 'the shell draws its work area')
@@ -488,10 +487,10 @@ describe('the shell’s regions as slots', () => {
     }),
   )
 
-  // VP11, VP20: the phone's More sheet leads with the bubbles' row, then its own rows; the part is the bubblify plugin's,
-  // so with it off the sheet is today's. The project's apps are the desktop's second column: a phone draws them nowhere,
-  // neither beside the panel nor in the sheet, even while a plugin fills their slot.
-  it.effect('draws the phone More sheet’s bubbles from the plugin filling them, with it on and off, and never the project’s apps (VP11, VP20)', () =>
+  // VP11, VP20: the phone's Search screen leads with the bubbles' row; the part is the bubblify plugin's, so with it off
+  // the screen is today's. The project's apps are the desktop's second column: a phone draws them nowhere, neither
+  // beside the panel nor on the screen, even while a plugin fills their slot.
+  it.effect('draws the phone Search screen’s bubbles from the plugin filling them, with it on and off, and never the project’s apps (VP11, VP20)', () =>
     Effect.gen(function* () {
       for (const combination of [{ scope: false }, { scope: true }]) {
         const registry = shellRegistry()
@@ -503,10 +502,11 @@ describe('the shell’s regions as slots', () => {
         yield* appeared(page.element, '#thread-title')
         page.root.send(ShellMessage.LoadedPluginUi({ entries: 3, enabled: ['threads'] }))
         page.root.send(ShellMessage.GotPanelsMessage({ message: LayoutMessage.ChangedViewport({ phone: true }) }))
-        yield* appeared(page.element, '#sidebar [data-sheet-group="app"]')
-        if (combination.scope) yield* appeared(page.element, '#sidebar [data-drawer-part="projects"] [data-demo]', 'Bubbles')
-        const parts = [...page.element.querySelectorAll('#sidebar [data-drawer-part]')].map(part => part.getAttribute('data-drawer-part'))
-        assert.deepStrictEqual(parts, combination.scope ? ['projects'] : [], `project scope ${String(combination.scope)}`)
+        page.root.send(ShellMessage.OpenedPalette({ from: '' }))
+        yield* appeared(page.element, '#search-screen [data-sheet-group="app"]')
+        if (combination.scope) yield* appeared(page.element, '#search-screen [data-ui-region="shell.rail-projects"] [data-demo]', 'Bubbles')
+        const bubbles = page.element.querySelectorAll('#search-screen [data-ui-region="shell.rail-projects"] [data-ui-item]').length
+        assert.strictEqual(bubbles, combination.scope ? 1 : 0, `project scope ${String(combination.scope)}`)
         assert.isNull(page.element.querySelector('[data-ui-region="shell.rail-project-apps"]'), 'a phone draws no project apps region')
         assert.notInclude(page.element.textContent ?? '', 'Apps', 'nor the apps item anywhere on the page')
         conform(page.element)
@@ -589,25 +589,24 @@ describe('the shell’s regions as slots', () => {
       if (board instanceof HTMLElement) board.click()
       yield* until(page.element, () => Object.values(page.model().panels.layout.panels).some(panel => panel.kind === boardPanel.id))
 
-      // A phone draws no rail: the same items are its More sheet's rows, in the same order.
+      // A phone draws no rail: the same items are the rows of its Search screen's App group, in the same order.
       page.root.send(ShellMessage.GotPanelsMessage({ message: LayoutMessage.ChangedViewport({ phone: true }) }))
-      page.root.send(ShellMessage.ToggledSidebar())
-      yield* appeared(page.element, '#sidebar #pair-webmcp')
-      const menu = [...page.element.querySelectorAll('#sidebar [data-ui-region="shell.rail-foot"] > [data-ui-item]')].map(item =>
+      page.root.send(ShellMessage.OpenedPalette({ from: '' }))
+      yield* appeared(page.element, '#search-screen #pair-webmcp')
+      const menu = [...page.element.querySelectorAll('#search-screen [data-ui-region="shell.rail-foot"] > [data-ui-item]')].map(item =>
         item.getAttribute('data-ui-item'),
       )
       assert.deepStrictEqual(menu, foot)
-      const row = page.element.querySelector('#sidebar #pair-webmcp')
-      assert.isNull(row?.getAttribute('data-tip'), 'a menu row says its words instead of a tip')
+      const row = page.element.querySelector('#search-screen #pair-webmcp')
+      assert.isNull(row?.getAttribute('data-tip'), 'a row says its words instead of a tip')
       assert.isNull(row?.getAttribute('title'), 'nor a native title')
       assert.include(row?.textContent ?? '', 'Pair WebMCP', 'a row says its words')
       if (row instanceof HTMLElement) row.click()
       yield* until(page.element, () => page.model().webmcpRequested)
-      assert.isFalse(page.model().sidebarOpen, 'the menu makes way for what its row opened')
     }).pipe(Effect.scoped),
   )
 
-  it.effect('draws a phone’s More sheet, scrim, bottom bar and landing list through their slots', () =>
+  it.effect('draws a phone’s bottom bar and landing list through their slots', () =>
     Effect.gen(function* () {
       const page = yield* bootShell()
       yield* appeared(page.element, '#thread-title')
@@ -617,18 +616,14 @@ describe('the shell’s regions as slots', () => {
       page.root.send(ShellMessage.GotPanelsMessage({ message: LayoutMessage.ChangedViewport({ phone: true }) }))
       yield* appeared(page.element, '[data-wb-root][data-phone]')
 
-      yield* appeared(page.element, '[data-ui-region="shell.drawer"] [data-ui-item="core:drawer"] #sidebar')
-      yield* appeared(page.element, '[data-ui-region="shell.scrim"] [data-ui-item="core:scrim"]')
       yield* appeared(page.element, '[data-ui-region="shell.phone-landing"] [data-ui-item="threads:landing"] #thread-list-island')
-      assert.deepStrictEqual(items(page.element, 'shell.drawer'), regions['shell.drawer'])
-      assert.deepStrictEqual(items(page.element, 'shell.scrim'), regions['shell.scrim'])
       assert.deepStrictEqual(items(page.element, 'shell.phone-landing'), ['threads:landing'])
       conform(page.element)
 
-      // The phone's bottom bar, through its slot: More opens the sheet the drawer region draws.
-      yield* appeared(page.element, '[data-ui-region="shell.phone-nav"] [data-ui-item="core:phone-nav"] #open-sidebar')
+      // The phone's bottom bar, through its slot: Search opens the screen that holds every other place.
+      yield* appeared(page.element, '[data-ui-region="shell.phone-nav"] [data-ui-item="core:phone-nav"] #phone-nav-search')
       assert.deepStrictEqual(items(page.element, 'shell.phone-nav'), regions['shell.phone-nav'])
-      assert.deepStrictEqual(items(page.element, 'shell.phone-bar'), ['core:threads', 'core:inbox', 'core:search'])
+      assert.deepStrictEqual(items(page.element, 'shell.phone-bar'), ['core:threads', 'core:inbox', 'core:projects', 'core:search'])
       conform(page.element)
     }).pipe(Effect.scoped),
   )

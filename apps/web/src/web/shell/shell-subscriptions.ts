@@ -269,7 +269,7 @@ interface KeyOutcome {
  */
 const keyOutcome = (
   event: KeyboardEvent,
-  open: { readonly palette: boolean; readonly sidebar: boolean; readonly replay: boolean; readonly following: boolean },
+  open: { readonly palette: boolean; readonly replay: boolean; readonly following: boolean },
   registry: ShellRegistry,
 ): KeyOutcome | undefined => {
   const plainMod = isMod(event) && !event.altKey && !event.shiftKey
@@ -288,7 +288,7 @@ const keyOutcome = (
   // The palette's body answers its own Escape (back one level from a row's actions or their form, then closed): it
   // has already redrawn by now, so the press it answered is known by its cancelled default, not by where it landed.
   // The model seat's picker answers its own Escape (its popover's close).
-  if (event.key === 'Escape' && !event.defaultPrevented && (open.palette || open.sidebar))
+  if (event.key === 'Escape' && !event.defaultPrevented && open.palette)
     return { message: ShellMessage.PressedShortcut({ keys: 'Escape', from: '' }), prevent: true }
   // Escape stops following from the page's own listener, so a press that lands before follow mode's lazy chunk is in
   // still ends it (owner round 40: Escape always stops).
@@ -328,7 +328,7 @@ const keyOutcome = (
 }
 
 const keys = (
-  open: { readonly palette: boolean; readonly sidebar: boolean; readonly replay: boolean; readonly following: boolean },
+  open: { readonly palette: boolean; readonly replay: boolean; readonly following: boolean },
   registry: ShellRegistry,
 ): Stream.Stream<ShellMessage> =>
   Stream.callback<ShellMessage>(queue =>
@@ -514,12 +514,11 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
     }),
   )
   /** What the key listener reads at each press; the listener never restarts, so a key right after a close is kept. */
-  const overlays = { palette: false, sidebar: false, replay: false, following: false }
+  const overlays = { palette: false, replay: false, following: false }
 
   return (model: ShellModel): ReadonlyArray<Subscription.Subscription<ShellMessage, KernelClient>> => {
     latest = model
     overlays.palette = model.palette.open
-    overlays.sidebar = model.sidebarOpen
     overlays.replay = (model.threads[model.currentPanel]?.threadView.scrub ?? null) !== null
     overlays.following = model.follow !== null
     // The thread the chrome acts on, for the views that follow it (`FocusedThread`): focusing another kind keeps it.

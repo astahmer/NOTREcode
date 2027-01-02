@@ -98,17 +98,12 @@ describe('the web surface as a snapshot', () => {
     )
   })
 
-  it('names the overlays the page stacks, and the phone drawer only where it is drawn', () => {
+  it('names the overlays the page stacks', () => {
     const model = withThread()
-    const open = { ...model, palette: { ...model.palette, open: true }, settings: { ...model.settings, isOpen: true }, sidebarOpen: true }
+    const open = { ...model, palette: { ...model.palette, open: true }, settings: { ...model.settings, isOpen: true } }
     assert.deepEqual(
       webUiSnapshot(open, place, 0).overlays.map(overlay => overlay.id),
       [WebOverlays.palette, WebOverlays.settings],
-    )
-    const phone = { ...open, panels: { ...open.panels, phone: true } }
-    assert.deepEqual(
-      webUiSnapshot(phone, place, 0).overlays.map(overlay => overlay.id),
-      [WebOverlays.palette, WebOverlays.settings, WebOverlays.drawer],
     )
   })
 

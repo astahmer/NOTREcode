@@ -24,11 +24,13 @@ export interface SlotCatalogEntry {
  * fills, a slot missing here.
  */
 export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
-  { name: 'shell.drawer', params: [], what: "The phone's menu drawer." },
-  { name: 'shell.scrim', params: [], what: 'The dimmed layer behind the open drawer.' },
   { name: 'shell.notices', params: [], what: 'Banners across the top of the page (connection, WebMCP, undo).' },
   { name: 'shell.empty-main', params: [], what: 'What the main area shows with no panel open.' },
-  { name: 'shell.rail-foot', params: ['compact'], what: "The left rail's foot: one 30 px square each; the phone's More sheet rows. Takes Command items." },
+  {
+    name: 'shell.rail-foot',
+    params: ['compact'],
+    what: "The left rail's foot: one 30 px square each; the rows of the phone Search screen's App group. Takes Command items.",
+  },
   {
     name: 'shell.sidebar-nav',
     params: [],
@@ -37,7 +39,7 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
   {
     name: 'shell.rail-projects',
     params: ['compact'],
-    what: "Under the left rail's + after a hairline: one place per project or space (a layout plugin's project tiles); the phone's More sheet rows.",
+    what: "Under the left rail's + after a hairline: one place per project or space (a layout plugin's project tiles); the row over the phone's Search screen.",
   },
   {
     name: 'shell.rail-threads',
@@ -54,10 +56,11 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
   {
     name: 'shell.phone-bar',
     params: [],
-    what: "The places of the phone's bottom bar: Threads, Inbox, Search and the plugins' Command items, each drawn as a glyph over its title (keep it to one short word). More always ends the bar.",
+    what: "The places of the phone's bottom bar: Threads, Inbox, Projects, Search and the plugins' Command items, each drawn as a glyph over its title (keep it to one short word). Search holds the rest, so hiding it still ends the bar with it.",
     items: [
       { id: 'core:threads', title: 'Threads', rank: 100 },
       { id: 'core:inbox', title: 'Inbox', rank: 200 },
+      { id: 'core:projects', title: 'Projects', rank: 300 },
       { id: 'core:search', title: 'Search', rank: 900 },
       { id: 'core:settings', title: 'Settings', rank: 950, hiddenByDefault: true },
     ],

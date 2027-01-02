@@ -118,16 +118,15 @@ describe('web: contributed panel discovery and shell slot budgets', () => {
             yield* fill(page, '#message-draft', `Hello (${viewport.name})`)
             yield* press(page, '#message-draft', 'Enter')
             yield* seeText(page, '#messages', 'Done.')
-            // A wide page lists its open panels as tabs; a phone draws one panel and lists the open ones on its More sheet.
+            // A wide page lists its open panels as tabs; a phone draws one panel and lists the open ones on its Search screen.
             const openPanels = (title: RegExp) =>
-              viewport.width < 768
-                ? page.locator('[data-wb-phone-more-sheet] [data-wb-tab-list-item]', { hasText: title })
-                : page.getByRole('tab', { name: title })
+              viewport.width < 768 ? page.locator('#search-screen [data-wb-tab-list-item]', { hasText: title }) : page.getByRole('tab', { name: title })
             /** Goes to the first open panel of that title, once `count` of them are listed. */
             const goTo = (title: RegExp, count: number) =>
               Effect.gen(function* () {
                 yield* openMenu(page, viewport)
                 yield* Effect.promise(() => expect(openPanels(title)).toHaveCount(count))
+                if (viewport.width < 768) yield* Effect.promise(() => page.locator('#search-screen [data-wb-open-fold]:not([open]) > summary').click())
                 yield* Effect.promise(() => openPanels(title).first().press('Enter'))
               })
             yield* openScratchpad('01-discovery')
@@ -159,7 +158,7 @@ describe('web: contributed panel discovery and shell slot budgets', () => {
               yield* Effect.promise(() => page.keyboard.press('Escape'))
               yield* Effect.promise(() => expect(header.toggle).toHaveAttribute('aria-expanded', 'false'))
             }
-            // A wide page keeps its status items in the footer, a phone on its More sheet.
+            // A wide page keeps its status items in the footer, a phone in its Search screen's App group.
             yield* openMenu(page, viewport)
             // The status row draws every item and wraps: a `⋯` there folded chips that draw nothing at rest (owner round 9).
             const status = page.locator('[data-wb-slot="statusbar.items"]')

@@ -7,7 +7,7 @@ import { openSession, platform, type Viewport } from '@notrecode/web-testing'
  * The shown tab stays in view (plans/work/w07-dock-tabs.md, from dshfiles PR 271's tab reveal): a strip narrower than
  * its tabs scrolls to the tab that was just shown, when the window narrows and when a saved layout comes back, and it
  * scrolls the strip alone — never the page or the panel under it. A phone draws no strip: `phone-nav.system.test.ts`
- * holds its bottom bar and More sheet.
+ * holds its bottom bar and Search screen.
  */
 const desktop: Viewport = { name: 'desktop-light', width: 960, height: 800, colorScheme: 'light' }
 const narrow: Viewport = { name: 'narrow-light', width: 800, height: 800, colorScheme: 'light' }

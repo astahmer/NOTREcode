@@ -25,7 +25,8 @@ const Frame = Schema.Struct({ frame: Schema.Struct({ overlays: Schema.Array(Sche
 const coldLoad = { navigationTimeout: 120_000 }
 
 /** The control a person points at: the rail's Settings on a wide screen, the Menu button on a phone. Both open something when pressed. */
-const targetOf = (page: Page, viewport: Viewport): Locator => (viewport === desktop ? page.locator('#open-settings').first() : page.locator('#open-sidebar'))
+const targetOf = (page: Page, viewport: Viewport): Locator =>
+  viewport === desktop ? page.locator('#open-settings').first() : page.locator('#phone-nav-search')
 
 /**
  * Point at UI, end to end (plans/work/visual-editing.md V4): an agent calls `page.pick` on the owner's only paired tab

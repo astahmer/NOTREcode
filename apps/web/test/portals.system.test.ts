@@ -172,7 +172,7 @@ describe('web: portals', () => {
             yield* seeText(page, '[data-portals-notice]', `127.0.0.1:${port} now expires`)
 
             // The status bar counts the open portal of the focused thread: a wide screen draws it along the bottom, a phone
-            // on its More sheet, and comes back to the panel it left.
+            // on its Search screen, and comes back to the panel it left.
             yield* openMenu(page, viewport)
             yield* seeText(page, '[data-statusbar] [data-portals-status]', '1 portal')
             yield* shoot('portals-05-status')

@@ -53,7 +53,7 @@ const always: ReadonlyArray<string> = [
 const previewed: ReadonlyArray<{ readonly id: string; readonly shows: Given; readonly does: Given }> = [
   { id: 'plugins.publish', shows: { index: 'notrecode.catalog.json' }, does: { push: true } },
   { id: 'plugins.publish', shows: { push: false }, does: { write: true } },
-  { id: 'presets.leave', shows: { name: 'zen' }, does: { name: 'zen', confirm: true } },
+  { id: 'presets.leave', shows: { name: 'review-first' }, does: { name: 'review-first', confirm: true } },
   { id: 'config.import', shows: { apply: false }, does: { apply: true, confirm: true } },
   { id: 'installation.dropLocalChanges', shows: {}, does: { confirm: true } },
   { id: 'profiles.import', shows: {}, does: { apply: true } },

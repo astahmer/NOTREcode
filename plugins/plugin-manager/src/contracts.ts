@@ -1735,7 +1735,7 @@ export const presetsActive = defineOperation({
   exposure: ['ui'],
   description:
     'The names of the presets that are on: every preset whose switches and config this installation holds now, built-in and declared ones alike. `name` asks about that one alone. Changes nothing.',
-  input: Schema.Struct({ name: Schema.optionalKey(Schema.String.annotate({ description: 'Ask about this preset alone (`zen`).' })) }),
+  input: Schema.Struct({ name: Schema.optionalKey(Schema.String.annotate({ description: 'Ask about this preset alone (`review-first`).' })) }),
   output: Schema.Array(Schema.String),
   error: PluginManagerError,
 })
@@ -1748,7 +1748,7 @@ export const presetsLeave = defineOperation({
   description:
     "Leave a preset by reverting what it changed: without `confirm` it answers the preview (every item, with what leaving does to it and any keys changed since in `edited`) and writes nothing; with `confirm: true` it removes the preset's installation record and undoes it as `packs.remove` does. `restore` defaults to `unedited`: each config key the preset set goes back to what was there before only while it still holds the value the preset applied, and a plugin the preset enabled goes back only while it still holds that setting, so changes made since stay; `restored` reverts every value and switch the preset changed, edited ones too; `patched` keeps later edits to other keys and leaves a plugin the preset enabled. Runs only when a person asked.",
   input: Schema.Struct({
-    name: Schema.String.annotate({ description: 'The preset to leave (`zen`); `notre presets active` names the ones that are on.' }),
+    name: Schema.String.annotate({ description: 'The preset to leave (`review-first`); `notre presets active` names the ones that are on.' }),
     restore: Schema.optionalKey(
       Schema.Literals(['unedited', 'restored', 'patched']).annotate({
         description:

@@ -90,7 +90,7 @@ describe('web styles', () => {
             '--notre-color-accent-subtle',
             '--notre-duration-fast',
             '--notre-ease-out',
-            '--notre-tracking-normal',
+            '--notre-tracking-display',
           ]
           for (const name of documented) assert.include(sheet, `${name}:`, `${name} is documented in apps/web/README.md`)
           // Every custom property the sheet declares is part of the contract: a hashed name would leak past the docs.

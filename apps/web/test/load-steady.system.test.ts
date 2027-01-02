@@ -362,8 +362,8 @@ const openPage = (browser: Browser, viewport: (typeof viewports)[number]) =>
 /** The theme switch pressed once per mode it steps through (system → light → dark → system), each choice saved. */
 const switchTheme = (page: Page, viewport: (typeof viewports)[number], modes: ReadonlyArray<'system' | 'light' | 'dark'>) =>
   Effect.promise(async () => {
-    const scope = viewport.touch ? '[data-sidebar="open"] ' : ''
-    if (viewport.touch) await page.locator('#open-sidebar').click()
+    const scope = viewport.touch ? '#search-screen ' : ''
+    if (viewport.touch) await page.locator('#phone-nav-search').click()
     for (const mode of modes) {
       await page.locator(`${scope}#theme-switch`).click()
       await page.locator(`${scope}#theme-switch[data-theme-mode="${mode}"][data-theme-saved="true"]`).waitFor({ state: 'attached', timeout: 10_000 })

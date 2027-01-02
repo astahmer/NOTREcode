@@ -112,7 +112,7 @@ describe('installable app (PWA)', () => {
                 globalThis.dispatchEvent(offer)
               }),
             )
-            if (viewport.width < 768) yield* Effect.promise(() => page.locator('#open-sidebar').click())
+            if (viewport.width < 768) yield* Effect.promise(() => page.locator('#phone-nav-search').click())
             yield* Effect.promise(() => page.locator('#install-app').waitFor({ timeout: 0 }))
             yield* paths.shoot(page, `pwa-${viewport.name}-02-install.png`)
             yield* Effect.promise(() => page.locator('#install-app').click())

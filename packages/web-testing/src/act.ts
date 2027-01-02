@@ -163,8 +163,8 @@ export const pickOption = (page: Page, id: string, value: string): Effect.Effect
 const title = (name: string): RegExp => new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}$`, 'u')
 
 /**
- * A phone's panel by its title: Threads is the bottom bar's own; any other is a row of the More sheet the bar's More
- * opens (an open page, a pinned view or a view to open), which puts the sheet away.
+ * A phone's panel by its title: Threads is the bottom bar's own; any other is a tile of the Search screen the bar's Search
+ * opens (a pinned view or a view to open) or a row of its open pages, which puts the screen away.
  */
 export const openPhonePanel = (page: Page, viewport: Viewport, name: string) =>
   isPhone(viewport)
@@ -173,9 +173,12 @@ export const openPhonePanel = (page: Page, viewport: Viewport, name: string) =>
         // tap outside the field does.
         await page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined))
         if (name === 'Threads') return page.locator('#phone-nav-threads').click()
-        if ((await page.locator('#open-sidebar[aria-expanded="true"]').count()) === 0) await page.locator('#open-sidebar').click()
+        if ((await page.locator('#search-screen').count()) === 0) await page.locator('#phone-nav-search').click()
+        const openRow = page.locator('#search-screen [data-wb-tab-list-item]', { hasText: title(name) })
+        const fold = page.locator('#search-screen [data-wb-open-fold]:not([open]) > summary')
+        if ((await openRow.count()) > 0 && (await fold.count()) > 0) await fold.click()
         await page
-          .locator('#sidebar :is([data-wb-tab-list-item], [data-wb-rail-row], [data-wb-rail-add-kind])', { hasText: title(name) })
+          .locator('#search-screen :is([data-wb-tab-list-item], [data-wb-tile])', { hasText: title(name) })
           .first()
           .click()
       })
@@ -183,7 +186,7 @@ export const openPhonePanel = (page: Page, viewport: Viewport, name: string) =>
 
 /** The thread list: a phone shows it from its bottom bar's Threads; a wide screen docks it on the left already. */
 export const openThreads = (page: Page, viewport: Viewport) => openPhonePanel(page, viewport, 'Threads')
-/** The app's controls (Board, Settings, theme): a phone's More sheet, a wide screen's rail foot (nothing to open). */
+/** The app's controls (Board, Settings, theme): the App group of a phone's Search screen, a wide screen's rail foot (nothing to open). */
 export const openMenu = (page: Page, viewport: Viewport) =>
   isPhone(viewport)
     ? Effect.promise(async () => {
@@ -191,7 +194,8 @@ export const openMenu = (page: Page, viewport: Viewport) =>
         // away from the draft first, so the bar comes back.
         const caret = page.locator('#thread-view :focus')
         if ((await caret.count()) > 0) await caret.first().blur()
-        await page.locator('#open-sidebar').click()
+        if ((await page.locator('#search-screen').count()) === 0) await page.locator('#phone-nav-search').click()
+        await page.locator('#search-screen [data-wb-tile-group="app"]').scrollIntoViewIfNeeded()
       })
     : Effect.void
 

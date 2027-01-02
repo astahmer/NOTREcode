@@ -588,9 +588,9 @@ describe('web: the usage popover account menu', () => {
           const { home, paths, pageErrors } = yield* DevSession
           const thread = yield* ensureAccounts
           const page = yield* openOnThread(phone, thread)
-          yield* waitFor(page, '#open-sidebar')
-          yield* Effect.promise(() => page.locator('#open-sidebar').first().click({ timeout: 15_000 }))
-          yield* waitFor(page, '[data-sidebar="open"]')
+          yield* waitFor(page, '#phone-nav-search')
+          yield* Effect.promise(() => page.locator('#phone-nav-search').first().click({ timeout: 15_000 }))
+          yield* waitFor(page, '#search-screen')
           yield* waitFor(page, '[data-account-chip="claude-side"]', 'visible', 20_000)
           yield* Effect.promise(() => page.locator('[data-account-chip="claude-side"]').tap())
           yield* waitFor(page, '[data-account-card="claude-side"]')
@@ -656,7 +656,7 @@ describe('web: the usage popover account menu', () => {
           yield* waitFor(page, '#toast', 'detached')
           yield* waitFor(page, '[data-part="account-cards"]', 'hidden')
           if (!(yield* Effect.promise(() => page.locator('[data-account-chip="claude-side"]').isVisible())))
-            yield* Effect.promise(() => page.locator('#open-sidebar').first().click({ timeout: 15_000 }))
+            yield* Effect.promise(() => page.locator('#phone-nav-search').first().click({ timeout: 15_000 }))
           yield* Effect.promise(() => page.locator('[data-account-chip="claude-side"]').tap())
           yield* waitFor(page, '[data-account-card="claude-side"]', 'visible', 10_000)
           assert.deepStrictEqual((yield* readUsageHidden(home)).value, [], 'Undo empties the setting')

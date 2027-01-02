@@ -313,17 +313,14 @@ describe('the viewer panel', () => {
     }),
   )
 
-  it.effect('the default phone bar keeps Files, Previous, Next, Definition and References; a phone tap places only', () =>
+  it.effect('the default phone bar keeps Files, Outline, Previous and Next (Review with a review slot), and says a tap opens the card', () =>
     Effect.gen(function* () {
       const s = yield* openedWith({ path: first })
       s.resolve(LoadFile, ViewerMessage.Read({ file: texts(first) }))
         .expectMount(codeArgs(first))
         .mounted(FrameNarrow, true)
-      assert.deepStrictEqual(barIds(s), ['files', 'previous', 'next', 'definition', 'references'])
-      s.expect(Locator.attr('data-code-viewer-tap-hint')).toBeAbsent()
-      s.mounted(CodeView, { _tag: 'Placed', side: 'head', line: 3, col: 7, x: 40, y: 60, word: true })
-        .expect(Locator.attr('data-code-viewer-sheet'))
-        .toBeAbsent()
+      assert.deepStrictEqual(barIds(s), ['files', 'outline', 'previous', 'next'])
+      s.expect(Locator.attr('data-code-viewer-tap-hint')).toHaveText('Touch a name for its definition and references')
     }),
   )
 
@@ -457,9 +454,9 @@ describe('the viewer panel', () => {
     }).pipe(Effect.scoped),
   )
 
-  it.effect('a click on a name opens its card on desktop, Cmd/Ctrl-click asks for the definition, a phone tap only places', () =>
+  it.effect('a click on a name opens its card on desktop, Cmd/Ctrl-click asks for the definition, a phone tap only places with phoneTapCard off', () =>
     Effect.gen(function* () {
-      const s = yield* opened()
+      const s = yield* openedWith({ phoneTapCard: false })
       s.resolve(LoadFile, ViewerMessage.Read({ file: texts(first) }))
         .expectMount(codeArgs(first))
         .mounted(CodeView, { _tag: 'Placed', side: 'head', line: 3, col: 7, x: 40, y: 60, word: false })
@@ -755,7 +752,7 @@ describe('the viewer panel', () => {
         .click(Locator.attr('data-code-viewer-bar', 'files'))
         .expect(Locator.attr('data-code-viewer-tree'))
         .toExist()
-        .expect(Locator.attr('data-code-viewer-bar', 'definition'))
+        .expect(Locator.attr('data-code-viewer-bar', 'outline'))
         .toExist()
     }),
   )

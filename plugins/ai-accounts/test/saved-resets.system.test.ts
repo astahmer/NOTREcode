@@ -62,10 +62,10 @@ const automatic = (account: string) => `#saved-automatic-${account}`
 const toCard = (page: Page) =>
   Effect.promise(() => page.locator('[data-settings-section="Saved resets"]').evaluate(element => element.scrollIntoView({ block: 'start' })))
 
-/** The account's Usage on a page nobody used before: a reload would find the drawer and the panel of the last visit. */
+/** The account's Usage on a page nobody used before: a reload would find the panel of the last visit. */
 const openUsage = Effect.fn(function* (page: Page, account: string) {
   yield* Effect.promise(async () => {
-    if ((page.viewportSize()?.width ?? 0) < 600) await page.locator('#open-sidebar').first().click()
+    if ((page.viewportSize()?.width ?? 0) < 600) await page.locator('#phone-nav-search').first().click()
     await page.locator(`[data-account-chip="${account}"]`).click()
     await page.locator('[data-part="account-settings"]').click()
     await page.locator(`[data-account-open="${account}"]`).first().click()

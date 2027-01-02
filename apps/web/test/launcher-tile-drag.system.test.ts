@@ -97,11 +97,11 @@ describe('the launcher tiles drag onto a layout zone', () => {
           // The click path stays: picking a tile opens the view in the launcher's own place.
           yield* Effect.promise(() => page.locator('[data-launcher-view="discover"]').click())
           yield* wait(page.locator('#discover'))
-          // A phone lists its open panels on the More sheet: the launcher is no longer among them.
-          yield* Effect.promise(() => page.locator('#open-sidebar').click())
-          yield* wait(page.locator('#sidebar [data-wb-phone-more-sheet]'))
+          // A phone lists its open panels on its Search screen: the launcher is no longer among them.
+          yield* Effect.promise(() => page.locator('#phone-nav-search').click())
+          yield* wait(page.locator('#search-screen [data-wb-phone-more-sheet]'))
           assert.strictEqual(
-            yield* Effect.promise(() => page.locator('#sidebar [data-wb-tab-list-item]', { hasText: 'New tab' }).count()),
+            yield* Effect.promise(() => page.locator('#search-screen [data-wb-tab-list-item]', { hasText: 'New tab' }).count()),
             0,
             'the launcher tab is gone',
           )
