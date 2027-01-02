@@ -1,10 +1,11 @@
-import { Participants, callerIsPerson, CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Participants, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
 import { ApprovalMode } from '@notrecode/runtime-contracts/approvals'
 import { messagesList, messagesSend, type ThreadArchived, threadsGet, type ThreadNotFound, type ThreadsStorageFailure } from '@notrecode/threads/contracts'
 import { MessagePages } from '@notrecode/threads/message-pages'
+import { PersonGate } from '@notrecode/runtime-contracts/person-only'
 import { approvalsGetMode, approvalsSetMode } from '@notrecode/tools-core/contracts'
 import { Effect, Option, Path, Schema } from 'effect'
 import { AgentLoopFailure, agentRun } from '../contracts.ts'
@@ -134,7 +135,7 @@ export const settingsDomain: ContributionDomain = {
             const result = yield* next(input)
             const { level, id, mode } = input
             if (level !== 'thread' || mode === null || !rememberableMode(mode)) return result
-            if (!(yield* callerIsPerson)) return result
+            if ((yield* PersonGate.decides) !== 'person') return result
             yield* rememberFolderMode(sources, { thread: id, mode })
 
             return result
