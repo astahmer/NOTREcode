@@ -205,8 +205,12 @@ const styles = {
   chevron: css.class({ flex: 'none', width: '14px', height: '14px', marginLeft: 'auto', color: 'fg-muted' }),
   label: css.class({ flex: '1', minWidth: 0 }),
   divider: css.class({ height: '1px', marginTop: '10px', marginBottom: '9px', marginInline: -1, backgroundColor: 'border' }),
-  added: css.class({ marginLeft: 'auto', color: 'success-ink', fontVariantNumeric: 'tabular-nums' }),
-  removed: css.class({ color: 'danger-ink', fontVariantNumeric: 'tabular-nums' }),
+  // t3code's totals: `font-mono tabular-nums`, 8 px apart (`gap-2`), a zero in the muted colour.
+  figure: css.class({ fontFamily: 'mono', fontVariantNumeric: 'tabular-nums' }),
+  added: css.class({ marginLeft: 'auto' }),
+  removed: css.class({ marginLeft: '-2px' }),
+  addedInk: css.class({ color: 'success-ink' }),
+  removedInk: css.class({ color: 'danger-ink' }),
 }
 
 /** What the checkout row says: a thread's own workspace, or the project's folder as it is. */
@@ -256,8 +260,8 @@ export const ThreadDetailsNoDeps = Def.make({
         icon('diff'),
         h.span.children('Changes'),
         h.span.class(styles.muted).children(`vs ${figures.base}`),
-        h.span.class(styles.added).children(`+${String(figures.added)}`),
-        h.span.class(styles.removed).children(`-${String(figures.removed)}`),
+        h.span.class(classes(styles.figure, styles.added, figures.added === 0 ? styles.muted : styles.addedInk)).children(`+${String(figures.added)}`),
+        h.span.class(classes(styles.figure, styles.removed, figures.removed === 0 ? styles.muted : styles.removedInk)).children(`-${String(figures.removed)}`),
       ]
       if (!onProject) return h.button.attr('type', 'button').class(styles.row).attr('data-details-row', 'changes').on('click', DetailsMessage.OpenedChanges()).children(...parts)
       return h.div
