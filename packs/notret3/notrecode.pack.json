@@ -829,15 +829,16 @@
       },
       "shell.rail-foot": {
         "hidden": [
-          "agent-browser:open-browser",
-          "web-app:copy-url",
-          "web-auth:pair-phone",
-          "webmcp:pair-webmcp"
+          "open-browser",
+          "copy-url",
+          "pair-phone",
+          "pair-webmcp",
+          "core:theme"
         ],
         "order": [
           "core:settings",
-          "notret3-sidebar:pull-requests",
-          "notret3-sidebar:usage"
+          "pull-requests",
+          "usage"
         ]
       }
     },
