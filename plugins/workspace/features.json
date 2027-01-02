@@ -740,6 +740,7 @@
       "title": "Choose the folder thread workspaces go in",
       "summary": "`workspace.workspacesDirectory` (Settings › Code) sets the folder that holds each thread's `thread-<id>` workspace; unset keeps a `<project name>-threads` folder beside the project. Removing the workspace deletes its branch too.",
       "surfaces": ["agent"],
+      "operations": [],
       "settings": ["workspace.workspacesDirectory"],
       "vision": ["2.29"],
       "proof": [
