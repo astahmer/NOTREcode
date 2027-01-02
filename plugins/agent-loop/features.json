@@ -1119,6 +1119,7 @@
       "title": "Remember the permission mode per folder",
       "summary": "When a person changes a thread's permission mode, `agent-loop.rememberModePerFolder` (Settings › Code) remembers it for the thread's folder under `agent-loop.modeByFolder`, so a new thread there starts with it; Plan mode and Bypass permissions are never remembered and an agent's change is never written.",
       "surfaces": ["agent"],
+      "operations": [],
       "settings": ["agent-loop.rememberModePerFolder", "agent-loop.modeByFolder"],
       "vision": ["2.29"],
       "proof": [
