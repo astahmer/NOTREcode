@@ -26,7 +26,6 @@ const uiKinds = {
   StatusItem: 'status-item',
   ContextCard: 'context-card',
   ThreadBand: 'thread-band',
-  DraftSuggestion: 'draft-suggestion',
   ComposerSuggestion: 'composer-suggestion',
   Walkthrough: 'walkthrough',
   Theme: 'theme',

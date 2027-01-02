@@ -1,7 +1,6 @@
 import type { ContributedSlash } from '@notrecode/cli-plugin/composer-commands'
 import type { TuiChoiceAsk, TuiCommand, TuiContextRead, TuiPickerRow } from '@notrecode/cli-plugin/tui'
 import type { ContextCardView } from '@notrecode/runtime-contracts/context-cards'
-import type { DraftSuggestionRow } from '@notrecode/runtime-contracts/draft-suggestions'
 import type { RenderSpec } from '@notrecode/runtime-contracts/exposure-presentation'
 import type { AgentEvent, AgentInfo } from '@notrecode/agent-loop/contracts'
 import type { StatusItemText } from '@notrecode/runtime-contracts/status-items'
@@ -157,8 +156,6 @@ export type Target =
   /** The header row of a composer paste block: a click expands or collapses it. */
   | { readonly _tag: 'Paste'; readonly index: number }
   | { readonly _tag: 'ComposerLine'; readonly x: number; readonly offsets: ReadonlyArray<number> }
-  /** One of the draft's suggestion rows: a click puts its text in the composer. */
-  | { readonly _tag: 'Suggestion'; readonly index: number }
   /** A status-line chip or a panel header: a click opens what the label names (`view` draws it, `update` runs it). */
   | { readonly _tag: 'Affordance'; readonly action: AffordanceAction }
   /** A footer hint group: a click presses the key the group spells, when it spells one. */
@@ -309,14 +306,6 @@ export interface Model {
    * only drawn once `cards` is set, so a frame taken before this one moves every pane below it by a row.
    */
   readonly cardsRead: boolean
-  /** The rows plugins suggest for the new-thread draft (`DraftSuggestion` in `ui.contributions`), shown only there. */
-  readonly suggestions: ReadonlyArray<DraftSuggestionRow>
-  /**
-   * Whether the draft's suggestion read landed (`SuggestionsLoaded`): the composer draws a different block when it has
-   * rows, so a frame taken before the read settles puts the panes elsewhere. `suggestions` alone cannot say: an empty
-   * list is both "nothing to suggest" and "not read yet" (golden rule 19).
-   */
-  readonly suggestionsLoaded: boolean
   /**
    * The plugins' status items (`StatusItem`) with a text now for the open thread, in their declared order: drawn among the
    * status line's numbers (the budget, the context share).
@@ -394,8 +383,6 @@ const initialModel = (options: {
   tuiCommands: [],
   cards: null,
   cardsRead: false,
-  suggestions: [],
-  suggestionsLoaded: false,
   statusItems: [],
   sharing: null,
   context: null,
@@ -467,8 +454,6 @@ export type Msg =
   | { readonly _tag: 'CardsLoaded'; readonly thread: string; readonly cards: ReadonlyArray<ContextCardView> }
   /** The cards read for `thread` did not answer: nothing to draw, but the composer stops waiting for it. */
   | { readonly _tag: 'CardsRead'; readonly thread: string }
-  /** The draft's suggested rows; empty when no plugin declares any, or none has rows to offer. */
-  | { readonly _tag: 'SuggestionsLoaded'; readonly rows: ReadonlyArray<DraftSuggestionRow> }
   /** The paths `fs.mentions` and the backlog items `backlog.list` offered for the `@` query being typed, or why the paths could not be listed. */
   | {
       readonly _tag: 'MentionsLoaded'
@@ -566,8 +551,6 @@ export type Command =
   | { readonly _tag: 'LoadComment'; readonly feature: string }
   | { readonly _tag: 'LoadPicker'; readonly feature: string }
   | { readonly _tag: 'LoadTools' }
-  /** Reads the plugins' draft suggestions (`ui.contributions`) and each one's query. */
-  | { readonly _tag: 'LoadSuggestions' }
   /** Every thread, archived included, for the sidebar's archived filter: the watch lists the live ones only. */
   | { readonly _tag: 'LoadThreads' }
   /** The workspace paths a composer's `@` menu offers for one query. */

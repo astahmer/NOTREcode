@@ -33,7 +33,6 @@
     "./database-size": "./src/database-size.ts",
     "./decision-advice": "./src/decision-advice.ts",
     "./doctor": "./src/doctor.ts",
-    "./draft-suggestions": "./src/draft-suggestions.ts",
     "./error-hints": "./src/error-hints.ts",
     "./exposure": "./src/exposure.ts",
     "./exposure-presentation": "./src/exposure-presentation.ts",

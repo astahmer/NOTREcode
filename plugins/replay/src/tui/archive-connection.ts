@@ -302,7 +302,7 @@ export const archiveConnection = Effect.fn('archive connection')(function* (opti
                   hint: replayHint,
                 }),
               )
-            // A call by id names an operation a plugin declared (a card's query, a draft's suggestions): with no contract
+            // A call by id names an operation a plugin declared (a card’s query): with no contract
             // here, the recorded JSON is compared and answered as it is.
             const claimed = yield* claim(operationId, known.get(operationId)?.input ?? Schema.Json, input)
             const answer = options.records.filter(isAnswerRecord).find(record => record.call === claimed.call)
