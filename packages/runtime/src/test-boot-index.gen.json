@@ -3292,7 +3292,7 @@
     "workstream.unlink": ["mcp","members","policies","self-improve","tracing"]
   },
   "needs": {
-    "agent-loop": ["runs","tools"],
+    "agent-loop": ["runs"],
     "agent-runtimes": ["agent-loop","runs"],
     "backlog": ["runs","workstream"],
     "backup": ["mcp"],

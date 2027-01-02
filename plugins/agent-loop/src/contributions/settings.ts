@@ -1,6 +1,7 @@
 import { Participants, callerIsPerson, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
 import { ApprovalMode } from '@notrecode/runtime-contracts/approvals'
 import { messagesList, messagesSend, type ThreadArchived, threadsGet, type ThreadNotFound, type ThreadsStorageFailure } from '@notrecode/threads/contracts'
@@ -126,8 +127,9 @@ export const settingsDomain: ContributionDomain = {
           }),
       }),
       // A person's mode change remembers the folder's mode for new threads there; Plan (agent.mode) and Bypass
-      // permissions (full-access, full-auto) are never written, and an agent's change never is either.
-      contribute(approvalsSetMode).around({
+      // permissions (full-access, full-auto) are never written, and an agent's change never is either. Both wraps bind
+      // only when the approvals plugin is loaded: a boot without it (tools off) must not be rejected for them.
+      whenLoaded(contribute(approvalsSetMode).around({
         name: 'remember-folder-mode',
         wrap: next => input =>
           Effect.gen(function* () {
@@ -139,9 +141,9 @@ export const settingsDomain: ContributionDomain = {
 
             return result
           }),
-      }),
+      })),
       // A thread or project without a mode of its own starts from what its folder remembers.
-      contribute(approvalsGetMode).around({
+      whenLoaded(contribute(approvalsGetMode).around({
         name: 'remembered-folder-mode',
         wrap: next => input =>
           Effect.gen(function* () {
@@ -173,7 +175,7 @@ export const settingsDomain: ContributionDomain = {
 
             return { mode: remembered, source: 'project' as const }
           }),
-      }),
+      })),
       contribute(agentPlanApprove).impl({
         name: 'native',
         strength: 'default',
