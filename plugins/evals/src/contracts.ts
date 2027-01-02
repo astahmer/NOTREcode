@@ -359,7 +359,7 @@ export const evalsAsk = defineOperation({
   id: 'evals.ask',
   kind: 'mutation',
   description:
-    'One judge turn on an eval judge (an API model, or a claude or codex subscription account listed in `evals.accounts`): a system prompt and one message in, the answer out. What a plugin judging eval results (skill-bench’s pairwise judge) calls. Spends tokens or subscription quota: runs only when a person starts it, never an agent, a trigger or a plan.',
+    'One judge turn on an eval judge (an API model, or a claude or codex subscription account listed in `evals.accounts`): a system prompt and one message in, the answer out. What a plugin judging eval results (skill-bench’s pairwise judge) calls. Spends tokens or subscription quota: runs only when the person starts it, never an agent, a trigger or a plan.',
   input: Schema.Struct({
     judge: EvalJudge.mapFields(fields => ({ model: fields.model, account: fields.account })),
     system: Schema.String,
