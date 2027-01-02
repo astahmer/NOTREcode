@@ -34,9 +34,7 @@ it('waits for the controls plugins.list fills, so a step never presses a row a l
   const browser = await chromium.launch()
   try {
     const page = await browser.newPage()
-    await page.setContent(
-      '<div id="shell" data-plugins="pending" data-connection="connected">connected</div>',
-    )
+    await page.setContent('<div id="shell" data-plugins="pending" data-connection="connected">connected</div>')
     // The shell settles on the update that answers `plugins.list`: armed first, then settled, so the wait is the signal.
     const settling = Effect.runPromise(waitConnected({ page, file: '/evidence/phone.png', log: undefined }).pipe(Effect.provide(NodeServices.layer)))
     await page.evaluate(() => document.querySelector('#shell')?.setAttribute('data-plugins', 'loaded'))

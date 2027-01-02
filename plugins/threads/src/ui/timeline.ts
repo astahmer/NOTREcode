@@ -786,7 +786,18 @@ const postedRows = (input: PostedInput) => {
       if (part._tag === 'Extension' && drawsPart(part))
         items.push({ _tag: 'Part', key: `part:${key}`, kind: part.kind, messageId: message.id, data: part.data, at: message.at, text })
       if (part._tag === 'Text' && part.audience === undefined && part.text.trim() !== '' && !viewed) {
-        items.push({ _tag: 'Prose', key, messageId: message.id, seq: message.seq, author, authorName, text: part.text, live: false, at: message.at, ...mediaNamed })
+        items.push({
+          _tag: 'Prose',
+          key,
+          messageId: message.id,
+          seq: message.seq,
+          author,
+          authorName,
+          text: part.text,
+          live: false,
+          at: message.at,
+          ...mediaNamed,
+        })
         if (runId !== '') runOfItem.set(key, runId)
         author = undefined
         authorName = undefined

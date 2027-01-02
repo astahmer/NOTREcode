@@ -51,10 +51,7 @@ const fill = (value: Schema.Json, facts: Facts): Schema.Json | undefined => {
 const isList = (value: Schema.JsonArray | Schema.JsonObject): value is Schema.JsonArray => Array.isArray(value)
 
 /** An input with every `{fact}` filled from `facts`, or undefined when one it names is empty: a code block action's too. */
-export const filledInput = (
-  value: Readonly<Record<string, Schema.Json>>,
-  facts: Facts,
-): Readonly<Record<string, Schema.Json>> | undefined => {
+export const filledInput = (value: Readonly<Record<string, Schema.Json>>, facts: Facts): Readonly<Record<string, Schema.Json>> | undefined => {
   const filled: Record<string, Schema.Json> = {}
   for (const [key, item] of Object.entries(value)) {
     const next = fill(item, facts)
@@ -65,11 +62,7 @@ export const filledInput = (
 }
 
 /** The entries `items` add to `menu`, open on `facts`: filled, the ones naming an empty fact left out, in menu order. */
-export const menuEntries = (options: {
-  readonly items: ReadonlyArray<MenuItem>
-  readonly menu: MenuName
-  readonly facts: Facts
-}): ReadonlyArray<MenuEntry> =>
+export const menuEntries = (options: { readonly items: ReadonlyArray<MenuItem>; readonly menu: MenuName; readonly facts: Facts }): ReadonlyArray<MenuEntry> =>
   options.items
     .filter(item => item.menu === options.menu)
     .flatMap(item => {

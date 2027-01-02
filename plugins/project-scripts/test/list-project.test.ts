@@ -63,7 +63,11 @@ const fixtures = (own: string, registered: ReadonlyArray<string>, trusted: Reado
     setup: Effect.succeed([
       contribute(processesStart).impl({
         name: 'fixture',
-        run: input => Effect.as(Ref.update(starts, all => [...all, `${input.name} in ${input.cwd ?? '?'}`]), started(input)),
+        run: input =>
+          Effect.as(
+            Ref.update(starts, all => [...all, `${input.name} in ${input.cwd ?? '?'}`]),
+            started(input),
+          ),
       }),
       contribute(runtimeInfo).impl({ name: 'fixture', run: () => Effect.succeed({ project: own, trust: { status: 'trusted' } }) }),
       contribute(projectsList).impl({ name: 'fixture', run: () => Effect.succeed({ projects: registered.map(path => ({ path })) }) }),

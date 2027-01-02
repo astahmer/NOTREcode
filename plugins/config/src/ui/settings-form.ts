@@ -696,7 +696,7 @@ const styles = {
     paneNarrow: { justifyContent: 'flex-start' },
     '@container (inline-size < 40rem)': { justifyContent: 'flex-start' },
     // `web.settingsControls: switches`: t3code's switch stands alone, with no On or Off word beside it.
-    '[data-settings-controls="switches"] & [data-setting-switch]': { fontSize: '0px', gap: 0 },
+    '[data-settings-controls="switches"] &': { '& [data-setting-switch]': { gap: 0, $raw: { fontSize: '0px' } } },
   }),
   // A font-size row's sample: a card of conversation text across the row, at the size being typed.
   preview: css.class({

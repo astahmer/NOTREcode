@@ -48,7 +48,9 @@ export const projectScriptsRun = defineOperation({
   input: Schema.Struct({
     id: Schema.String.annotate({ description: 'The script, as `notre scripts list` names it (`dev`).' }),
     thread: Schema.optionalKey(Schema.String.annotate({ description: 'The thread whose workspace it runs in; default the calling thread.' })),
-    project: Schema.optionalKey(Schema.String.annotate({ description: 'A registered project folder to run it in instead of a thread (`notre projects list`).' })),
+    project: Schema.optionalKey(
+      Schema.String.annotate({ description: 'A registered project folder to run it in instead of a thread (`notre projects list`).' }),
+    ),
   }),
   output: Schema.Struct({ process: Process, previewUrl: Schema.NullOr(Schema.String) }),
   error: Schema.Union([ScriptNotFound, T3JsonInvalid, ProcessesError, ThreadOrProjectInvalid]),

@@ -26,14 +26,15 @@ export const TogglesMessage = UiSchema.TaggedEnum({
 
 const styles = {
   /** t3code's toggles sit 32 px apart (30 px squares 2 px from each other), the last one's glyph 27 px from the edge. */
-  row: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.25, flex: 'none', marginLeft: 'auto', marginRight: '-4px' }),
+  row: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.25, flex: 'none', marginLeft: 'auto', $raw: { marginRight: '-4px' } }),
   icon: css.class({ width: '16px', height: '16px' }),
   /** t3code draws these at the foreground colour, brighter than a muted header icon. */
   button: css.class({ '[data-part="notret3-header-toggles"] > &': { color: 'fg' } }),
   /** t3code's `data-pressed:bg-input/64`: the details toggle looks pressed while the details card shows. */
   pressed: css.class({
-    ':root:has([data-part="context-host"][data-context-slot="column"] [data-part="notret3-details"]:not([hidden])) [data-part="notret3-header-toggles"] > &':
-      { backgroundColor: 'bg-hover' },
+    ':root:has([data-part="context-host"][data-context-slot="column"] [data-part="notret3-details"]:not([hidden])) [data-part="notret3-header-toggles"] > &': {
+      backgroundColor: 'bg-hover',
+    },
   }),
   /** With the right dock open, its own header carries the terminal and panel toggles, as t3code's diff panel does. */
   docked: css.class({ ':root:has([data-wb-dock-splitter="right"]) &': { display: 'none' } }),

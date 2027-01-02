@@ -303,7 +303,9 @@ export class LoadThreadDiff extends Command.Service<LoadThreadDiff>()('review-is
                   Effect.map(read => ({
                     markViewedOnScroll: read.settings.some(setting => setting.key === 'reviews.markViewedOnScroll' && setting.value === true),
                     startCollapsed: read.settings.some(setting => setting.key === 'reviews.filesStartCollapsed' && setting.value === true),
-                    toolbar: read.settings.some(setting => setting.key === 'reviews.toolbar' && setting.value === 'source') ? ('source' as const) : ('progress' as const),
+                    toolbar: read.settings.some(setting => setting.key === 'reviews.toolbar' && setting.value === 'source')
+                      ? ('source' as const)
+                      : ('progress' as const),
                   })),
                   Effect.orElseSucceed(() => ({ markViewedOnScroll: false, startCollapsed: false, toolbar: 'progress' as const })),
                 ),
@@ -1943,31 +1945,35 @@ const sourceSummaryView = ReviewDef.fragment((h, model: ReviewModel, diff: Threa
             h.span.class(classes(diffColors.added, styles.added)).children(`+${diff.stats.additions}`),
             h.span.class(classes(diffColors.removed, styles.removed)).children(`−${diff.stats.deletions}`),
           ),
-        h.div.class(styles.toolbar).attr('role', 'toolbar').attr('aria-label', 'Diff tools').children(
-          tool('refresh', 'Refresh diff', ReviewMessage.Retried(), { marker: 'data-review-refresh' }),
-          tool(allOpen ? 'collapse' : 'expand', allOpen ? 'Collapse all files' : 'Expand all files', ReviewMessage.FoldedAll({ open: !allOpen }), {
-            marker: 'data-review-collapse-all',
-          }),
-          tool('rows', 'Unified diff view', ReviewMessage.ToggledLayout({ layout: 'unified' }), {
-            pressed: model.layout === 'unified',
-            marker: 'data-review-layout',
-            value: 'unified',
-          }),
-          tool('columns', 'Split diff view', ReviewMessage.ToggledLayout({ layout: 'split' }), {
-            pressed: model.layout === 'split',
-            marker: 'data-review-layout',
-            value: 'split',
-          }),
-          tool('textWrap', model.wrap ? 'Disable line wrapping' : 'Enable line wrapping', ReviewMessage.ToggledWrap(), {
-            pressed: model.wrap,
-            marker: 'data-review-wrap',
-            value: String(model.wrap),
-          }),
-          tool('tree', model.treeOpen ? 'Hide the changed files tree' : 'Show the changed files tree', ReviewMessage.ToggledTree(), {
-            pressed: model.treeOpen,
-            marker: 'data-review-tree-toggle',
-          }),
-        ),
+        h.div
+          .class(styles.toolbar)
+          .attr('role', 'toolbar')
+          .attr('aria-label', 'Diff tools')
+          .children(
+            tool('refresh', 'Refresh diff', ReviewMessage.Retried(), { marker: 'data-review-refresh' }),
+            tool(allOpen ? 'collapse' : 'expand', allOpen ? 'Collapse all files' : 'Expand all files', ReviewMessage.FoldedAll({ open: !allOpen }), {
+              marker: 'data-review-collapse-all',
+            }),
+            tool('rows', 'Unified diff view', ReviewMessage.ToggledLayout({ layout: 'unified' }), {
+              pressed: model.layout === 'unified',
+              marker: 'data-review-layout',
+              value: 'unified',
+            }),
+            tool('columns', 'Split diff view', ReviewMessage.ToggledLayout({ layout: 'split' }), {
+              pressed: model.layout === 'split',
+              marker: 'data-review-layout',
+              value: 'split',
+            }),
+            tool('textWrap', model.wrap ? 'Disable line wrapping' : 'Enable line wrapping', ReviewMessage.ToggledWrap(), {
+              pressed: model.wrap,
+              marker: 'data-review-wrap',
+              value: String(model.wrap),
+            }),
+            tool('tree', model.treeOpen ? 'Hide the changed files tree' : 'Show the changed files tree', ReviewMessage.ToggledTree(), {
+              pressed: model.treeOpen,
+              marker: 'data-review-tree-toggle',
+            }),
+          ),
       ),
     )
 })
@@ -2312,15 +2318,15 @@ export const ReviewNoDeps = ReviewDef.make({
             : h.p.attr('data-review-error', '').attr('role', 'alert').class(inlineError).children(model.error),
           ...(model.toolbar === 'source'
             ? [
+                // One label and the panel's tools, not a choice between tabs: a toolbar, not a tablist.
                 h.div
-                  .attr('role', 'tablist')
+                  .attr('role', 'toolbar')
                   .attr('aria-label', 'Diff')
                   .attr('data-review-tabs', '')
                   .class(styles.sourceTabs)
                   .children(
                     h.span
-                      .attr('role', 'tab')
-                      .attr('aria-selected', 'true')
+                      .attr('data-review-tab', '')
                       .class(styles.sourceTab)
                       .children(h.span.class(classes(styles.icon, iconMasks.diff)).attr('aria-hidden', 'true'), h.span.children('Diff')),
                     h.div.class(styles.sourceTabsEnd).children(

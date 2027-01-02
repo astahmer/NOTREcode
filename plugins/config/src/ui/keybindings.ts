@@ -24,6 +24,7 @@ import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from 
 import { describeError } from '@notrecode/web-plugin/errors'
 import { Ui } from '@notrecode/web-plugin/parts'
 import { readSettings } from '@notrecode/web-plugin/setting-reads'
+import { searchField } from '@notrecode/web-plugin/search-field'
 import { ShortcutKeys } from '@notrecode/web-plugin/shortcut-keys'
 import { Effect, Schema } from 'effect'
 
@@ -111,7 +112,7 @@ type KeybindingsModel = typeof KeybindingsModel.Type
 const KeybindingsDef = Html.component({ name: 'ConfigKeybindings', model: KeybindingsModel, message: KeybindingsMessage, events: IslandEvents })
 
 const styles = {
-  search: css.class({ width: '100%', boxSizing: 'border-box', phone: { minHeight: 'tap' } }),
+  search: css.class({ width: '100%', flex: 'none' }),
   group: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5 }),
   list: css.class({ margin: 0, padding: 0, listStyle: 'none' }),
   row: css.class({
@@ -302,7 +303,7 @@ export const ConfigKeybindingsNoDeps = KeybindingsDef.make({
           .attr('type', 'search')
           .attr('aria-label', 'Search keybindings')
           .attr('placeholder', 'Search keybindings')
-          .class(classes(Ui.input, styles.search))
+          .class(classes(searchField, styles.search))
           .value(model.query)
           .on('input', ({ value }) => KeybindingsMessage.TypedQuery({ value })),
         model.error === '' ? [] : h.p.attrs({ id: 'keybindings-error', role: 'alert' }).class(inlineError).children(model.error),

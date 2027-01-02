@@ -228,7 +228,8 @@ export const chat = defineCliCommand({
     yes: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Approve every waiting tool call without asking.' })),
     permissionMode: Schema.optionalKey(
       Schema.Literals(permissionModes).annotate({
-        description: "Set the thread's permission mode first (the `approvals.setMode` operation): ask | auto-edit | auto-review | full-access (full-auto is its old name).",
+        description:
+          "Set the thread's permission mode first (the `approvals.setMode` operation): ask | auto-edit | auto-review | full-access (full-auto is its old name).",
       }),
     ),
     workspace: Schema.optionalKey(Schema.Boolean.annotate({ description: "Create the new thread's JJ workspace together with it." })),

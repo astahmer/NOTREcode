@@ -1334,7 +1334,15 @@ describe('an answer draws the actions web.answerActions lists', () => {
       command: 'page.annotations.add',
       input: { text: '{text}', messageId: '{messageId}' },
     },
-    { _tag: 'MenuItem', plugin: 'backlog', id: 'add-message', menu: 'message', title: 'Add to backlog', command: 'page.backlog.add', input: { title: '{title}' } },
+    {
+      _tag: 'MenuItem',
+      plugin: 'backlog',
+      id: 'add-message',
+      menu: 'message',
+      title: 'Add to backlog',
+      command: 'page.backlog.add',
+      input: { title: '{title}' },
+    },
   ]
   const listed = ['copy', 'threads/fork', 'annotations/reply', 'voice/read-aloud', 'more', 'time']
 

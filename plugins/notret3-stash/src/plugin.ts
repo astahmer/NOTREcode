@@ -74,10 +74,7 @@ export const makeStashPlugin = (options: StashOptions = {}) =>
         const owner = ownerOf((yield* CurrentInvocation).participant)
         const attachmentChars = input.attachments.reduce((total, file) => total + file.dataUrl.length, 0)
         if (input.text.trim() === '' && input.attachments.length === 0) {
-          return yield* invalid(
-            'there is no draft to stash',
-            'Type a message or attach a file, then stash it again.',
-          )
+          return yield* invalid('there is no draft to stash', 'Type a message or attach a file, then stash it again.')
         }
         if (input.text.length > bounds.maxTextCharacters) {
           return yield* invalid(
@@ -122,4 +119,3 @@ export const makeStashPlugin = (options: StashOptions = {}) =>
       ]
     }),
   })
-

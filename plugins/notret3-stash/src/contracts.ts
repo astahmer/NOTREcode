@@ -47,7 +47,10 @@ export const composerStashPush = defineOperation({
   id: 'composerStash.push',
   kind: 'mutation',
   exposure: ['ui', 'guest'],
-  personOnly: 'press Mod+S in the message box, or run `notre draft-stash push`',
+  personOnly: {
+    step: 'press Mod+S in the message box, or run `notre draft-stash push`',
+    undo: 'take the draft back: press Mod+S in an empty message box, or run `notre draft-stash take`',
+  },
   confidential: true,
   description:
     "Stashes the caller's own unsent composer draft and its attachments as the newest saved draft, so an empty message box can recall it later. The oldest saved draft is dropped once the stash holds its bound (`notret3-stash.maxEntries`). Only the person who typed the draft may call it: an agent acting for them is refused. Returns the stored draft and how many are now stashed; nothing is sent. Runs only when the user asked.",
@@ -63,7 +66,10 @@ export const composerStashTake = defineOperation({
   id: 'composerStash.take',
   kind: 'mutation',
   exposure: ['ui', 'guest'],
-  personOnly: 'press Mod+S in an empty message box, or run `notre draft-stash take`',
+  personOnly: {
+    step: 'press Mod+S in an empty message box, or run `notre draft-stash take`',
+    undo: 'stash the draft again: press Mod+S in the message box, or run `notre draft-stash push`',
+  },
   confidential: true,
   description:
     "Takes the caller's own newest stashed draft out of the stash and returns it (with its attachments) for the message box, or `entry: null` when nothing is stashed. Only the person may call it: an agent acting for them is refused. Nothing is sent. Runs only when the user asked.",

@@ -149,7 +149,7 @@ describe('the prompt stash', () => {
       )
       for (const operation of [composerStashPush, composerStashTake]) {
         assert.strictEqual(operation.confidential, true)
-        assert.isString(operation.personOnly)
+        assert.isString(operation.personOnly?.step)
         assert.deepStrictEqual(operation.exposure, ['ui', 'guest'])
         assert.match(operation.description ?? '', /Runs only when the user asked/u)
       }

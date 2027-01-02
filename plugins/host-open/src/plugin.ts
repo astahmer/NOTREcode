@@ -29,7 +29,6 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 /** The reads `registeredProject` makes: the installation's own project and the registered ones. */
 const projectReads = { info: 'runtime.info', list: 'projects.list' } as const
 
-
 /**
  * `host-open`: the thread header's Open split button, server side. `machine.editors` lists the editors this machine has
  * (PATH, plus macOS app bundles a Finder-launched server misses) and `machine.open` starts one on the thread's own workspace

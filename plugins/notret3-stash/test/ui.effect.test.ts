@@ -9,13 +9,7 @@ import { toasts, type ToastInput } from '@notrecode/web-plugin/toast'
 import { composerChannels, type ComposerFacts } from '@notrecode/threads/web/composer-facts'
 import { composerStashPush, composerStashTake, type StashAttachment, type StashEntry } from '../src/contracts.ts'
 import { stashBinder, stashCommand, stashEvent } from '../src/ui-metadata.ts'
-import {
-  Configure,
-  RecallNewest,
-  StashBinderMessage,
-  StashBinderNoDeps,
-  StashNow,
-} from '../src/ui/stash.ts'
+import { Configure, RecallNewest, StashBinderMessage, StashBinderNoDeps, StashNow } from '../src/ui/stash.ts'
 import { Effect, Schema, Stream } from 'effect'
 
 const attachment: StashAttachment = {
@@ -66,8 +60,7 @@ const configured = (panel: string, threadId = 't1') =>
     return s
   })
 
-const heard = (s: HtmlScene.Steps<typeof StashBinderNoDeps>, panel: string) =>
-  s.subscription(eventKey, StashBinderMessage.Heard({ panel }))
+const heard = (s: HtmlScene.Steps<typeof StashBinderNoDeps>, panel: string) => s.subscription(eventKey, StashBinderMessage.Heard({ panel }))
 
 const heardToasts = () => {
   const heard: Array<ToastInput> = []
@@ -112,9 +105,7 @@ describe('the prompt stash composer item', () => {
       const { heard: toastsHeard, off } = heardToasts()
       try {
         const s = yield* configured('p2')
-        heard(s, 'p2')
-          .expectHas(RecallNewest.make({}))
-          .resolve(RecallNewest, StashBinderMessage.Restored({ entry }))
+        heard(s, 'p2').expectHas(RecallNewest.make({})).resolve(RecallNewest, StashBinderMessage.Restored({ entry }))
         s.emitted(
           IslandEvents.RunCommand({
             command: 'composer.restore',
@@ -163,10 +154,8 @@ describe('the prompt stash composer item', () => {
         participant: { id: 'local', kind: 'human' },
         invoke: (operation, input) => {
           calls.push({ operation: operation.id, input })
-          if (operation.id === composerStashPush.id)
-            return Schema.decodeUnknownEffect(operation.output)({ entry, count: 1 }).pipe(Effect.orDie)
-          if (operation.id === composerStashTake.id)
-            return Schema.decodeUnknownEffect(operation.output)({ entry, count: 0 }).pipe(Effect.orDie)
+          if (operation.id === composerStashPush.id) return Schema.decodeUnknownEffect(operation.output)({ entry, count: 1 }).pipe(Effect.orDie)
+          if (operation.id === composerStashTake.id) return Schema.decodeUnknownEffect(operation.output)({ entry, count: 0 }).pipe(Effect.orDie)
           return Effect.die(new Error(`unexpected operation ${operation.id}`))
         },
         invokeById: () => Effect.die('no invokeById in this test'),

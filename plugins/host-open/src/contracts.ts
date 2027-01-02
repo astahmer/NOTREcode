@@ -53,7 +53,11 @@ export const hostOpen = defineOperation({
   description:
     "Opens a thread's workspace folder, or a registered project's folder, in an editor installed on the machine notrecode runs on, optionally on one file and line; with no editor named, the preferred one (the configured editor, else the last one opened), else the first this machine has. The target is the thread's own workspace or the project's folder, resolved server-side; a path is confined to it, never taken from the browser as an absolute path. A window opens on the machine's screen, so only a person on the installation may open it. Runs only when the person asked.",
   input: Schema.Struct({
-    thread: Schema.optionalKey(Schema.String.annotate({ description: 'The thread whose workspace folder opens (its JJ workspace, else its project); exactly one of this and `project`.' })),
+    thread: Schema.optionalKey(
+      Schema.String.annotate({
+        description: 'The thread whose workspace folder opens (its JJ workspace, else its project); exactly one of this and `project`.',
+      }),
+    ),
     project: ProjectField,
     editor: Schema.optionalKey(
       EditorId.annotate({

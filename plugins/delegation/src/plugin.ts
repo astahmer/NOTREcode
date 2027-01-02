@@ -4186,7 +4186,9 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         Effect.gen(function* () {
           const at = yield* Clock.currentTimeMillis
           yield* sql`INSERT INTO delegation_suggested_starts (card_thread, message, task, thread, started_at)
-            VALUES (${input.cardThread}, ${input.message}, ${input.task}, ${input.thread}, ${at})`.pipe(Effect.mapError(storage('record a started suggested task')))
+            VALUES (${input.cardThread}, ${input.message}, ${input.task}, ${input.thread}, ${at})`.pipe(
+            Effect.mapError(storage('record a started suggested task')),
+          )
         })
 
       const suggestedTasksOf = (input: { readonly thread: string; readonly message: string }) =>

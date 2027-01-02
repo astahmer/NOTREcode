@@ -194,7 +194,10 @@ export const SuggestionCardNoDeps = Def.make({
           h.div.class(styles.actions).children(
             model.added
               ? [
-                  h.span.class(styles.added).attr('data-part', 'suggestion-installed').children(model.installed ? 'Enabled' : 'Installed'),
+                  h.span
+                    .class(styles.added)
+                    .attr('data-part', 'suggestion-installed')
+                    .children(model.installed ? 'Enabled' : 'Installed'),
                   h.button
                     .attr('type', 'button')
                     .class(buttonClasses.ghostSm)

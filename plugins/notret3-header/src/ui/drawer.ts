@@ -33,18 +33,16 @@ export const HeaderDrawer = Html.component({
   init: $ => $.set(null),
   update: { Pressed: $ => $.emit(IslandEvents.RunCommand({ command: 'panel.open', input: { kind: sidebarKind } })) },
   view: h =>
-    h.span
-      .class(styles.host)
-      .children(
-        h.button
-          .attr('type', 'button')
-          .class(buttonClasses.iconHeader)
-          .attr('data-part', 'notret3-drawer')
-          .attr('aria-label', 'Toggle sidebar')
-          .attr('data-tip', 'Toggle sidebar')
-          .on('click', DrawerMessage.Pressed())
-          .children(h.span.class(classes(iconMasks.sidebar, styles.icon)).attr('aria-hidden', 'true')),
-      ),
+    h.span.class(styles.host).children(
+      h.button
+        .attr('type', 'button')
+        .class(buttonClasses.iconHeader)
+        .attr('data-part', 'notret3-drawer')
+        .attr('aria-label', 'Toggle sidebar')
+        .attr('data-tip', 'Toggle sidebar')
+        .on('click', DrawerMessage.Pressed())
+        .children(h.span.class(classes(iconMasks.sidebar, styles.icon)).attr('aria-hidden', 'true')),
+    ),
 })
 
 export default { component: HeaderDrawer, events: IslandEvents } satisfies IslandModule

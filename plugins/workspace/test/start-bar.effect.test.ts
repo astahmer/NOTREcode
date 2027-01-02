@@ -31,7 +31,15 @@ const offlineClock = TextKit.time({
 })
 const hour = 3_600_000
 const ref = (name: string) => ({ base: name, name, remote: null, date: now - 3 * hour, author: 'Ada', description: `${name} tip` })
-const options = { project: '/srv/app', vcs: 'git' as const, bases: [ref('main'), ref('release')], workspaces: [], base: 'main', checkout: 'main', mode: 'folder' as const }
+const options = {
+  project: '/srv/app',
+  vcs: 'git' as const,
+  bases: [ref('main'), ref('release')],
+  workspaces: [],
+  base: 'main',
+  checkout: 'main',
+  mode: 'folder' as const,
+}
 const rich = {
   ...options,
   bases: [
@@ -121,7 +129,10 @@ describe('the new-thread start bar', () => {
       s.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: [] }))
       s.resolve(
         LoadOptions,
-        StartBarMessage.LoadedOptions({ options: { project: '/srv/notes', vcs: null, bases: [], workspaces: [], base: '', mode: 'workspace' }, now }),
+        StartBarMessage.LoadedOptions({
+          options: { project: '/srv/notes', vcs: null, bases: [], workspaces: [], base: '', checkout: null, mode: 'workspace' },
+          now,
+        }),
       ).emitted(StartBarEvents.Loaded({ project: '/srv/notes', host: '', vcs: null, base: '', mode: 'folder' }))
     }),
   )

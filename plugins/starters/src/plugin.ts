@@ -12,7 +12,6 @@ import { starterSuggestions, startersSlot } from './ui-metadata.ts'
 /** The reads `registeredProject` makes: the installation's own project and the registered ones. */
 const projectReads = { info: 'runtime.info', list: 'projects.list' } as const
 
-
 /**
  * Three starter tasks for an empty thread (VISION §2.14). The project comes from the installation (`runtime.info`), or is
  * that same one or one `projects.list` already names: no caller can use this read to look into a directory it was not given. The tasks are

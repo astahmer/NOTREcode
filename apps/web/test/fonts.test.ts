@@ -33,7 +33,8 @@ describe('the web fonts', () => {
           ['Geist', 'Geist Mono', 'Inter Variable'],
         )
         const [geist, geistMono, inter] = faces
-        for (const face of [geist, geistMono]) assert.match(face ?? '', /font-display:\s*optional/u, 'a late house font keeps the fallback for the visit instead of reflowing the page')
+        for (const face of [geist, geistMono])
+          assert.match(face ?? '', /font-display:\s*optional/u, 'a late house font keeps the fallback for the visit instead of reflowing the page')
         // Inter is never preloaded: `optional` would keep a theme that names it on the fallback for the whole first visit.
         assert.match(inter ?? '', /font-display:\s*swap/u, 'a theme face swaps in once it arrives')
         assert.include(css, "src: url('./fonts/geist-latin-wght-normal.woff2')")

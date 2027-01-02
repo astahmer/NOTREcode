@@ -856,7 +856,9 @@ export const StartBarNoDeps = StartBarDef.make({
                           .children(h.span.class(classes(iconMasks.folder, styles.wordsOnly)), h.span.class(classes(iconMasks.branch, styles.branchOnly))),
                     props.mode === 'workspace' || branchName === ''
                       ? h.span.class(truncate).children(whereLabel)
-                      : h.span.class(truncate).children(h.span.class(styles.wordsOnly).children(whereLabel), h.span.class(styles.branchOnly).children(branchName)),
+                      : h.span
+                          .class(truncate)
+                          .children(h.span.class(styles.wordsOnly).children(whereLabel), h.span.class(styles.branchOnly).children(branchName)),
                     h.span.class(iconMasks.chevronDown).attr('aria-hidden', 'true'),
                   ),
                 combobox.backdrop(h.div.class(classes(anchoredPanel.backdrop, sheet?.backdropClass ?? false))),

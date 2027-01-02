@@ -81,20 +81,20 @@ export const ThreadsConfig = Schema.Struct({
     default: 'recent',
   }),
   newPageHeading: Schema.optionalKey(Schema.Boolean).annotate({
-    description: 'Draw the project heading (its mark and “What should change in <project>?”) above a new page’s composer, and name the page “<project> / New thread” in its header on a wide screen, and on a phone whose header is the crumb. Default false.',
+    description:
+      'Draw the project heading (its mark and “What should change in <project>?”) above a new page’s composer, and name the page “<project> / New thread” in its header on a wide screen, and on a phone whose header is the crumb. Default false.',
     default: false,
   }),
   newPageQuestion: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(120))).annotate({
     description:
-      'The words of the new page\'s heading (`threads.newPageHeading`), with `{project}` standing for the project\'s name, such as “What should we build in {project}?”. Unset, it asks “What should change in <project>?”.',
+      "The words of the new page's heading (`threads.newPageHeading`), with `{project}` standing for the project's name, such as “What should we build in {project}?”. Unset, it asks “What should change in <project>?”.",
   }),
   newPageMark: Schema.optionalKey(Schema.Boolean).annotate({
     description: 'Draw the project’s mark over the new page’s heading (`threads.newPageHeading`). Off, the heading is its question alone. Default true.',
     default: true,
   }),
   newPageWidth: Schema.optionalKey(Schema.Number.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
-    description:
-      'The widest the new page’s composer and heading grow, in pixels, on a wide screen. 0 keeps the thread’s reading width. Default 0.',
+    description: 'The widest the new page’s composer and heading grow, in pixels, on a wide screen. 0 keeps the thread’s reading width. Default 0.',
     default: 0,
   }),
   newPageTint: Schema.optionalKey(Schema.Boolean).annotate({

@@ -496,7 +496,11 @@ export const Composer = ComposerDef.make({
     const placeholder = placeholderOf(facts, as)
     // Words the person set (`web.composerPlaceholder`, `web.replyPlaceholder`) win over the quiet line too.
     const quietPlaceholder =
-      facts.preparing === 0 && as === '' && !facts.subagentWorking && !facts.busy && (facts.threadId === '' ? facts.newPlaceholder : facts.replyPlaceholder) === undefined
+      facts.preparing === 0 &&
+      as === '' &&
+      !facts.subagentWorking &&
+      !facts.busy &&
+      (facts.threadId === '' ? facts.newPlaceholder : facts.replyPlaceholder) === undefined
         ? facts.threadId === ''
           ? 'Describe it in your words'
           : 'Reply'

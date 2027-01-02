@@ -4119,10 +4119,7 @@ const rowMenuPlan = (thread: Thread, facts: Facts | undefined, presets: SnoozePr
       { value: 'side', label: 'Show in thread panel', icon: 'sidebar' },
       { value: 'copy-link', label: 'Copy thread link', icon: 'link' },
     ] satisfies ReadonlyArray<RowMenuEntry>,
-    snooze:
-      archived || snoozeEntries.length === 0
-        ? null
-        : ({ value: 'snooze', label: 'Snooze', icon: 'clock', key: 'H' } satisfies RowMenuEntry),
+    snooze: archived || snoozeEntries.length === 0 ? null : ({ value: 'snooze', label: 'Snooze', icon: 'clock', key: 'H' } satisfies RowMenuEntry),
     snoozeEntries,
     more: { value: 'more', label: 'More', icon: 'dots' } satisfies RowMenuEntry,
     moreEntries: [

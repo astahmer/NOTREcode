@@ -149,7 +149,10 @@ describe('the NOTREt3 pack', () => {
             'thread.composer.dock': { shown: ['workspace.folder-git'], destinations: { 'workspace.folder-git': 'thread.context' } },
             'shell.phone-nav': { hidden: ['core:phone-nav'] },
             'shell.sidebar-top': { hidden: ['core:history', 'core:new-thread', 'core:palette'], shown: ['core:name'] },
-            'shell.rail-foot': { hidden: ['open-browser', 'copy-url', 'pair-phone', 'pair-webmcp', 'core:theme'], order: ['core:settings', 'pull-requests', 'usage'] },
+            'shell.rail-foot': {
+              hidden: ['open-browser', 'copy-url', 'pair-phone', 'pair-webmcp', 'core:theme'],
+              order: ['core:settings', 'pull-requests', 'usage'],
+            },
           },
           'threads.phoneHeader': 'crumb',
           'web.contextPlacement': 'card',
@@ -188,7 +191,10 @@ describe('the NOTREt3 pack', () => {
         'the t3code Snooze presets, the Default theme, the t3code layout with the NOTREt3 sidebar, the phone crumb, the details card, the reply and summary looks, the paperclip, the wide Settings, the t3code keymap, Settings as a dialog, the t3code message box hint and the t3code regions',
       )
       const navEntries = headings.flatMap(heading => heading.sections ?? [])
-      assert.deepEqual(headings.map(heading => heading.title), ['', 'Agents', 'Code', 'Connections', 'Plugins'])
+      assert.deepEqual(
+        headings.map(heading => heading.title),
+        ['', 'Agents', 'Code', 'Connections', 'Plugins'],
+      )
       assert.isAbove(navEntries.length, 40, 'the pack names every section of its plugins')
       assert.isTrue(
         navEntries.every(entry => typeof entry.icon === 'string' && entry.icon.length > 0),

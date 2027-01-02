@@ -190,7 +190,7 @@ export const projectsPin = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    "Pin or unpin a project (`pinned`): pinned projects lead the project lists and pickers. Repeating a pin keeps the first time; only the pin changes. Runs only when the user asked.",
+    'Pin or unpin a project (`pinned`): pinned projects lead the project lists and pickers. Repeating a pin keeps the first time; only the pin changes. Runs only when the user asked.',
   input: Schema.Struct({
     path: ProjectPath,
     pinned: Schema.Boolean.annotate({ description: '`true` pins the project; `false` unpins it.' }),
@@ -204,7 +204,7 @@ export const projectsArchive = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    "Archive or restore a project (`archived`): archived projects leave project pickers and new-thread choices, while their threads, files and settings stay. Repeating an archive keeps the first time; only the archive changes. Runs only when the user asked.",
+    'Archive or restore a project (`archived`): archived projects leave project pickers and new-thread choices, while their threads, files and settings stay. Repeating an archive keeps the first time; only the archive changes. Runs only when the user asked.',
   input: Schema.Struct({
     path: ProjectPath,
     archived: Schema.Boolean.annotate({ description: '`true` archives the project; `false` restores it.' }),

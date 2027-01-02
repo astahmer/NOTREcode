@@ -89,27 +89,29 @@ export const makeStashStore = (sql: SqlClient.SqlClient) => {
       readonly at: number
       readonly maxEntries: number
     }): Effect.fn.Return<{ readonly entry: StashEntry; readonly count: number }, ComposerStashStorageFailure> {
-      const written = yield* sql.withTransaction(
-        Effect.gen(function* () {
-          const inserted = yield* sql`INSERT INTO notret3_stash_entries (participant, installation, text, attachments, created_at)
+      const written = yield* sql
+        .withTransaction(
+          Effect.gen(function* () {
+            const inserted = yield* sql`INSERT INTO notret3_stash_entries (participant, installation, text, attachments, created_at)
             VALUES (${input.owner.participant}, ${input.owner.installation}, ${input.text}, ${JSON.stringify(input.attachments)}, ${input.at})
             RETURNING id, text, attachments, created_at`
-          const rows = decodeRows(inserted)
-          if (Option.isNone(rows)) return yield* Effect.fail(corrupt())
-          const row = rows.value[0]
-          if (row === undefined) return yield* Effect.fail(corrupt())
-          yield* sql`DELETE FROM notret3_stash_entries
+            const rows = decodeRows(inserted)
+            if (Option.isNone(rows)) return yield* Effect.fail(corrupt())
+            const row = rows.value[0]
+            if (row === undefined) return yield* Effect.fail(corrupt())
+            yield* sql`DELETE FROM notret3_stash_entries
             WHERE participant = ${input.owner.participant} AND installation = ${input.owner.installation}
               AND id NOT IN (
                 SELECT id FROM notret3_stash_entries
                 WHERE participant = ${input.owner.participant} AND installation = ${input.owner.installation}
                 ORDER BY id DESC LIMIT ${input.maxEntries}
               )`
-          const total = yield* count(input.owner)
+            const total = yield* count(input.owner)
 
-          return { row, count: total }
-        }),
-      ).pipe(Effect.mapError(error => (error instanceof ComposerStashStorageFailure ? error : storageFailure())))
+            return { row, count: total }
+          }),
+        )
+        .pipe(Effect.mapError(error => (error instanceof ComposerStashStorageFailure ? error : storageFailure())))
       const entry = yield* entryOf(written.row)
 
       return { entry, count: written.count }
@@ -119,31 +121,33 @@ export const makeStashStore = (sql: SqlClient.SqlClient) => {
     take: Effect.fn('notret3-stash take')(function* (input: {
       readonly owner: StashOwner
     }): Effect.fn.Return<{ readonly entry: StashEntry | null; readonly count: number }, ComposerStashStorageFailure> {
-      const taken = yield* sql.withTransaction(
-        Effect.gen(function* () {
-          const newest = yield* sql`SELECT id, text, attachments, created_at FROM notret3_stash_entries
+      const taken = yield* sql
+        .withTransaction(
+          Effect.gen(function* () {
+            const newest = yield* sql`SELECT id, text, attachments, created_at FROM notret3_stash_entries
             WHERE participant = ${input.owner.participant} AND installation = ${input.owner.installation}
             ORDER BY id DESC LIMIT 1`
-          const rows = decodeRows(newest)
-          if (Option.isNone(rows)) return yield* Effect.fail(corrupt())
-          const row = rows.value[0]
-          if (row === undefined) {
+            const rows = decodeRows(newest)
+            if (Option.isNone(rows)) return yield* Effect.fail(corrupt())
+            const row = rows.value[0]
+            if (row === undefined) {
+              const total = yield* count(input.owner)
+              return { row: null, count: total }
+            }
+            const entry = yield* entryOf(row)
+            const deleted = yield* sql`DELETE FROM notret3_stash_entries WHERE id = ${row.id} RETURNING id`
+            const removed = decodeRemoved(deleted)
+            if (Option.isNone(removed)) return yield* Effect.fail(corrupt())
+            if (removed.value.length === 0) {
+              const total = yield* count(input.owner)
+              return { row: null, count: total }
+            }
             const total = yield* count(input.owner)
-            return { row: null, count: total }
-          }
-          const entry = yield* entryOf(row)
-          const deleted = yield* sql`DELETE FROM notret3_stash_entries WHERE id = ${row.id} RETURNING id`
-          const removed = decodeRemoved(deleted)
-          if (Option.isNone(removed)) return yield* Effect.fail(corrupt())
-          if (removed.value.length === 0) {
-            const total = yield* count(input.owner)
-            return { row: null, count: total }
-          }
-          const total = yield* count(input.owner)
 
-          return { row: entry, count: total }
-        }),
-      ).pipe(Effect.mapError(error => (error instanceof ComposerStashStorageFailure ? error : storageFailure())))
+            return { row: entry, count: total }
+          }),
+        )
+        .pipe(Effect.mapError(error => (error instanceof ComposerStashStorageFailure ? error : storageFailure())))
 
       return { entry: taken.row, count: taken.count }
     }),

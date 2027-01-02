@@ -25,7 +25,15 @@ describe('makeKernelThreadWorkspaces', () => {
   it.effect('reads the project’s version control, fetches one remote and starts a thread with its workspace through NOTREcode', () =>
     Effect.gen(function* () {
       const { workspaces, calls } = kernelAnswering({
-        'workspaces.startOptions': Effect.succeed({ project: '/work/octo-repo', vcs: 'jj', bases: [], workspaces: [], base: 'main', checkout: null, mode: 'folder' }),
+        'workspaces.startOptions': Effect.succeed({
+          project: '/work/octo-repo',
+          vcs: 'jj',
+          bases: [],
+          workspaces: [],
+          base: 'main',
+          checkout: null,
+          mode: 'folder',
+        }),
         'vcs.fetch': Effect.succeed({ root: '/work/octo-repo', vcs: 'jj', output: 'bookmark: merge-queue@origin [new] tracked' }),
         'workspaces.startThread': Effect.succeed({
           thread: { id: 't9', title: '#7 Add the merge queue', project: '/work/octo-repo' },

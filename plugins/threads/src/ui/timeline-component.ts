@@ -1346,9 +1346,11 @@ const styles = {
     // `web.replyMeta: hidden` on a wide screen (t3code's thread): the message's Copy row stands beside the bubble's foot,
     // to its left, instead of a line under it, so the turn under it starts 28 px closer. Beside, never under: it cannot
     // lie over the next message.
-    '[data-reply-meta="hidden"] &:not([data-phone] *)': {
-      position: 'relative',
-      '& > [data-part="message-actions"]': { position: 'absolute', right: '100%', bottom: 0, marginTop: 0, marginRight: 0.5 },
+    '[data-reply-meta="hidden"] &': {
+      '&:not([data-phone] *)': {
+        position: 'relative',
+        '& > [data-part="message-actions"]': { position: 'absolute', right: '100%', bottom: 0, marginTop: 0, marginRight: 0.5 },
+      },
     },
   }),
   tintedBubble: css.class({ backgroundColor: 'accent-bubble', color: 'bubble-text' }),
@@ -1885,12 +1887,16 @@ const styles = {
     // does (t3code's replies end with their words).
     // A touch screen has no hover to wait for, so the rule rides the `hoverable` media.
     hoverable: {
-      '[data-reply-meta="hidden"] [data-turn]:not(:hover) &[data-last="true"]:not(:focus-within, :has([aria-expanded="true"]), :has([data-meta-pinned]))':
-        { opacity: 0, phone: { opacity: 1 } },
+      '[data-reply-meta="hidden"] [data-turn]:not(:hover) &': {
+        '&[data-last="true"]:not(:focus-within, :has([aria-expanded="true"]), :has([data-meta-pinned]))': {
+          opacity: 0,
+          phone: { opacity: 1 },
+        },
+      },
     },
     // `web.replyMeta: hidden` on a phone: an answer's row lines up under its words, as t3code's does. The 44 px target
     // centres a 16 px icon 14 px in; pulled back 8 px, the icon starts 6 px after the text's edge, t3code's inset.
-    '[data-reply-meta="hidden"] [data-turn="agent"] > &': { phone: { marginLeft: '-8px' } },
+    '[data-reply-meta="hidden"] [data-turn="agent"] > &': { phone: { $raw: { marginLeft: '-8px' } } },
     // Every message's row keeps its own line under the message, shown or not: a row hung in the gap below (dshfiles'
     // zero-height tail) lay over the next message's first line whenever that line reached the row's edge (owner
     // 2026-12-14, after 2026-12-12's two narrower hangs), and hovering must never move the rows under the pointer.
@@ -1957,7 +1963,7 @@ const styles = {
   }),
   pathIcon: css.class({
     'html:not([data-path-links="plain"]) &': { display: 'none' },
-    '[data-path-links="plain"] &': { width: '12px', height: '12px', marginRight: '3px', verticalAlign: '-1px', display: 'inline-block' },
+    '[data-path-links="plain"] &': { width: '12px', height: '12px', $raw: { marginRight: '3px' }, verticalAlign: '-1px', display: 'inline-block' },
   }),
   pathTab: css.class({ overflowWrap: 'anywhere' }),
   // The room Copy link takes at the end of a path. It is part of the line's text and the button is laid over it: a line
@@ -2135,19 +2141,33 @@ const styles = {
       position: 'relative',
       marginLeft: 0,
       // t3code's `pt-1 pb-2 pe-0.5`, its words 3 px in from the column's edge.
-      paddingTop: '4px',
-      paddingBottom: '8px',
-      paddingLeft: '3px',
-      paddingRight: '2px',
+      $raw: { paddingTop: '4px', paddingBottom: '8px', paddingLeft: '3px', paddingRight: '2px' },
       borderRadius: 0,
       _hover: { backgroundColor: 'transparent' },
       '& > [data-part="fold-end"]': { order: 2 },
       // t3code's `border-border/60`: the line under the row, fainter than a border.
-      '&::after': { content: '""', position: 'absolute', left: 0, right: 0, bottom: 0, height: '1px', backgroundColor: 'border', opacity: 0.6, pointerEvents: 'none' },
+      '&::after': {
+        content: '""',
+        position: 'absolute',
+        left: 0,
+        right: 0,
+        bottom: 0,
+        height: '1px',
+        backgroundColor: 'border',
+        opacity: 0.6,
+        pointerEvents: 'none',
+      },
     },
   }),
   /** The turn's end time, shown only by the `ruled` work row (`web.workRow`), at the row's end. */
-  foldEnd: css.class({ display: 'none', marginLeft: 'auto', paddingLeft: 2, color: 'fg-subtle', fontSize: 'xs', '[data-work-row="ruled"] &': { display: 'inline' } }),
+  foldEnd: css.class({
+    display: 'none',
+    marginLeft: 'auto',
+    paddingLeft: 2,
+    color: 'fg-subtle',
+    fontSize: 'xs',
+    '[data-work-row="ruled"] &': { display: 'inline' },
+  }),
   /** The head's call count; the `actions` work summary says it on the line under the head instead. */
   foldCalls: css.class({ whiteSpace: 'pre', '[data-work-summary="actions"] &': { display: 'none' } }),
   /** The closed turn's "Read 1 file and ran 1 command" line (t3code), shown only with the `actions` work summary. */
@@ -2820,9 +2840,7 @@ export const Timeline = TimelineDef.make({
       Subscription.make(
         'answer-actions',
         Stream.suspend(() => pageSettings.of().follow(['web.answerActions'])).pipe(
-          Stream.map(([value]) =>
-            TimelineMessage.LoadedAnswerActions({ actions: Array.isArray(value) ? value.filter(each => typeof each === 'string') : [] }),
-          ),
+          Stream.map(([value]) => TimelineMessage.LoadedAnswerActions({ actions: Array.isArray(value) ? value.filter(each => typeof each === 'string') : [] })),
         ),
       ),
       // The clock runs only while a turn works, or while a queued steer says what it waits for: an idle thread costs no
@@ -3922,7 +3940,10 @@ export const Timeline = TimelineDef.make({
         .children(h.span.class(copied ? iconMasks.check : iconMasks.copy).attr('aria-hidden', 'true'), copied ? 'Copied' : '')
       const entries = messageEntries(item)
       const chosen = side === 'agent' ? model.answerActions : []
-      const row = h.div.class(styles.actions).attr('data-part', 'message-actions').attr('data-last', item.key === lastProse ? 'true' : 'false')
+      const row = h.div
+        .class(styles.actions)
+        .attr('data-part', 'message-actions')
+        .attr('data-last', item.key === lastProse ? 'true' : 'false')
       if (chosen.length === 0) {
         const more = messageMenu(item, side, entries)
         return row.children(...(side === 'user' ? [...clock, copyButton, ...more] : [copyButton, ...more, ...clock]))
@@ -3931,13 +3952,24 @@ export const Timeline = TimelineDef.make({
       // An action whose plugin is off has no entry, so it leaves no gap.
       const inline = new Set(chosen.map(name => `plugin:${name}`))
       return row.attr('data-answer-actions', '').children(
-        ...chosen.flatMap(name => {
+        ...chosen.flatMap(
+          (
+            name,
+          ): ReadonlyArray<
+            typeof copyButton | (typeof clock)[number] | ReturnType<typeof messageMenu>[number] | ReturnType<typeof entryButton>
+          > => {
           if (name === 'copy') return [copyButton]
           if (name === 'time') return clock
-          if (name === 'more') return messageMenu(item, side, entries.filter(entry => !inline.has(entry.value)))
+          if (name === 'more')
+            return messageMenu(
+              item,
+              side,
+              entries.filter(entry => !inline.has(entry.value)),
+            )
           const entry = entries.find(each => each.value === `plugin:${name}`)
           return entry === undefined ? [] : [entryButton(item, entry)]
-        }),
+          },
+        ),
       )
     }
 
@@ -4602,7 +4634,14 @@ export const Timeline = TimelineDef.make({
                   ...(item.refused === 0 ? [] : [h.span.class(styles.foldRefused).attr('data-part', 'fold-refused').children(`${item.refused} refused`)]),
                   ...(item.failed === 0 ? [] : [h.span.class(styles.foldFailed).attr('data-part', 'fold-failed').children(`${item.failed} failed`)]),
                   // The `ruled` work row (`web.workRow`, t3code's) ends with the time the turn ended.
-                  ...(item.end === 0 ? [] : [h.span.class(styles.foldEnd).attr('data-part', 'fold-end').children(TextKit.clock({ at: item.end, now: model.now }))]),
+                  ...(item.end === 0
+                    ? []
+                    : [
+                        h.span
+                          .class(styles.foldEnd)
+                          .attr('data-part', 'fold-end')
+                          .children(TextKit.clock({ at: item.end, now: model.now })),
+                      ]),
                 ),
               h.button
                 .attr('type', 'button')

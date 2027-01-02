@@ -760,10 +760,7 @@
       "evidence": {
         "web": {
           "scenes": ["threads-populated"],
-          "screenshots": [
-            "plugins/threads/artifacts/sidebar-actions/snooze-desktop.webp",
-            "plugins/threads/artifacts/sidebar-actions/snooze-phone.webp"
-          ],
+          "screenshots": ["plugins/threads/artifacts/sidebar-actions/snooze-desktop.webp", "plugins/threads/artifacts/sidebar-actions/snooze-phone.webp"],
           "recordings": []
         }
       },

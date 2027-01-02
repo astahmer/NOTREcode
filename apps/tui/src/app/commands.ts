@@ -412,13 +412,13 @@ const body = (connection: Connection, command: Command, emit: Emit, settings: Co
     // Solo, shared or team: a solo home offers the first Share. A server that does not say (no plugin manager, an older
     // one, a remote that does not expose it) leaves it unknown, and nothing is offered on a guess.
     SaveStatusLine: (command): Effect.Effect<void, unknown> =>
-      connection.invokeEncoded(configSet.id, { key: 'tui.statusLine', value: Schema.encodeSync(StatusLineSetting)(command.setting) }).pipe(
-        Effect.andThen(emit({ _tag: 'StatusLineSaved', setting: command.setting })),
-      ),
+      connection
+        .invokeEncoded(configSet.id, { key: 'tui.statusLine', value: Schema.encodeSync(StatusLineSetting)(command.setting) })
+        .pipe(Effect.andThen(emit({ _tag: 'StatusLineSaved', setting: command.setting }))),
     SaveTerminalTitle: (command): Effect.Effect<void, unknown> =>
-      connection.invokeEncoded(configSet.id, { key: 'tui.terminalTitle', value: Schema.encodeSync(TerminalTitleSetting)(command.setting) }).pipe(
-        Effect.andThen(emit({ _tag: 'TerminalTitleSaved', setting: command.setting })),
-      ),
+      connection
+        .invokeEncoded(configSet.id, { key: 'tui.terminalTitle', value: Schema.encodeSync(TerminalTitleSetting)(command.setting) })
+        .pipe(Effect.andThen(emit({ _tag: 'TerminalTitleSaved', setting: command.setting }))),
     LoadStatusLineFacts: (command): Effect.Effect<void, unknown> =>
       Effect.gen(function* () {
         const readSetting = (key: string) =>

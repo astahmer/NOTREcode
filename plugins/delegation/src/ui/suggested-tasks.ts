@@ -109,8 +109,7 @@ export class StartTasks extends Command.Service<StartTasks>()('suggested-tasks/S
         (input: { readonly threadId: string; readonly messageId: string; readonly taskIds: ReadonlyArray<string>; readonly where: 'workspace' | 'here' }) => {
           const [first, ...rest] = input.taskIds
           // The card only sends a press that names a task; an empty one starts nothing and says so.
-          if (first === undefined)
-            return Effect.succeed(SuggestedTasksMessage.StartFailed({ message: 'No task to start.', taskIds: [], where: input.where }))
+          if (first === undefined) return Effect.succeed(SuggestedTasksMessage.StartFailed({ message: 'No task to start.', taskIds: [], where: input.where }))
           return client
             .invoke(delegationStartSuggested, {
               thread: input.threadId,

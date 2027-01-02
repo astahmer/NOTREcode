@@ -815,7 +815,10 @@ export class ApprovalCycleFailed extends Schema.TaggedError<ApprovalCycleFailed>
 export const approvalsCycleMode = defineOperation({
   id: 'approvals.cycleMode',
   kind: 'mutation',
-  personOnly: 'change the approval mode themselves: `notre approvals cycle-mode`',
+  personOnly: {
+    step: 'change the approval mode themselves: `notre approvals cycle-mode`',
+    undo: 'set the mode back: `notre approvals set-mode <mode>`',
+  },
   ownerOnly: true,
   description:
     'Moves the approval mode (or a contributed step such as `plan`) one step along `approvals.cycle` for `thread` or `project` (default: the calling scope), and returns the mode now in effect. `auto-review` joins the cycle only while `approvals.autoReview.enabled` is true, `plan` only while a plugin contributes that step, and `full-access` per `approvals.cycleFullAccess`. Only a human participant can change it, so an agent cannot widen its own permissions. Runs only when the user asked.',

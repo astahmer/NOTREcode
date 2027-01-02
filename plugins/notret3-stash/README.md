@@ -16,18 +16,18 @@ may push or take it, an agent is refused, and its text never appears in errors, 
 
 ## What it provides
 
-| Entry                            | Exports                                                                                                    |
-| -------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `@notrecode/notret3-stash`       | `makeStashPlugin`                                                                                          |
-| `@notrecode/notret3-stash/contracts` | `composerStash.push`, `composerStash.take`, `StashEntry`, `StashAttachment`, errors, `operations`     |
-| `@notrecode/notret3-stash/settings`  | `StashOptions`, `stashDefaults`                                                                        |
-| `@notrecode/notret3-stash/ui-metadata` | the `thread.composer.lead` item and the `page.notret3stash.stash` typed web command                 |
-| `@notrecode/notret3-stash/ui/stash`  | the hidden composer island                                                                             |
+| Entry                                  | Exports                                                                                           |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `@notrecode/notret3-stash`             | `makeStashPlugin`                                                                                 |
+| `@notrecode/notret3-stash/contracts`   | `composerStash.push`, `composerStash.take`, `StashEntry`, `StashAttachment`, errors, `operations` |
+| `@notrecode/notret3-stash/settings`    | `StashOptions`, `stashDefaults`                                                                   |
+| `@notrecode/notret3-stash/ui-metadata` | the `thread.composer.lead` item and the `page.notret3stash.stash` typed web command               |
+| `@notrecode/notret3-stash/ui/stash`    | the hidden composer island                                                                        |
 
-| Operation             | Kind     | Notes                                                                                                                                                            |
-| --------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `composerStash.push`  | mutation | Stores `text` and `attachments` (data URLs) as the newest stashed draft for the calling person. `attachments` and `text` must not both be empty. Returns `entry` and `count`. |
-| `composerStash.take`  | mutation | Removes and returns the newest stashed draft (`entry: null` when none). Returns the remaining `count`.                                                              |
+| Operation            | Kind     | Notes                                                                                                                                                                         |
+| -------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `composerStash.push` | mutation | Stores `text` and `attachments` (data URLs) as the newest stashed draft for the calling person. `attachments` and `text` must not both be empty. Returns `entry` and `count`. |
+| `composerStash.take` | mutation | Removes and returns the newest stashed draft (`entry: null` when none). Returns the remaining `count`.                                                                        |
 
 Both are confidential and `personOnly`: only the person calls them, never an agent; they are exposed to the page
 (`ui`, `guest`) and as generated CLI commands (`notre draft-stash push`, `notre draft-stash take`) for the person, with
@@ -50,13 +50,13 @@ the agent and MCP channels deliberately omitted.
 
 ## Settings
 
-| Key                                         | Default   | Meaning                                                                       |
-| ------------------------------------------- | --------- | ----------------------------------------------------------------------------- |
-| `notret3-stash.enabled`                     | `false`   | Load the plugin. The NOTREt3 pack turns it on.                                |
-| `notret3-stash.maxEntries`                  | `20`      | Stashed drafts one person keeps; stashing past it drops the oldest.           |
-| `notret3-stash.maxTextCharacters`           | `200000`  | Longest draft text one stashed draft holds.                                   |
-| `notret3-stash.maxAttachmentCharacters`     | `2700000` | Most attachment data-URL characters one stashed draft holds (t3code's bound). |
-| `notret3-stash.maxAttachments`              | `16`      | Most files one stashed draft holds (the composer's own attachment bound).     |
+| Key                                     | Default   | Meaning                                                                       |
+| --------------------------------------- | --------- | ----------------------------------------------------------------------------- |
+| `notret3-stash.enabled`                 | `false`   | Load the plugin. The NOTREt3 pack turns it on.                                |
+| `notret3-stash.maxEntries`              | `20`      | Stashed drafts one person keeps; stashing past it drops the oldest.           |
+| `notret3-stash.maxTextCharacters`       | `200000`  | Longest draft text one stashed draft holds.                                   |
+| `notret3-stash.maxAttachmentCharacters` | `2700000` | Most attachment data-URL characters one stashed draft holds (t3code's bound). |
+| `notret3-stash.maxAttachments`          | `16`      | Most files one stashed draft holds (the composer's own attachment bound).     |
 
 ## Use
 

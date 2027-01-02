@@ -612,9 +612,9 @@ const topStyles = {
     paddingInline: 0.5,
     fontSize: 'sm',
     fontWeight: 'medium',
-    letterSpacing: '-0.01em',
     color: 'fg',
     whiteSpace: 'nowrap',
+    $raw: { letterSpacing: '-0.01em' },
   }),
   nameRest: css.class({ color: 'fg-muted' }),
 }
@@ -655,7 +655,8 @@ const topButton = <M>(
  */
 const sidebarTopItems = (h: Html.H<ShellMessage>, options: { readonly historyMenu: boolean }) =>
   ({
-    'core:name': () => h.span.key('sidebar-name').class(topStyles.name).attr('data-sidebar-name', '').children('NOTRE', h.span.class(topStyles.nameRest).children('code')),
+    'core:name': () =>
+      h.span.key('sidebar-name').class(topStyles.name).attr('data-sidebar-name', '').children('NOTRE', h.span.class(topStyles.nameRest).children('code')),
     'core:history': () =>
       h.span.class(topStyles.items).children(
         topButton(h, {

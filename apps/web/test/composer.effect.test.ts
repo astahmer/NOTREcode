@@ -493,7 +493,6 @@ describe('the composer reports what the person does', () => {
       busy.expect(Locator.attr('id', 'message-draft--p-busy')).toHaveAttribute('data-short-placeholder', 'Steer the turn now')
     }),
   )
-
 })
 
 describe('the draft the thread view draws back', () => {

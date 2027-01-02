@@ -182,16 +182,28 @@ const parsePushRefusal = (output: string): PushRefusal => {
   if (/remote rejected|hook declined|\(reason: /u.test(output)) {
     const said = lines
       .filter(line => line.trim().startsWith('remote:'))
-      .map(line => line.trim().replace(/^remote:/u, '').trim())
+      .map(line =>
+        line
+          .trim()
+          .replace(/^remote:/u, '')
+          .trim(),
+      )
       .filter(line => line.length > 0)
-    const reason = lines.filter(line => /remote rejected|\(reason: /u.test(line)).map(line => /\((?:reason: )?([^()]+)\)\s*$/u.exec(line)?.[1]).find(found => found !== undefined)
+    const reason = lines
+      .filter(line => /remote rejected|\(reason: /u.test(line))
+      .map(line => /\((?:reason: )?([^()]+)\)\s*$/u.exec(line)?.[1])
+      .find(found => found !== undefined)
     const words = remoteWords(said.length > 0 ? said.join(' ') : (reason ?? 'no reason given'))
 
     return { kind: 'declined', message: `The remote declined the push: ${words}`, hint: 'Fix what the remote names, then push again: this never forces.' }
   }
   const first = lines.find(line => /rejected|error/iu.test(line)) ?? output
 
-  return { kind: 'other', message: `The push was refused: ${remoteWords(first)}`, hint: 'Read the words above: the remote may need credentials, then push again.' }
+  return {
+    kind: 'other',
+    message: `The push was refused: ${remoteWords(first)}`,
+    hint: 'Read the words above: the remote may need credentials, then push again.',
+  }
 }
 
 /** The status readers, one per version control system, and the reader of a failed push. */
@@ -256,34 +268,36 @@ export const makeFolderVcs = ({ git, jj, fs, path, jjBackend }: FolderVcsDepende
       const ahead = upstream === null || branch === null ? 0 : yield* jjCount(root, `${jjRemote(branch)}..${jjLocal(branch)}`)
       const behind = upstream === null || branch === null ? 0 : yield* jjCount(root, `${jjLocal(branch)}..${jjRemote(branch)}`)
       const state = stateOf(files, null, conflicted)
-      const hint =
-        state.hint ?? (branch === null ? 'Name the revision to push in a terminal (`jj bookmark create <name> -r @-`), then look again.' : null)
+      const hint = state.hint ?? (branch === null ? 'Name the revision to push in a terminal (`jj bookmark create <name> -r @-`), then look again.' : null)
 
       return { root, vcs: 'jj', branch, upstream, ahead, behind, files, busy: null, ...state, hint } satisfies FolderStatus
     })
 
-  const status = (repository: FolderRepository): Effect.Effect<FolderStatus, FolderRefused> =>
-    (repository.vcs === 'jj' ? jjStatus(repository) : gitStatus(repository)).pipe(
-      Effect.catchTag('GitCommandFailed', error => Effect.fail(commandRefusal(error))),
-      Effect.catchTag('JjCommandFailed', error => Effect.fail(commandRefusal(error))),
-      Effect.withSpan('folder status', { attributes: { vcs: repository.vcs } }),
-    )
+  const status = (repository: FolderRepository): Effect.Effect<FolderStatus, FolderRefused> => {
+    const read: Effect.Effect<FolderStatus, GitCommandFailed | JjCommandFailed> = repository.vcs === 'jj' ? jjStatus(repository) : gitStatus(repository)
+    return read.pipe(Effect.mapError(commandRefusal), Effect.withSpan('folder status', { attributes: { vcs: repository.vcs } }))
+  }
 
   /** A write refuses a folder in the middle of something: a conflict or a half-done git operation. */
   const writable = (found: FolderStatus) =>
     found.state === 'busy' || found.state === 'conflicts'
-      ? Effect.fail(refused(found.state === 'busy' ? `A ${found.busy ?? 'git operation'} is in progress in ${found.root}.` : `${found.root} has conflicts.`, found.hint ?? ''))
+      ? Effect.fail(
+          refused(
+            found.state === 'busy' ? `A ${found.busy ?? 'git operation'} is in progress in ${found.root}.` : `${found.root} has conflicts.`,
+            found.hint ?? '',
+          ),
+        )
       : Effect.void
 
-  const commit = Effect.fn('folder commit')(function* (repository: FolderRepository, input: { readonly message: string; readonly files: ReadonlyArray<string> }) {
+  const commit = Effect.fn('folder commit')(function* (
+    repository: FolderRepository,
+    input: { readonly message: string; readonly files: ReadonlyArray<string> },
+  ) {
     const found = yield* status(repository)
     yield* writable(found)
     if (found.files.length === 0) return yield* refused(`${found.root} has nothing to commit.`, 'Change a file first, then look again.')
     if (!sameFiles(input.files, found.files))
-      return yield* refused(
-        'The folder’s changed files are not the ones you saw, so nothing was committed.',
-        'Look at the changed files again, then commit.',
-      )
+      return yield* refused('The folder’s changed files are not the ones you saw, so nothing was committed.', 'Look at the changed files again, then commit.')
     const paths = pathsOf(found.files)
     const root = repository.root
     if (repository.vcs === 'git') {
@@ -299,7 +313,9 @@ export const makeFolderVcs = ({ git, jj, fs, path, jjBackend }: FolderVcsDepende
     // The bookmark git would have advanced: it moves forward only (jj refuses a sideways or backwards move).
     if (found.branch !== null)
       yield* jj.text(['bookmark', 'move', found.branch, '--to', '@-'], { cwd: root, ignoreWorkingCopy: true }).pipe(Effect.mapError(commandRefusal))
-    const made = yield* jj.text(['log', '--no-graph', '-r', '@-', '-T', 'commit_id'], { cwd: root, ignoreWorkingCopy: true }).pipe(Effect.mapError(commandRefusal))
+    const made = yield* jj
+      .text(['log', '--no-graph', '-r', '@-', '-T', 'commit_id'], { cwd: root, ignoreWorkingCopy: true })
+      .pipe(Effect.mapError(commandRefusal))
 
     return { commit: made, branch: found.branch, files: found.files.map(file => file.path) }
   })
@@ -311,7 +327,9 @@ export const makeFolderVcs = ({ git, jj, fs, path, jjBackend }: FolderVcsDepende
     if (branch === null) return yield* refused(`${found.root} has no branch to push.`, found.hint ?? '')
     const root = repository.root
     if (repository.vcs === 'git') {
-      const upstream = yield* git.answer(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}'], { cwd: root }).pipe(Effect.mapError(commandRefusal))
+      const upstream = yield* git
+        .answer(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}'], { cwd: root })
+        .pipe(Effect.mapError(commandRefusal))
       const remoteOf = yield* git.answer(['config', '--get', `branch.${branch}.remote`], { cwd: root }).pipe(Effect.mapError(commandRefusal))
       const mergeOf = yield* git.answer(['config', '--get', `branch.${branch}.merge`], { cwd: root }).pipe(Effect.mapError(commandRefusal))
       const tracked = upstream.exitCode === 0 && remoteOf.exitCode === 0 && mergeOf.exitCode === 0
@@ -324,7 +342,10 @@ export const makeFolderVcs = ({ git, jj, fs, path, jjBackend }: FolderVcsDepende
       const target = tracked ? mergeOf.stdout.trim() : `refs/heads/${branch}`
       const args = ['push', ...(tracked ? [] : ['--set-upstream']), remote, `refs/heads/${branch}:${target}`]
       const pushed = yield* git.answer(args, { cwd: root }).pipe(Effect.mapError(commandRefusal))
-      const output = [pushed.stdout, pushed.stderr].map(stream => stream.trim()).filter(stream => stream.length > 0).join('\n')
+      const output = [pushed.stdout, pushed.stderr]
+        .map(stream => stream.trim())
+        .filter(stream => stream.length > 0)
+        .join('\n')
       if (pushed.exitCode !== 0) {
         const why = parsePushRefusal(output)
 
@@ -361,8 +382,15 @@ export const makeFolderVcs = ({ git, jj, fs, path, jjBackend }: FolderVcsDepende
   const defaultBase = Effect.fn('folder default base')(function* (repository: FolderRepository) {
     const root = repository.root
     if (repository.vcs === 'jj') {
-      const trunk = yield* jj.text(['bookmark', 'list', '-r', 'trunk()', '-T', 'name ++ "\\n"'], { cwd: root, ignoreWorkingCopy: true }).pipe(Effect.orElseSucceed(() => ''))
-      return trunk.split('\n').find(name => name.trim().length > 0)?.trim() ?? 'main'
+      const trunk = yield* jj
+        .text(['bookmark', 'list', '-r', 'trunk()', '-T', 'name ++ "\\n"'], { cwd: root, ignoreWorkingCopy: true })
+        .pipe(Effect.orElseSucceed(() => ''))
+      return (
+        trunk
+          .split('\n')
+          .find(name => name.trim().length > 0)
+          ?.trim() ?? 'main'
+      )
     }
     const head = yield* git.answer(['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD'], { cwd: root }).pipe(Effect.option)
 
@@ -371,8 +399,6 @@ export const makeFolderVcs = ({ git, jj, fs, path, jjBackend }: FolderVcsDepende
 
   return { locate, status, commit, push, defaultBase }
 }
-
-export type FolderVcs = ReturnType<typeof makeFolderVcs>
 
 export interface FolderVcsContributionDependencies extends FolderVcsDependencies {
   /** The thread's own workspace record: a thread that has one is refused, so these actions never reach its project folder. */
@@ -458,9 +484,9 @@ export const folderVcsContributions = (deps: FolderVcsContributionDependencies):
             repos: [],
           }
           const remote = yield* publisher.originOf(workspace).pipe(Effect.catch(error => Effect.fail(commandRefusal(error))))
-          const opened = publisher.forgeOf(remote).pipe(
-            Effect.flatMap(({ forge, target }) => publisher.open({ forge, target, workspace, head, base, title: input.title, body: input.body })),
-          )
+          const opened = publisher
+            .forgeOf(remote)
+            .pipe(Effect.flatMap(({ forge, target }) => publisher.open({ forge, target, workspace, head, base, title: input.title, body: input.body })))
           return yield* opened.pipe(Effect.mapError(error => refused(error.message, error.hint)))
         }).pipe(Effect.withSpan('folder pull request open')),
     }),

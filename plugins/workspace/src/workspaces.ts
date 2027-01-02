@@ -98,7 +98,6 @@ import { TextKit } from '@notrecode/runtime-contracts/text'
 /** The reads `registeredProject` makes: the installation's own project and the registered ones. */
 const projectReads = { info: 'runtime.info', list: 'projects.list' } as const
 
-
 /**
  * Which project a `workspaces.create` or `workspaces.recipe` call acts on, and where that answer came from: a refusal
  * names the way out only when the caller did not name the path, because only the caller can point at this machine.
@@ -280,7 +279,8 @@ export const workspaceContributions = ({
       // The lines are each revision's own, summed, as a thread's details card counts its workspace.
       const revisions = reads.flatMap(read => read.log.revisions)
       const [only] = repos
-      const branch = project.kind === 'single' && only !== undefined ? yield* ForgeReads.branch({ jj, git }, { vcs: only.vcs, path: only.project, repos: [] }) : null
+      const branch =
+        project.kind === 'single' && only !== undefined ? yield* ForgeReads.branch({ jj, git }, { vcs: only.vcs, path: only.project, repos: [] }) : null
 
       return {
         branch,
@@ -1541,7 +1541,9 @@ export const workspaceContributions = ({
                     each => each.flat().length,
                   ),
               // A bookmark is a forge's notion: a multi-repo workspace or one with several has none to name.
-              branch: branchKept ? Effect.succeed(knownBranch.branch) : Effect.map(ForgeReads.branch({ jj, git }, workspace).pipe(Effect.option), Option.getOrNull),
+              branch: branchKept
+                ? Effect.succeed(knownBranch.branch)
+                : Effect.map(ForgeReads.branch({ jj, git }, workspace).pipe(Effect.option), Option.getOrNull),
             },
             { concurrency: 'unbounded' },
           )

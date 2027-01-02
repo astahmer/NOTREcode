@@ -374,10 +374,7 @@ export const TerminalNoDeps = TerminalDef.make({
       if (action === 'hide') return $.emit(IslandEvents.RunCommand({ command: 'layout.command', input: { command: 'toggleBottom' } }))
       if (panel === '') return $
       if (action === 'close') return $.emit(IslandEvents.RunCommand({ command: 'tab.close', input: { panel } }))
-      if (action === 'new')
-        return $.emit(
-          IslandEvents.RunCommand({ command: 'layout.open', input: { kind: 'terminal', to: { _tag: 'Bottom', index: 1 } } }),
-        )
+      if (action === 'new') return $.emit(IslandEvents.RunCommand({ command: 'layout.open', input: { kind: 'terminal', to: { _tag: 'Bottom', index: 1 } } }))
       return $.emit(IslandEvents.RunCommand({ command: 'tab.layout', input: { panel, action } }))
     },
     Opened: ($, { name, thread, pin, command, instance }) => {
@@ -421,50 +418,53 @@ export const TerminalNoDeps = TerminalDef.make({
       .attr('aria-label', 'Terminal')
       .class(styles.root)
       .children(
-        h.div.class(styles.toolbar).attr('data-terminal-toolbar', '').children(
-          h.button
-            .attr('type', 'button')
-            .class(styles.toolbarButton)
-            .attr('aria-label', 'Split terminal right')
-            .attr('data-tip', 'Split right')
-            .attr('data-terminal-action', 'splitRight')
-            .on('click', TerminalMessage.ToolbarPressed({ action: 'splitRight' }))
-            .children(h.span.class(classes(iconMasks.splitRight, styles.toolbarIcon)).attr('aria-hidden', 'true')),
-          h.button
-            .attr('type', 'button')
-            .class(styles.toolbarButton)
-            .attr('aria-label', 'Split terminal down')
-            .attr('data-tip', 'Split down')
-            .attr('data-terminal-action', 'splitDown')
-            .on('click', TerminalMessage.ToolbarPressed({ action: 'splitDown' }))
-            .children(h.span.class(classes(iconMasks.splitDown, styles.toolbarIcon)).attr('aria-hidden', 'true')),
-          h.span.class(styles.toolbarRule).attr('aria-hidden', 'true'),
-          h.button
-            .attr('type', 'button')
-            .class(styles.toolbarButton)
-            .attr('aria-label', 'New terminal')
-            .attr('data-tip', 'New terminal')
-            .attr('data-terminal-action', 'new')
-            .on('click', TerminalMessage.ToolbarPressed({ action: 'new' }))
-            .children(h.span.class(classes(iconMasks.plus, styles.toolbarIcon)).attr('aria-hidden', 'true')),
-          h.span.class(styles.toolbarRule).attr('aria-hidden', 'true'),
-          h.button
-            .attr('type', 'button')
-            .class(styles.toolbarButton)
-            .attr('aria-label', 'Close terminal')
-            .attr('data-tip', 'Kill terminal')
-            .attr('data-terminal-action', 'close')
-            .on('click', TerminalMessage.ToolbarPressed({ action: 'close' }))
-            .children(h.span.class(classes(iconMasks.trash, styles.toolbarIcon)).attr('aria-hidden', 'true')),
-          h.button
-            .attr('type', 'button')
-            .class(styles.toolbarButton)
-            .attr('aria-label', 'Hide terminal drawer')
-            .attr('data-tip', 'Hide terminal')
-            .attr('data-terminal-action', 'hide')
-            .on('click', TerminalMessage.ToolbarPressed({ action: 'hide' }))
-            .children(h.span.class(classes(iconMasks.close, styles.toolbarIcon)).attr('aria-hidden', 'true')),
-        ),
+        h.div
+          .class(styles.toolbar)
+          .attr('data-terminal-toolbar', '')
+          .children(
+            h.button
+              .attr('type', 'button')
+              .class(styles.toolbarButton)
+              .attr('aria-label', 'Split terminal right')
+              .attr('data-tip', 'Split right')
+              .attr('data-terminal-action', 'splitRight')
+              .on('click', TerminalMessage.ToolbarPressed({ action: 'splitRight' }))
+              .children(h.span.class(classes(iconMasks.splitRight, styles.toolbarIcon)).attr('aria-hidden', 'true')),
+            h.button
+              .attr('type', 'button')
+              .class(styles.toolbarButton)
+              .attr('aria-label', 'Split terminal down')
+              .attr('data-tip', 'Split down')
+              .attr('data-terminal-action', 'splitDown')
+              .on('click', TerminalMessage.ToolbarPressed({ action: 'splitDown' }))
+              .children(h.span.class(classes(iconMasks.splitDown, styles.toolbarIcon)).attr('aria-hidden', 'true')),
+            h.span.class(styles.toolbarRule).attr('aria-hidden', 'true'),
+            h.button
+              .attr('type', 'button')
+              .class(styles.toolbarButton)
+              .attr('aria-label', 'New terminal')
+              .attr('data-tip', 'New terminal')
+              .attr('data-terminal-action', 'new')
+              .on('click', TerminalMessage.ToolbarPressed({ action: 'new' }))
+              .children(h.span.class(classes(iconMasks.plus, styles.toolbarIcon)).attr('aria-hidden', 'true')),
+            h.span.class(styles.toolbarRule).attr('aria-hidden', 'true'),
+            h.button
+              .attr('type', 'button')
+              .class(styles.toolbarButton)
+              .attr('aria-label', 'Close terminal')
+              .attr('data-tip', 'Kill terminal')
+              .attr('data-terminal-action', 'close')
+              .on('click', TerminalMessage.ToolbarPressed({ action: 'close' }))
+              .children(h.span.class(classes(iconMasks.trash, styles.toolbarIcon)).attr('aria-hidden', 'true')),
+            h.button
+              .attr('type', 'button')
+              .class(styles.toolbarButton)
+              .attr('aria-label', 'Hide terminal drawer')
+              .attr('data-tip', 'Hide terminal')
+              .attr('data-terminal-action', 'hide')
+              .on('click', TerminalMessage.ToolbarPressed({ action: 'hide' }))
+              .children(h.span.class(classes(iconMasks.close, styles.toolbarIcon)).attr('aria-hidden', 'true')),
+          ),
         model.command &&
           h.div.class(styles.phoneHeader).children(
             PanelParts.header(h, {

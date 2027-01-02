@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
+import { Menu, MenuEvents } from '@effect/ui-kit'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import type { FolderStatus } from '../src/folder-vcs-contracts.ts'
@@ -123,7 +124,10 @@ describe('the folder git part', () => {
       s.expect(part('folder-title')).toHaveValue('feature')
       s.click(part('folder-confirm-pull-request'))
       s.expectHas(OpenPullRequest.make({ thread: 't1', title: 'feature' }))
-      s.resolve(OpenPullRequest, Message.Done({ line: 'Opened pull request #7', pr: { number: 7, url: 'https://github.com/o/r/pull/7' }, at: now - 5 * 60_000 }))
+      s.resolve(
+        OpenPullRequest,
+        Message.Done({ line: 'Opened pull request #7', pr: { number: 7, url: 'https://github.com/o/r/pull/7' }, at: now - 5 * 60_000 }),
+      )
       s.expect(part('folder-done')).toHaveText('Opened pull request #7 · open')
       s.resolve(Load, loaded({ state: 'clean', files: [] }))
     }),
@@ -165,9 +169,9 @@ describe('the folder git part', () => {
       s.click(part('folder-menu-button'))
       s.expect(part('folder-menu-button')).toHaveAttribute('aria-expanded', 'true')
       s.expect(part('folder-menu')).toHaveText('CommitPushCreate PR')
-      s.expect(Locator.inside(part('folder-menu'), Locator.attr('data-step', 'commit'))).toHaveAttribute('disabled', '')
+      s.expect(Locator.inside(part('folder-menu'), Locator.attr('data-step', 'commit'))).toHaveAttribute('aria-disabled', 'true')
       // A menu row opens the same confirmation as the bar's button, and closes the menu.
-      s.click(Locator.inside(part('folder-menu'), Locator.attr('data-step', 'push')))
+      s.childEmit(Menu, 'folder-menu', MenuEvents.Picked({ value: 'push' }))
       s.expect(part('folder-menu')).toBeAbsent()
       s.expect(part('folder-confirm')).toHaveAttribute('data-step', 'push')
       s.expect(part('folder-split-primary')).toHaveAttribute('disabled', '')

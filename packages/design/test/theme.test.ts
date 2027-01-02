@@ -113,7 +113,9 @@ describe('@notrecode/design theme', () => {
       dark: warmStone.dark,
       shape: { radii: { lg: '8px', xl: '16px' }, fonts: { sans: 'system-ui, sans-serif' }, fontSizes: { sm: '14px' } },
     })
-    expect(css).toContain(':root[data-theme="round-ink"]{--notre-radius-lg:8px;--notre-radius-xl:16px;--notre-font-sans:system-ui, sans-serif;--notre-text-sm:14px;}')
+    expect(css).toContain(
+      ':root[data-theme="round-ink"]{--notre-radius-lg:8px;--notre-radius-xl:16px;--notre-font-sans:system-ui, sans-serif;--notre-text-sm:14px;}',
+    )
     expect(css).not.toContain('--notre-radius-md')
     expect(ThemeColors.css({ id: 'flat-ink', dark: warmStone.dark })).not.toContain('--notre-radius')
   })

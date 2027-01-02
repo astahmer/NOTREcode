@@ -65,7 +65,7 @@ export class ThreadOrProjectInvalid extends Schema.TaggedError<ThreadOrProjectIn
 }) {}
 
 /** What a thread-or-project read works on, once `threadOrProject` checked it. */
-export type ThreadOrProject = { readonly kind: 'thread'; readonly thread: string } | { readonly kind: 'project'; readonly folder: string }
+type ThreadOrProject = { readonly kind: 'thread'; readonly thread: string } | { readonly kind: 'project'; readonly folder: string }
 
 /**
  * Exactly one of `thread` and `project`; a project must be registered (`registeredProject`). The folder answered is the

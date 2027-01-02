@@ -3,6 +3,7 @@ import type { Html } from '@effect/ui/html'
 import { Effect, Match, Schema } from 'effect'
 import { pagePart } from '@notrecode/web-plugin/page-part'
 import { classes } from '@notrecode/web-plugin/design'
+import { closeButton } from '@notrecode/web-plugin/dialog-chrome'
 import { css } from '@notrecode/design/css'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Link } from '@notrecode/web-plugin/link'
@@ -296,23 +297,6 @@ const styles = {
     phone: { height: 'tap', '& > :not([aria-hidden])': { display: 'none' } },
   }),
   crumbIcon: css.class({ width: '14px', height: '14px' }),
-  crumbClose: css.class({
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flex: 'none',
-    width: '28px',
-    height: '28px',
-    padding: 0,
-    border: 'none',
-    borderRadius: 'sm',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
-    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
-    phone: { width: 'tap', height: 'tap' },
-  }),
   /** A view drawn on the shared panel page loses its inset and its title here: the section header names it already. */
   panel: css.class({
     minWidth: 0,
@@ -681,14 +665,7 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
           )
           .on('click', inputs.run({ id: pageCommandId('settings.restore'), input: { keys: [...keys] } }))
           .children(h.span.class(classes(iconMasks.undo, styles.crumbIcon)).attr('aria-hidden', 'true'), h.span.children('Restore defaults')),
-        inputs.close !== undefined &&
-          h.button
-            .attr('type', 'button')
-            .attr('id', 'settings-crumb-close')
-            .class(styles.crumbClose)
-            .attr('aria-label', 'Close settings')
-            .on('click', inputs.close)
-            .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
+        inputs.close !== undefined && closeButton(h, { onPress: inputs.close, label: 'Close settings' }),
       )
   const panelBox = h.div
     .key('settings-section-panel')

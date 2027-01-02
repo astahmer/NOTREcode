@@ -304,10 +304,14 @@ const shapeRule = (id: string, shape: ThemeShape | undefined) => {
     ['notre-text', shape.fontSizes],
   ] as const
   const declarations = groups
-    .flatMap(([prefix, values]) => Object.entries(values ?? {}).filter((entry): entry is [string, string] => entry[1] !== undefined).map(([name, value]) => {
-      if (!shapeValue.test(value)) throw new Error(`theme ${id} gives ${prefix}-${name} a value that is not a length or a font stack`)
-      return `--${prefix}-${name}:${value};`
-    }))
+    .flatMap(([prefix, values]) =>
+      Object.entries(values ?? {})
+        .filter((entry): entry is [string, string] => entry[1] !== undefined)
+        .map(([name, value]) => {
+          if (!shapeValue.test(value)) throw new Error(`theme ${id} gives ${prefix}-${name} a value that is not a length or a font stack`)
+          return `--${prefix}-${name}:${value};`
+        }),
+    )
     .join('')
   return declarations === '' ? '' : `:root[data-theme="${id}"]{${declarations}}`
 }

@@ -31,10 +31,7 @@ const configuredDefaultLayout = (client: Context.Service.Shape<typeof KernelClie
   readSettings(['web.layoutPreset', 'web.layoutPresets']).pipe(
     Effect.provideService(KernelClient, client),
     Effect.map(([selected, declared]) => {
-      const layout = layoutPresetDocument(
-        [...builtinLayoutPresets, ...decodeLayoutPresets(declared)],
-        typeof selected === 'string' ? selected : undefined,
-      )
+      const layout = layoutPresetDocument([...builtinLayoutPresets, ...decodeLayoutPresets(declared)], typeof selected === 'string' ? selected : undefined)
       ShellLayout.setDefaultLayout(layout)
       return layout
     }),

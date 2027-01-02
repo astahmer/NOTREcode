@@ -1392,7 +1392,13 @@ const styles = {
   newPageInline: css.class({ '[data-start-heading="regular"] [data-phone] &': { display: 'none' } }),
   newPageUnder: css.class({
     display: 'none',
-    '[data-start-heading="regular"] [data-phone] &': { display: 'block', margin: 0, marginTop: '-12px', color: 'fg', fontWeight: 'medium', $raw: { fontSize: '16px' } },
+    '[data-start-heading="regular"] [data-phone] &': {
+      display: 'block',
+      margin: 0,
+      color: 'fg',
+      fontWeight: 'medium',
+      $raw: { fontSize: '16px', marginTop: '-12px' },
+    },
   }),
   /** Under the header: the conversation, and beside it the context column (t3code's and Claude's right-side cards). */
   stage: css.class({ display: 'flex', flex: 1, minHeight: 0, '[data-context-placement="card"] &': { position: 'relative' } }),
@@ -1425,10 +1431,10 @@ const styles = {
     '[data-context-placement="card"] &': {
       '&:has(~ [data-context-slot="column"] [data-ui-item] > *)': {
         paddingInlineEnd: '276px',
-        '& [data-part="thread-column"]': { paddingInline: '48px' },
+        '& [data-part="thread-column"]': { $raw: { paddingInline: '48px' } },
         '@container (inline-size < 56rem)': { paddingInlineEnd: 0, '& [data-part="thread-column"]': { paddingInline: 2 } },
         // `threads.phoneHeader: crumb` (t3code's phone) keeps its 12 px edge with the card there too (`columnBase`).
-        '[data-phone] [data-phone-header="crumb"] & [data-part="thread-column"]': { paddingInline: 1.5 },
+        '[data-phone] [data-phone-header="crumb"] &': { '& [data-part="thread-column"]': { paddingInline: 1.5 } },
       },
       // The new-thread page centres its question and message box in the room left of the card, as t3code's does.
       '&:has(~ [data-part="context-host"]:not([data-context-slot]) [data-ui-item] [data-part]:not([hidden]))': {
@@ -1438,10 +1444,10 @@ const styles = {
     },
     // `web.startHeading: regular` on a phone (t3code's hero): the heading and message box stand centred in the page.
     // 120 px held under them lifts the block to t3code's place, its question about 320 px from the top of a 844 px screen.
-    '[data-start-heading="regular"] [data-phone] [data-thread-empty="true"] &': { justifyContent: 'center', paddingTop: 0, paddingBottom: '120px' },
+    '[data-start-heading="regular"] [data-phone] [data-thread-empty="true"] &': { justifyContent: 'center', paddingTop: 0, $raw: { paddingBottom: '120px' } },
     // `web.startHeading: regular` on a desktop: the centred heading and box sit 13 px lower, t3code's box top at 347 px
     // of a 900 px window, not 334 (26 px of padding moves the centred block by half of it).
-    '[data-start-heading="regular"] [data-thread-empty="true"] &': { paddingTop: '26px' },
+    '[data-start-heading="regular"] [data-thread-empty="true"] &': { $raw: { paddingTop: '26px' } },
   }),
   /** What the marks take of the conversation while they show (`web.threadMarks`). */
   gutter: css.class({
@@ -1490,7 +1496,7 @@ const styles = {
       borderWidth: '1px',
       borderStyle: 'solid',
       borderColor: 'border',
-      borderRadius: '16px',
+      $raw: { borderRadius: '16px' },
       backgroundColor: 'bg-raised',
       boxShadow: 'popover',
       '&[data-context-slot="folded"]': { display: 'none' },
@@ -1950,7 +1956,7 @@ const styles = {
     $raw: { paddingBottom: 'max(16px, env(safe-area-inset-bottom))' },
     phoneLayout: { paddingBottom: 1.5 },
     // `web.composerPadding: roomy` (t3code's box): 20 px under the card on a desktop.
-    '[data-composer-padding="roomy"] &:not([data-phone] *)': { paddingBottom: '20px' },
+    '[data-composer-padding="roomy"] &': { '&:not([data-phone] *)': { $raw: { paddingBottom: '20px' } } },
     // The phone bar folds over the page on an open thread (`phone-nav.ts`, `data-phone-bar-over`): its layout row stays
     // folded and the open bar draws 24 px up, so the composer rides up 24 px with it (transform only) and returns as it
     // folds. The keyboard hides the bar: no lift then, the composer takes the whole bottom as before.
@@ -2008,7 +2014,7 @@ const styles = {
     '[data-wb-focus] &': { display: 'none' },
     // `web.composerPadding: roomy` (t3code's box): a line whose items are all hidden (`web.regions`) takes no room, so the
     // box stands 20 px over the page's foot.
-    '[data-composer-padding="roomy"] &:not(:has([data-ui-item] > *))': { display: 'none' },
+    '[data-composer-padding="roomy"] &': { '&:not(:has([data-ui-item] > *))': { display: 'none' } },
     // Spelled whole: nested under `phoneLayout`, the panel's selector would land before `[data-phone]`, not inside it.
     '&:is([data-phone] *):has([data-ui-moved])': { display: 'flex' },
     '&:is([data-phone] [data-thread-panel]:not(:has([data-meter-toggle] > input:checked)) *):has([data-ui-moved]) [data-ui-item]:not([data-ui-moved])': {
@@ -2059,7 +2065,7 @@ const styles = {
         paddingInline: 2,
         paddingBottom: 0,
         minHeight: '46px',
-        lineHeight: '22.75px',
+        $raw: { lineHeight: '22.75px' },
       },
       '& [data-part="composer-bar"]': { paddingTop: 1 },
       // No grip on its top edge until the pointer or the keyboard reaches it: t3code's card has a plain edge.
@@ -2079,7 +2085,7 @@ const styles = {
    */
   cardInline: css.class({
     '[data-phone-composer="inline"] [data-phone] [data-thread-empty="false"] &': {
-      '& [data-part="composer-editor"]': { minHeight: '22.75px', paddingRight: '56px' },
+      '& [data-part="composer-editor"]': { minHeight: '22.75px', $raw: { paddingRight: '56px' } },
       // The placeholder stands over the padding box, so it stops short of Send instead of under it.
       '& [data-part="composer-editor"][data-empty="true"]::before': { maxWidth: 'calc(100% - 88px)' },
       // The item's wrappers are `display: contents` and take no position: the seat holding the button does.
@@ -2107,20 +2113,38 @@ const styles = {
         overflow: 'hidden',
         whiteSpace: 'nowrap',
         textOverflow: 'ellipsis',
-        paddingTop: '13px',
-        paddingBottom: '10px',
-        paddingLeft: '12px',
-        paddingRight: '52px',
+        $raw: { paddingTop: '13px', paddingBottom: '10px', paddingLeft: '12px', paddingRight: '52px' },
       },
-      '&:not(:focus-within):not(:has([data-keeps-open])) [data-part="composer-editor"] *': { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
-      '&:not(:focus-within):not(:has([data-keeps-open])) [data-part="composer-editor"][data-empty="true"]::before': { content: 'attr(data-short-placeholder)', maxWidth: 'calc(100% - 64px)' },
+      '&:not(:focus-within):not(:has([data-keeps-open])) [data-part="composer-editor"] *': {
+        whiteSpace: 'nowrap',
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+      },
+      '&:not(:focus-within):not(:has([data-keeps-open])) [data-part="composer-editor"][data-empty="true"]::before': {
+        content: 'attr(data-short-placeholder)',
+        maxWidth: 'calc(100% - 64px)',
+      },
       // The row under the line keeps the model chip alone, at its start; the paperclip and the other controls wait for a tap.
       // Its controls keep their 44 px touch targets, standing over the card's edge.
-      '&:not(:focus-within):not(:has([data-keeps-open])) [data-part="composer-bar"]': { height: '32px', minHeight: '32px', paddingTop: 0, paddingBottom: 0, alignItems: 'center' },
+      '&:not(:focus-within):not(:has([data-keeps-open])) [data-part="composer-bar"]': {
+        height: '32px',
+        minHeight: '32px',
+        paddingTop: 0,
+        paddingBottom: 0,
+        alignItems: 'center',
+      },
       '&:not(:focus-within):not(:has([data-keeps-open])) [data-part="composer-bar"] > :first-child': { display: 'none' },
-      '&:not(:focus-within):not(:has([data-keeps-open])) [data-part="composer-bar"] > :last-child': { height: '32px', minHeight: '32px', marginLeft: 0, paddingInline: '6px', alignItems: 'center' },
-      '&:not(:focus-within):not(:has([data-keeps-open])) [data-part="composer-bar"] > :last-child > :not(:has([data-ui-item="models.picker"], [data-ui-item="core:send"]))': { display: 'none' },
-      '&:not(:focus-within):not(:has([data-keeps-open])) [data-part="composer-bar"] [data-ui-item]:not([data-ui-item="models.picker"], [data-ui-item="core:send"])': { display: 'none' },
+      '&:not(:focus-within):not(:has([data-keeps-open])) [data-part="composer-bar"] > :last-child': {
+        height: '32px',
+        minHeight: '32px',
+        marginLeft: 0,
+        $raw: { paddingInline: '6px' },
+        alignItems: 'center',
+      },
+      '&:not(:focus-within):not(:has([data-keeps-open])) [data-part="composer-bar"] > :last-child > :not(:has([data-ui-item="models.picker"], [data-ui-item="core:send"]))':
+        { display: 'none' },
+      '&:not(:focus-within):not(:has([data-keeps-open])) [data-part="composer-bar"] [data-ui-item]:not([data-ui-item="models.picker"], [data-ui-item="core:send"])':
+        { display: 'none' },
       // The item's wrappers are `display: contents` and take no position: the seat holding the button does.
       '&:not(:focus-within):not(:has([data-keeps-open])) [data-part="composer-bar"] [data-ui-item="core:send"] [data-part="composer-seat"]': {
         position: 'absolute',
@@ -2128,7 +2152,12 @@ const styles = {
         right: '4px',
         transform: 'translateY(-50%)',
       },
-      '&:not(:focus-within):not(:has([data-keeps-open])) [data-part="composer-bar"] [data-ui-item="core:send"] button': { width: '32px', height: '32px', minWidth: '32px', minHeight: '32px' },
+      '&:not(:focus-within):not(:has([data-keeps-open])) [data-part="composer-bar"] [data-ui-item="core:send"] button': {
+        width: '32px',
+        height: '32px',
+        minWidth: '32px',
+        minHeight: '32px',
+      },
     },
   }),
   missing: css.class({ justifyContent: 'center' }),
@@ -2161,11 +2190,13 @@ const styles = {
     // aria-label still names its choice.
     '[data-phone] [data-phone-header="crumb"] &': { '& button > :not(:first-child)': { display: 'none' } },
     // `web.startHeading: regular` on a desktop: t3code's quiet row under the box, small muted words and no chevrons.
-    '[data-start-heading="regular"] &:not([data-phone] *)': {
-      paddingTop: 0.75,
-      '& button': { minHeight: '24px', fontSize: 'xs', color: 'fg-muted', gap: 0.5 },
-      '& button > span:first-child': { width: '12px', height: '12px' },
-      '& button > span:nth-child(3):last-child': { display: 'none' },
+    '[data-start-heading="regular"] &': {
+      '&:not([data-phone] *)': {
+        paddingTop: 0.75,
+        '& button': { minHeight: '24px', fontSize: 'xs', color: 'fg-muted', gap: 0.5 },
+        '& button > span:first-child': { width: '12px', height: '12px' },
+        '& button > span:nth-child(3):last-child': { display: 'none' },
+      },
     },
   }),
   /** A phone's New page with the heading on: the two choosers centred on one line, 8 px apart. */
@@ -2759,7 +2790,10 @@ const headerView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thread
                   .class(styles.crumb)
                   .attr('data-part', 'thread-crumb')
                   .children(
-                    ProjectMark.draw(h, { name: project, icon: !newPage && model.phoneProject.thread === threadView.threadId ? model.phoneProject.image : null }),
+                    ProjectMark.draw(h, {
+                      name: project,
+                      icon: !newPage && model.phoneProject.thread === threadView.threadId ? model.phoneProject.image : null,
+                    }),
                     h.span.class(truncate).children(project),
                     h.span.class(styles.crumbSeparator).attr('aria-hidden', 'true').children('/'),
                   )
@@ -2842,10 +2876,7 @@ const projectLabelOf = (project: string): string => (project === '' ? '' : proje
  * The heading's words around the project's name, so the name takes its own look and a phone can move it (with the
  * " in " before it) under the heading; none when there is no project or the words do not name it.
  */
-const newPageWordsOf = (
-  question: string,
-  name: string,
-): { readonly lead: string; readonly join: string; readonly after: string } | undefined => {
+const newPageWordsOf = (question: string, name: string): { readonly lead: string; readonly join: string; readonly after: string } | undefined => {
   const words = question === '' ? 'What should change in {project}?' : question
   const at = words.indexOf('{project}')
   if (name === '' || at < 0) return undefined
@@ -2874,11 +2905,7 @@ const newPageHeadingView = <M>(h: Html.H<M>, model: ThreadPanelModel) => {
         .children(
           ...(words === undefined
             ? [newPageQuestionOf(question, name)]
-            : [
-                words.lead,
-                h.span.class(styles.newPageInline).children(words.join, h.span.class(styles.newPageProject).children(name)),
-                words.after,
-              ]),
+            : [words.lead, h.span.class(styles.newPageInline).children(words.join, h.span.class(styles.newPageProject).children(name)), words.after]),
         ),
       words !== undefined && h.p.class(styles.newPageUnder).children(name),
     )

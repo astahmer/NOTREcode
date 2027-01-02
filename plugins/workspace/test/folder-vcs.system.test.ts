@@ -70,10 +70,13 @@ describe('a git project folder', () => {
         yield* t.write(t.path.join(t.root, 'new file.txt'), 'new\n')
         const changed = yield* t.folderVcs.status(repository)
         assert.strictEqual(changed.state, 'changes')
-        assert.sameDeepMembers([...changed.files], [
-          { path: 'README.md', change: 'modified', from: null },
-          { path: 'new file.txt', change: 'untracked', from: null },
-        ])
+        assert.sameDeepMembers(
+          [...changed.files],
+          [
+            { path: 'README.md', change: 'modified', from: null },
+            { path: 'new file.txt', change: 'untracked', from: null },
+          ],
+        )
 
         // A file appeared after the person looked: nothing is committed.
         const stale = yield* Effect.flip(t.folderVcs.commit(repository, { message: 'stale', files: ['README.md'] }))
@@ -160,10 +163,13 @@ describe('a jj project folder', () => {
         yield* t.write(t.path.join(root, 'b.txt'), 'b\n')
         yield* t.fs.rename(t.path.join(root, 'a.txt'), t.path.join(root, 'c.txt'))
         const changed = yield* t.folderVcs.status(repository)
-        assert.sameDeepMembers([...changed.files], [
-          { path: 'b.txt', change: 'added', from: null },
-          { path: 'c.txt', change: 'renamed', from: 'a.txt' },
-        ])
+        assert.sameDeepMembers(
+          [...changed.files],
+          [
+            { path: 'b.txt', change: 'added', from: null },
+            { path: 'c.txt', change: 'renamed', from: 'a.txt' },
+          ],
+        )
         const made = yield* t.folderVcs.commit(repository, { message: 'rename and add', files: ['b.txt', 'c.txt'] })
         assert.strictEqual(made.branch, 'feature')
         const after = yield* t.folderVcs.status(repository)

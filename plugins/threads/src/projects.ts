@@ -116,9 +116,7 @@ const listProjects = <E extends { readonly message: string }, R>(
   usageOf: (sql: SqlClient.SqlClient) => Effect.Effect<ReadonlyArray<typeof UsageRow.Type>, E, R>,
 ) =>
   Effect.gen(function* () {
-    const rows = yield* sql`SELECT path, added_at, removed_at, position, image, pinned_at, archived_at FROM projects`.pipe(
-      Effect.flatMap(decodeProjectRows),
-    )
+    const rows = yield* sql`SELECT path, added_at, removed_at, position, image, pinned_at, archived_at FROM projects`.pipe(Effect.flatMap(decodeProjectRows))
     const usage = yield* usageOf(sql)
 
     const used = new Map(usage.map(row => [row.path, row]))
@@ -146,9 +144,7 @@ const listProjects = <E extends { readonly message: string }, R>(
     }
     return projects.sort(
       (left, right) =>
-        (left.pinnedAt === null ? 1 : 0) - (right.pinnedAt === null ? 1 : 0) ||
-        right.lastUsedAt - left.lastUsedAt ||
-        left.path.localeCompare(right.path),
+        (left.pinnedAt === null ? 1 : 0) - (right.pinnedAt === null ? 1 : 0) || right.lastUsedAt - left.lastUsedAt || left.path.localeCompare(right.path),
     )
   }).pipe(Effect.mapError(storageFailure))
 

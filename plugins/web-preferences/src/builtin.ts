@@ -184,7 +184,7 @@ const WebConfig = Schema.Struct({
   settingsChrome: Schema.optionalKey(
     Schema.Literals(['full', 'crumb']).annotate({
       description:
-        'What Settings draws around a section: `full` is a title bar, the section\'s big heading with where it comes from, a search and Modified beside it, and Saving to; `crumb` is one line naming Settings and the section with Restore defaults and close, the search a quiet row in the section list, the popup on the ground of the page, and on a phone an icon list beside the section. Every open page follows a change.',
+        "What Settings draws around a section: `full` is a title bar, the section's big heading with where it comes from, a search and Modified beside it, and Saving to; `crumb` is one line naming Settings and the section with Restore defaults and close, the search a quiet row in the section list, the popup on the ground of the page, and on a phone an icon list beside the section. Every open page follows a change.",
       default: 'full',
     }),
   ),
@@ -217,21 +217,21 @@ const WebConfig = Schema.Struct({
     }),
   ),
   sidebarLines: Schema.optionalKey(
-    Schema.Literals(['foot',  'edge']).annotate({
+    Schema.Literals(['foot', 'edge']).annotate({
       description:
-        'Where the left sidebar draws its line: `foot` over the sidebar\'s foot of controls, its edge the sidebar\'s own fill; `edge` a line between the sidebar and the page and none over the foot. Every open page follows a change.',
+        "Where the left sidebar draws its line: `foot` over the sidebar's foot of controls, its edge the sidebar's own fill; `edge` a line between the sidebar and the page and none over the foot. Every open page follows a change.",
       default: 'foot',
     }),
   ),
   projectBadge: Schema.optionalKey(
-    Schema.Literals(['initials',  'folder']).annotate({
+    Schema.Literals(['initials', 'folder']).annotate({
       description:
         'What stands for a project that has no picture: `initials` its first two letters on a tint its name picks; `folder` a plain folder glyph. A project with a picture shows its picture either way. Every open page follows a change.',
       default: 'initials',
     }),
   ),
   pathLinks: Schema.optionalKey(
-    Schema.Literals(['code',  'plain']).annotate({
+    Schema.Literals(['code', 'plain']).annotate({
       description:
         'How a reply draws a file it names: `code` as an inline code chip; `plain` as coloured text after a small file icon. Either opens the file. Every open page follows a change.',
       default: 'code',
@@ -240,7 +240,7 @@ const WebConfig = Schema.Struct({
   startRow: Schema.optionalKey(
     Schema.Literals(['packed', 'spread']).annotate({
       description:
-        'The new-thread page\'s row under the message box: `packed` keeps the folder, where the thread works and its machine together at the start; `spread` keeps the folder at the start and puts the other two at the end. Every open page follows a change.',
+        "The new-thread page's row under the message box: `packed` keeps the folder, where the thread works and its machine together at the start; `spread` keeps the folder at the start and puts the other two at the end. Every open page follows a change.",
       default: 'packed',
     }),
   ),
@@ -254,14 +254,14 @@ const WebConfig = Schema.Struct({
   modelNames: Schema.optionalKey(
     Schema.Literals(['full', 'short']).annotate({
       description:
-        'How the message box\'s model chip names the model: `full` keeps its whole id (`anthropic/claude-sonnet`), `short` drops the provider path and keeps the words that tell two models apart. The picker and the chip\'s tip still name the whole id. Every open page follows a change.',
+        "How the message box's model chip names the model: `full` keeps its whole id (`anthropic/claude-sonnet`), `short` drops the provider path and keeps the words that tell two models apart. The picker and the chip's tip still name the whole id. Every open page follows a change.",
       default: 'full',
     }),
   ),
   topBars: Schema.optionalKey(
     Schema.Literals(['ruled', 'open']).annotate({
       description:
-        'The bars at the top of the sidebar and the thread: `ruled` keeps them 36 to 44 px tall with a line under the sidebar\'s, `open` makes both 52 px tall with no line, the title row of a desktop app. Every open page follows a change.',
+        "The bars at the top of the sidebar and the thread: `ruled` keeps them 36 to 44 px tall with a line under the sidebar's, `open` makes both 52 px tall with no line, the title row of a desktop app. Every open page follows a change.",
       default: 'ruled',
     }),
   ),
@@ -296,7 +296,7 @@ const WebConfig = Schema.Struct({
   startHeading: Schema.optionalKey(
     Schema.Literals(['bold', 'regular']).annotate({
       description:
-        'The new-thread page\'s question over the message box: `bold` sets it in semibold; `regular` in the regular weight with the project\'s name alone in bold. On a phone `regular` also centres the question and the message box; on a desktop it draws the row under the box in small muted words. Every open page follows a change.',
+        "The new-thread page's question over the message box: `bold` sets it in semibold; `regular` in the regular weight with the project's name alone in bold. On a phone `regular` also centres the question and the message box; on a desktop it draws the row under the box in small muted words. Every open page follows a change.",
       default: 'bold',
     }),
   ),
@@ -310,7 +310,7 @@ const WebConfig = Schema.Struct({
   settingsNav: Schema.optionalKey(
     SettingsNav.annotate({
       description:
-        'Settings\' section list arranged by hand: headings in order, each naming its sections by id (`general`, `plugin:<id>`), each under another label when given. The heading marked `rest` gathers every section the others leave out; with none, they follow under Plugins. Empty: the built-in headings. Every open page follows a change.',
+        "Settings' section list arranged by hand: headings in order, each naming its sections by id (`general`, `plugin:<id>`), each under another label when given. The heading marked `rest` gathers every section the others leave out; with none, they follow under Plugins. Empty: the built-in headings. Every open page follows a change.",
       default: [],
     }),
   ),

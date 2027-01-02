@@ -54,7 +54,7 @@ describe("NOTREt3's thread details card", () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ThreadDetailsNoDeps, {})
       s.resolve(StartDetails, DetailsMessage.Started({ threadId: 't1', project: '' }))
-      s.resolve(LoadDetails, DetailsMessage.Loaded({ facts: { where: { ...facts.where, machine: null, editor: null }, script: null, changes: null } }))
+      s.resolve(LoadDetails, DetailsMessage.Loaded({ facts: { ...facts, where: { ...facts.where, machine: null, editor: null }, script: null, changes: null } }))
       s.expect(row('host')).toHaveText('This machine')
       s.expect(row('editor')).toHaveAttribute('disabled', '')
       s.expect(row('script')).toBeAbsent()
@@ -62,7 +62,7 @@ describe("NOTREt3's thread details card", () => {
     }),
   )
 
-  it('says how old a project\'s figures are', () => {
+  it("says how old a project's figures are", () => {
     assert.deepStrictEqual([0, 4, 59, 61, 180].map(ageOf), ['just now', '4 min ago', '59 min ago', '1 h ago', '3 h ago'])
   })
 

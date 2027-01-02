@@ -97,7 +97,9 @@ const heard = HtmlSubscription.onCustomEvent(stashEvent, ({ detail }) =>
 
 const clearComposer = IslandEvents.RunCommand({ command: 'composer.restore', input: { text: '', files: [] } })
 
-const stashDraft = (pending: ReadonlyArray<{ readonly name: string; readonly mediaType: string; readonly size: number; readonly dataUrl: string; readonly imageRef?: string }>): ReadonlyArray<StashAttachment> =>
+const stashDraft = (
+  pending: ReadonlyArray<{ readonly name: string; readonly mediaType: string; readonly size: number; readonly dataUrl: string; readonly imageRef?: string }>,
+): ReadonlyArray<StashAttachment> =>
   pending.map(file => ({
     name: file.name,
     mediaType: file.mediaType,

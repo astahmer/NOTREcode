@@ -10,6 +10,7 @@ import { compactAge } from '@notrecode/web-plugin/compact-age'
 import { classes, truncate } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { iconMasks } from '@notrecode/web-plugin/icons'
+import { Menu } from '@notrecode/web-plugin/menu'
 import { Refusal } from '@notrecode/web-plugin/refusal'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { folderCommit, folderPullRequest, folderPush, FolderStatus, folderStatus } from '../folder-vcs-contracts.ts'
@@ -70,7 +71,7 @@ export const Message = UiSchema.TaggedEnum({
   Loaded: { thread: Schema.String, read: Schema.NullOr(Known), labels: Labels, look: Look, now: Schema.Int },
   Opened: { step: Step },
   /** The split look's menu opened or closed. */
-  MenuToggled: {},
+  MenuToggled: { open: Schema.Boolean },
   TypedMessage: { message: Schema.String },
   TypedTitle: { title: Schema.String },
   Confirmed: {},
@@ -223,6 +224,20 @@ export class FolderGit {
 
 const changeLetter = { added: 'A', modified: 'M', deleted: 'D', renamed: 'R', untracked: 'U', conflicted: 'C' } as const
 
+/** What the split group's two halves share: one quiet 32 px button each, t3code's git actions group. */
+const splitHalf = {
+  display: 'flex',
+  alignItems: 'center',
+  height: '32px',
+  boxSizing: 'border-box',
+  border: 0,
+  borderRadius: 'md',
+  backgroundColor: 'transparent',
+  cursor: 'pointer',
+  _hover: { backgroundColor: 'bg-hover' },
+  _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
+} as const
+
 const styles = {
   part: css.class({ display: 'flex', flexDirection: 'column', gap: 1, marginBottom: 1, minWidth: 0 }),
   // A quiet filled bar the composer's width, like the branch strip a thread with a workspace has.
@@ -270,70 +285,52 @@ const styles = {
     boxSizing: 'border-box',
     minWidth: 0,
     borderRadius: 'md',
-    fontSize: '13px',
     fontWeight: 'medium',
-    lineHeight: '19.5px',
+    $raw: { fontSize: '13px', lineHeight: '19.5px' },
     hoverable: { '&:hover [data-part="folder-split-separator"]': { backgroundColor: 'border' } },
   }),
-  splitPrimary: css.class({
-    display: 'flex',
-    alignItems: 'center',
+  splitPrimary: css.class(splitHalf, {
     justifyContent: 'start',
-    gap: '10px',
     flex: '1',
     minWidth: 0,
-    height: '32px',
-    boxSizing: 'border-box',
-    paddingInline: '11px',
-    border: 0,
-    borderRadius: 'md',
+    $raw: { gap: '10px', paddingInline: '11px' },
     borderTopRightRadius: 0,
     borderBottomRightRadius: 0,
-    backgroundColor: 'transparent',
     color: 'fg',
     font: 'inherit',
     textAlign: 'left',
-    cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover' },
     '&:disabled': { color: 'fg-muted', cursor: 'default', backgroundColor: 'transparent' },
-    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
     phone: { height: 'tap' },
   }),
-  splitSecondary: css.class({
-    display: 'flex',
-    alignItems: 'center',
+  splitSecondary: css.class(splitHalf, {
     justifyContent: 'center',
     flex: 'none',
     width: '32px',
-    height: '32px',
-    boxSizing: 'border-box',
     padding: 0,
-    border: 0,
-    borderRadius: 'md',
     borderTopLeftRadius: 0,
     borderBottomLeftRadius: 0,
-    backgroundColor: 'transparent',
     color: 'fg-muted',
-    cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover' },
     '&[aria-expanded="true"]': { backgroundColor: 'bg-hover' },
     '&:disabled': { cursor: 'default', backgroundColor: 'transparent' },
-    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
     phone: { width: 'tap', height: 'tap' },
   }),
   splitSeparator: css.class({ flex: 'none', width: '1px', height: '16px', backgroundColor: 'transparent' }),
   splitIcon: css.class({ flex: 'none', width: '16px', height: '16px', color: 'fg-muted' }),
   splitLabel: css.class({ flex: '1', minWidth: 0 }),
   // The menu the chevron opens: as wide as the group, under it, each row the same 32 px as the card's.
+  menuPositioner: css.class({
+    margin: 0,
+    padding: 0,
+    border: 0,
+    backgroundColor: 'transparent',
+    overflow: 'visible',
+    outline: 'none',
+    '&:not([style*="--anchor-width"])': { opacity: 0, pointerEvents: 'none' },
+  }),
   menu: css.class({
-    position: 'absolute',
-    top: '100%',
-    left: 0,
-    right: 0,
-    zIndex: 10,
     display: 'flex',
     flexDirection: 'column',
-    marginTop: 0.5,
+    minWidth: '180px',
     padding: 0.5,
     boxSizing: 'border-box',
     borderWidth: '1px',
@@ -341,26 +338,23 @@ const styles = {
     borderColor: 'border',
     borderRadius: 'md',
     backgroundColor: 'bg-raised',
+    color: 'fg',
     boxShadow: 'popover',
+    outline: 'none',
   }),
   menuItem: css.class({
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'start',
-    gap: '10px',
     height: '32px',
     boxSizing: 'border-box',
-    paddingInline: '9px',
-    border: 0,
+    $raw: { gap: '10px', paddingInline: '9px' },
     borderRadius: 'sm',
-    backgroundColor: 'transparent',
     color: 'fg',
-    font: 'inherit',
-    textAlign: 'left',
     cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover' },
-    '&:disabled': { color: 'fg-muted', cursor: 'default', backgroundColor: 'transparent' },
-    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
+    outline: 'none',
+    '&[data-highlighted]': { backgroundColor: 'bg-hover' },
+    '&[data-disabled]': { color: 'fg-muted', cursor: 'default' },
     phone: { height: 'tap' },
   }),
 }
@@ -413,11 +407,17 @@ const confirmView = (h: H, model: Model, status: FolderStatus) => {
       .attr('data-step', 'commit')
       .class(styles.confirm)
       .children(
-        h.ul.attr('data-part', 'folder-files').attr('aria-label', 'Files this commit takes').class(styles.files).children(
-          ...model.shown.map(path =>
-            h.li.class(styles.file).children(h.span.class(styles.letter).children(changeLetter[changed.get(path) ?? 'modified']), h.span.class(truncate).children(path)),
+        h.ul
+          .attr('data-part', 'folder-files')
+          .attr('aria-label', 'Files this commit takes')
+          .class(styles.files)
+          .children(
+            ...model.shown.map(path =>
+              h.li
+                .class(styles.file)
+                .children(h.span.class(styles.letter).children(changeLetter[changed.get(path) ?? 'modified']), h.span.class(truncate).children(path)),
+            ),
           ),
-        ),
         h.input
           .attr('type', 'text')
           .attr('data-part', 'folder-message')
@@ -426,7 +426,19 @@ const confirmView = (h: H, model: Model, status: FolderStatus) => {
           .class(styles.input)
           .value(model.message)
           .on('input', ({ value }) => Message.TypedMessage({ message: value })),
-        h.div.class(styles.row).children(cancel, button(h, 'folder-confirm-commit', `${model.labels.commit} ${FolderGit.files(model.shown.length)}`, Message.Confirmed(), true, model.busy || model.message.trim() === '')),
+        h.div
+          .class(styles.row)
+          .children(
+            cancel,
+            button(
+              h,
+              'folder-confirm-commit',
+              `${model.labels.commit} ${FolderGit.files(model.shown.length)}`,
+              Message.Confirmed(),
+              true,
+              model.busy || model.message.trim() === '',
+            ),
+          ),
       )
   }
   if (model.step === 'push') {
@@ -435,7 +447,9 @@ const confirmView = (h: H, model: Model, status: FolderStatus) => {
       .attr('data-step', 'push')
       .class(styles.confirm)
       .children(
-        h.p.class(styles.note).children(`${status.branch ?? ''} goes to ${FolderGit.pushTarget(status)}: everyone with access to the remote sees it. Never forced.`),
+        h.p
+          .class(styles.note)
+          .children(`${status.branch ?? ''} goes to ${FolderGit.pushTarget(status)}: everyone with access to the remote sees it. Never forced.`),
         h.div.class(styles.row).children(cancel, button(h, 'folder-confirm-push', model.labels.push, Message.Confirmed(), true, model.busy)),
       )
   }
@@ -453,9 +467,19 @@ const confirmView = (h: H, model: Model, status: FolderStatus) => {
         .value(model.title)
         .on('input', ({ value }) => Message.TypedTitle({ title: value })),
       h.p.class(styles.note).children('Everyone with repository access sees the pull request; it cannot be undone from here.'),
-      h.div.class(styles.row).children(cancel, button(h, 'folder-confirm-pull-request', model.labels.pullRequest, Message.Confirmed(), true, model.busy || model.title.trim() === '')),
+      h.div
+        .class(styles.row)
+        .children(
+          cancel,
+          button(h, 'folder-confirm-pull-request', model.labels.pullRequest, Message.Confirmed(), true, model.busy || model.title.trim() === ''),
+        ),
     )
 }
+
+const steps = ['commit', 'push', 'pull-request'] as const
+
+/** The menu button's id, which the kit menu anchors to: one per thread, so two threads' bars never share it. */
+const menuId = (thread: string) => `folder-menu-${thread.replace(/[^A-Za-z0-9_-]/g, '-')}`
 
 const stepIcon = { commit: iconMasks.commit, push: iconMasks.arrowUp, 'pull-request': iconMasks.pullRequest } as const
 
@@ -490,32 +514,56 @@ const splitView = (h: H, model: Model, status: FolderStatus | null) => {
       h.span.attr('aria-hidden', 'true').attr('data-part', 'folder-split-separator').class(styles.splitSeparator),
       h.button
         .attr('type', 'button')
+        .attr('id', menuId(model.thread))
         .attr('data-part', 'folder-menu-button')
         .attr('aria-label', 'Git action options')
         .attr('aria-haspopup', 'menu')
         .attr('aria-expanded', model.menu ? 'true' : 'false')
         .attr('disabled', status === null || locked ? '' : undefined)
         .class(styles.splitSecondary)
-        .on('click', Message.MenuToggled())
+        .on('click', Message.MenuToggled({ open: !model.menu }))
         .children(h.span.class(classes(iconMasks.chevronDown, styles.splitIcon)).attr('aria-hidden', 'true')),
       model.menu &&
-        h.div
-          .attr('data-part', 'folder-menu')
-          .attr('role', 'menu')
-          .class(styles.menu)
-          .children(
-            ...(['commit', 'push', 'pull-request'] as const).map(step =>
-              h.button
-                .attr('type', 'button')
-                .attr('role', 'menuitem')
-                .attr('data-part', 'folder-menu-item')
-                .attr('data-step', step)
-                .attr('disabled', can[step] ? undefined : '')
-                .class(styles.menuItem)
-                .on('click', Message.Opened({ step }))
-                .children(glyph(step), h.span.class(classes(styles.splitLabel, truncate)).children(label[step])),
+        Menu(h, {
+          key: 'folder-menu',
+          props: {
+            open: true,
+            id: `${menuId(model.thread)}-menu`,
+            triggerId: menuId(model.thread),
+            anchor: menuId(model.thread),
+            items: steps.map(step => ({ value: step, label: label[step], disabled: !can[step] })),
+            side: 'bottom',
+            align: 'end',
+          },
+          onEmit: {
+            Picked: ({ value }) => {
+              const step = steps.find(candidate => candidate === value)
+              return step === undefined ? undefined : Message.Opened({ step })
+            },
+            Highlighted: () => undefined,
+            RequestedQuery: () => undefined,
+            Settled: () => undefined,
+            RequestedOpen: () => undefined,
+            RequestedClose: () => Message.MenuToggled({ open: false }),
+          },
+          view: menu =>
+            menu.positioner(h.div.class(styles.menuPositioner)).children(
+              menu
+                .popup(h.div.class(styles.menu))
+                .attr('data-part', 'folder-menu')
+                .attr('aria-label', 'Git actions')
+                .children(
+                  ...steps.map(step =>
+                    menu
+                      .item({ element: h.div, value: step })
+                      .attr('data-part', 'folder-menu-item')
+                      .attr('data-step', step)
+                      .class(styles.menuItem)
+                      .children(glyph(step), h.span.class(classes(styles.splitLabel, truncate)).children(label[step])),
+                  ),
+                ),
             ),
-          ),
+        }),
     )
 }
 
@@ -577,7 +625,7 @@ export const FolderGitNoDeps = Def.make({
       if (step === 'pull-request' && $.model.title === '') return opened.evolve({ title: status.branch ?? '' })
       return opened
     },
-    MenuToggled: $ => $.evolve({ menu: !$.model.menu && $.model.step === 'idle' && !$.model.busy }),
+    MenuToggled: ($, { open }) => $.evolve({ menu: open && $.model.step === 'idle' && !$.model.busy }),
     TypedMessage: ($, { message }) => $.evolve({ message }),
     TypedTitle: ($, { title }) => $.evolve({ title }),
     Cancelled: $ => ($.model.busy ? $ : $.evolve({ step: 'idle' })),
@@ -590,7 +638,9 @@ export const FolderGitNoDeps = Def.make({
       return sending.run(OpenPullRequest.make({ thread, title: title.trim() }))
     },
     Done: ($, { at, ...done }) =>
-      $.evolve({ busy: false, step: 'idle', done, wrote: at, message: $.model.step === 'commit' ? '' : $.model.message, shown: [], retries: 0 }).run(Load.make({ wait: false })),
+      $.evolve({ busy: false, step: 'idle', done, wrote: at, message: $.model.step === 'commit' ? '' : $.model.message, shown: [], retries: 0 }).run(
+        Load.make({ wait: false }),
+      ),
     // The confirmation stays open with the refusal under it: the person reads the next step, then cancels or tries again.
     Refused: ($, refusal) => $.evolve({ busy: false, refusal }).run(Load.make({ wait: false })),
   },
@@ -604,21 +654,29 @@ export const FolderGitNoDeps = Def.make({
       .attr('data-look', model.look)
       .class(styles.part)
       .children(
-        model.look === 'split' ? splitView(h, model, status) : h.div
-          .attr('data-part', 'folder-bar')
-          .class(styles.bar)
-          .children(
-            h.span.class(classes(styles.branch, truncate)).attr('data-part', 'folder-branch').children(status?.branch ?? 'no branch'),
-            h.span.class(styles.facts).attr('data-part', 'folder-facts').children(factsOf(read, model.now)),
-            h.span
-              .class(styles.actions)
+        model.look === 'split'
+          ? splitView(h, model, status)
+          : h.div
+              .attr('data-part', 'folder-bar')
+              .class(styles.bar)
               .children(
-                allowed.commit && opener(h, model, 'folder-commit', model.labels.commit, 'commit'),
-                allowed.push && opener(h, model, 'folder-push', model.labels.push, 'push'),
-                allowed.pullRequest && opener(h, model, 'folder-pull-request', model.labels.pullRequest, 'pull-request'),
+                h.span
+                  .class(classes(styles.branch, truncate))
+                  .attr('data-part', 'folder-branch')
+                  .children(status?.branch ?? 'no branch'),
+                h.span.class(styles.facts).attr('data-part', 'folder-facts').children(factsOf(read, model.now)),
+                h.span
+                  .class(styles.actions)
+                  .children(
+                    allowed.commit && opener(h, model, 'folder-commit', model.labels.commit, 'commit'),
+                    allowed.push && opener(h, model, 'folder-push', model.labels.push, 'push'),
+                    allowed.pullRequest && opener(h, model, 'folder-pull-request', model.labels.pullRequest, 'pull-request'),
+                  ),
               ),
-          ),
-        status !== null && status.hint !== null && model.refusal === null && Refusal.view(h, { message: FolderGit.blocked(status), hint: status.hint, quiet: true }),
+        status !== null &&
+          status.hint !== null &&
+          model.refusal === null &&
+          Refusal.view(h, { message: FolderGit.blocked(status), hint: status.hint, quiet: true }),
         status !== null && model.step !== 'idle' && confirmView(h, model, status),
         model.refusal !== null && Refusal.view(h, model.refusal),
         model.done !== null &&

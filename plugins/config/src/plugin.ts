@@ -30,7 +30,14 @@ import {
 } from './contracts.ts'
 import { entries as catalogRows } from './exposures.ts'
 import { ConfigHistory } from './history.ts'
-import { codeSettingsSection, fleetSwitchCommand, historyPanel, keybindingsSettingsSection, portableSettingsSection, profileSettingsSection } from './ui-metadata.ts'
+import {
+  codeSettingsSection,
+  fleetSwitchCommand,
+  historyPanel,
+  keybindingsSettingsSection,
+  portableSettingsSection,
+  profileSettingsSection,
+} from './ui-metadata.ts'
 import type { ConfigChange } from './contracts.ts'
 import {
   profileOperations,

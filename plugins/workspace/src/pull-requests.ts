@@ -10,7 +10,7 @@ import type { Git } from './git.ts'
 import type { Jj } from './jj.ts'
 
 /** What a workspace contributes to publishing: its branch, its forge origin (owner and repository), and whether it is safe to publish. */
-export interface ForgeInspection {
+interface ForgeInspection {
   readonly supported: boolean
   readonly clean: boolean
   readonly owner: string | null
@@ -19,7 +19,7 @@ export interface ForgeInspection {
   readonly base: string
 }
 
-export type ForgeError = WorkspaceNotFound | WorkspaceMissingDirectory | WorkspaceStorageFailure | JjCommandFailed | GitCommandFailed
+type ForgeError = WorkspaceNotFound | WorkspaceMissingDirectory | WorkspaceStorageFailure | JjCommandFailed | GitCommandFailed
 
 export interface ForgeInspectionDependencies {
   readonly load: (thread: string) => Effect.Effect<Workspace, ForgeError>

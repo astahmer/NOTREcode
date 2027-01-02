@@ -97,10 +97,15 @@ export class LoadDetails extends Command.Service<LoadDetails>()('notret3-details
         client.invokeById(operation, input, { readOnly: true }).pipe(Effect.flatMap(Schema.decodeUnknownEffect(schema)), Effect.option)
 
       const loadProject = Effect.fn(function* (picked: string) {
-        const project = picked !== '' ? picked : Option.getOrNull(Option.flatMap(yield* read('runtime.info', {}, Info), info => Option.fromNullishOr(info.project)))
+        const project =
+          picked !== '' ? picked : Option.getOrNull(Option.flatMap(yield* read('runtime.info', {}, Info), info => Option.fromNullishOr(info.project)))
         if (project === null) return DetailsMessage.Loaded({ facts: noFacts })
         const [where, scripts, figures] = yield* Effect.all(
-          [read('machine.where', { project }, Where), read('projectScripts.list', { project }, Scripts), read('workspaces.projectChanges', { project }, ProjectChanges)],
+          [
+            read('machine.where', { project }, Where),
+            read('projectScripts.list', { project }, Scripts),
+            read('workspaces.projectChanges', { project }, ProjectChanges),
+          ],
           { concurrency: 'unbounded' },
         )
         const now = yield* Clock.currentTimeMillis
@@ -124,33 +129,33 @@ export class LoadDetails extends Command.Service<LoadDetails>()('notret3-details
         threadId === ''
           ? loadProject(project)
           : Effect.all(
-          [
-            read('machine.where', { thread: threadId }, Where),
-            read('projectScripts.list', {}, Scripts),
-            read('workspaces.changes', { thread: threadId }, Changes),
-            read('workspaces.status', { thread: threadId }, Status),
-          ],
-          { concurrency: 'unbounded' },
-        ).pipe(
-          Effect.map(([where, scripts, changes, status]) =>
-            DetailsMessage.Loaded({
-              facts: {
-                where: Option.getOrNull(where),
-                script: Option.getOrNull(Option.flatMap(scripts, list => Option.fromNullishOr(list.scripts[0]))),
-                changes: Option.getOrNull(
-                  Option.map(changes, found => ({
-                    branch: found.branch ?? found.workspace,
-                    base: found.base,
-                    ...Option.match(status, { onNone: () => ({ added: 0, removed: 0 }), onSome: lineCounts }),
-                  })),
-                ),
-                project: '',
-                pending: false,
-                ageMinutes: null,
-              },
-            }),
-          ),
-        )
+              [
+                read('machine.where', { thread: threadId }, Where),
+                read('projectScripts.list', {}, Scripts),
+                read('workspaces.changes', { thread: threadId }, Changes),
+                read('workspaces.status', { thread: threadId }, Status),
+              ],
+              { concurrency: 'unbounded' },
+            ).pipe(
+              Effect.map(([where, scripts, changes, status]) =>
+                DetailsMessage.Loaded({
+                  facts: {
+                    where: Option.getOrNull(where),
+                    script: Option.getOrNull(Option.flatMap(scripts, list => Option.fromNullishOr(list.scripts[0]))),
+                    changes: Option.getOrNull(
+                      Option.map(changes, found => ({
+                        branch: found.branch ?? found.workspace,
+                        base: found.base,
+                        ...Option.match(status, { onNone: () => ({ added: 0, removed: 0 }), onSome: lineCounts }),
+                      })),
+                    ),
+                    project: '',
+                    pending: false,
+                    ageMinutes: null,
+                  },
+                }),
+              ),
+            )
     }),
   )
 }
@@ -171,6 +176,9 @@ const stillAsking = (model: typeof Model.Type) => model.threadId === '' && model
 export const ageOf = (minutes: number): string =>
   minutes < 1 ? 'just now' : minutes < 60 ? `${String(minutes)} min ago` : `${String(Math.floor(minutes / 60))} h ago`
 
+/** A row is a button when it opens something and a plain line when it only reads: either way no face of its own. */
+const rowReset = { border: 0, backgroundColor: 'transparent', font: 'inherit' } as const
+
 const styles = {
   // t3code's card: 8 px in, 32 px rows of 13 px medium text, the glyph 11 px into its row and 10 px before the words.
   card: css.class({
@@ -179,22 +187,17 @@ const styles = {
     paddingBlock: 1,
     paddingInline: 1,
     color: 'fg',
-    fontSize: '13px',
     fontWeight: 'medium',
-    lineHeight: '19.5px',
+    $raw: { fontSize: '13px', lineHeight: '19.5px' },
   }),
-  row: css.class({
+  row: css.class(rowReset, {
     display: 'flex',
     alignItems: 'center',
-    gap: '10px',
     minWidth: 0,
     height: '32px',
-    paddingInline: '11px',
-    border: 0,
+    $raw: { gap: '10px', paddingInline: '11px' },
     borderRadius: 'md',
-    backgroundColor: 'transparent',
     color: 'fg',
-    font: 'inherit',
     textAlign: 'left',
     '&:is(button)': { cursor: 'pointer', _hover: { backgroundColor: 'bg-hover' } },
     '&:disabled': { color: 'fg-muted', cursor: 'default', _hover: { backgroundColor: 'transparent' } },
@@ -204,11 +207,11 @@ const styles = {
   icon: css.class({ flex: 'none', width: '16px', height: '16px', color: 'fg-muted' }),
   chevron: css.class({ flex: 'none', width: '14px', height: '14px', marginLeft: 'auto', color: 'fg-muted' }),
   label: css.class({ flex: '1', minWidth: 0 }),
-  divider: css.class({ height: '1px', marginTop: '10px', marginBottom: '9px', marginInline: -1, backgroundColor: 'border' }),
+  divider: css.class({ height: '1px', marginInline: -1, $raw: { marginTop: '10px', marginBottom: '9px' }, backgroundColor: 'border' }),
   // t3code's totals: `font-mono tabular-nums`, 8 px apart (`gap-2`), a zero in the muted colour.
   figure: css.class({ fontFamily: 'mono', fontVariantNumeric: 'tabular-nums' }),
   added: css.class({ marginLeft: 'auto' }),
-  removed: css.class({ marginLeft: '-2px' }),
+  removed: css.class({ $raw: { marginLeft: '-2px' } }),
   addedInk: css.class({ color: 'success-ink' }),
   removedInk: css.class({ color: 'danger-ink' }),
 }
@@ -225,8 +228,7 @@ export const ThreadDetailsNoDeps = Def.make({
       Subscription.make('notret3-details-changes', changeSignals({ watch: ['threads.watch'], reloads: true }).pipe(Stream.map(() => DetailsMessage.Changed()))),
     // Ends when the figures are known, when git or jj failed (the read answers nothing: no row), after `askedAtMost`, and
     // with the card; a hidden tab asks nothing until it is shown again.
-    stillAsking(model) &&
-      Subscription.make('notret3-details-pending', PageVisibility.rereads(pendingRetry).pipe(Stream.map(() => DetailsMessage.Changed()))),
+    stillAsking(model) && Subscription.make('notret3-details-pending', PageVisibility.rereads(pendingRetry).pipe(Stream.map(() => DetailsMessage.Changed()))),
   ],
   update: {
     Started: ($, { threadId, project }) => $.evolve({ threadId, project }).run(LoadDetails.make({ threadId, project })),
@@ -263,7 +265,13 @@ export const ThreadDetailsNoDeps = Def.make({
         h.span.class(classes(styles.figure, styles.added, figures.added === 0 ? styles.muted : styles.addedInk)).children(`+${String(figures.added)}`),
         h.span.class(classes(styles.figure, styles.removed, figures.removed === 0 ? styles.muted : styles.removedInk)).children(`-${String(figures.removed)}`),
       ]
-      if (!onProject) return h.button.attr('type', 'button').class(styles.row).attr('data-details-row', 'changes').on('click', DetailsMessage.OpenedChanges()).children(...parts)
+      if (!onProject)
+        return h.button
+          .attr('type', 'button')
+          .class(styles.row)
+          .attr('data-details-row', 'changes')
+          .on('click', DetailsMessage.OpenedChanges())
+          .children(...parts)
       return h.div
         .class(styles.row)
         .attr('data-details-row', 'changes')

@@ -49,7 +49,7 @@ describe('a project folder’s changes as git and jj print them', () => {
   })
 
   it('reads a remote that moved as a fetch first, never as the remote’s fault', () => {
-    const git = ' ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs to \'origin\''
+    const git = " ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs to 'origin'"
     assert.deepInclude(FolderStatusParse.pushRefusal(git), { kind: 'moved' })
     assert.match(FolderStatusParse.pushRefusal(git).hint, /git fetch/u)
     assert.deepInclude(FolderStatusParse.pushRefusal(' ! [rejected] main -> main (non-fast-forward)'), { kind: 'moved' })
@@ -69,9 +69,14 @@ describe('a project folder’s changes as git and jj print them', () => {
       hint: 'Fix what the remote names, then push again: this never forces.',
     })
     // With no words of its own, the reason git or jj gives in parentheses.
-    assert.strictEqual(FolderStatusParse.pushRefusal(' ! [remote rejected] main -> main (protected branch hook declined)').message, 'The remote declined the push: protected branch hook declined')
     assert.strictEqual(
-      FolderStatusParse.pushRefusal('Warning: The remote rejected the following updates:\n  refs/heads/main (reason: pre-receive hook declined)\nError: Failed to push some bookmarks').message,
+      FolderStatusParse.pushRefusal(' ! [remote rejected] main -> main (protected branch hook declined)').message,
+      'The remote declined the push: protected branch hook declined',
+    )
+    assert.strictEqual(
+      FolderStatusParse.pushRefusal(
+        'Warning: The remote rejected the following updates:\n  refs/heads/main (reason: pre-receive hook declined)\nError: Failed to push some bookmarks',
+      ).message,
       'The remote declined the push: pre-receive hook declined',
     )
   })

@@ -12,7 +12,6 @@ import { runProjectScriptCommand, runScriptCommand, scriptsMenu } from './ui-met
 /** The reads `registeredProject` makes: the installation's own project and the registered ones. */
 const projectReads = { info: 'runtime.info', list: 'projects.list' } as const
 
-
 /**
  * `project-scripts`: the run actions a project declares, run under the process supervisor. The scripts come from the
  * plugin's settings (`notrecode`) or, when the `sources` setting turns it on, the repository's `t3.json` (`t3json`):
@@ -209,7 +208,7 @@ export const makeProjectScriptsPlugin = (options: ProjectScriptsOptions = {}) =>
               const scripts = yield* effectiveScripts(named?.kind === 'project' ? named.folder : undefined)
 
               return { scripts: scripts.map(script => ({ ...script, process: processOf(script) })) }
-            }),
+            }).pipe(Effect.provideService(FileSystem.FileSystem, fs)),
         }),
         contribute(projectScriptsRun).impl({
           name: 'project-scripts-run',
@@ -237,7 +236,7 @@ export const makeProjectScriptsPlugin = (options: ProjectScriptsOptions = {}) =>
               yield* Effect.annotateCurrentSpan({ script: script.id })
 
               return { process, previewUrl: script.previewUrl ?? null }
-            }).pipe(Effect.withSpan('script run')),
+            }).pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.withSpan('script run')),
         }),
         contribute(projectScriptsStop).impl({
           name: 'project-scripts-stop',

@@ -133,7 +133,8 @@ class RestoreSettings extends Command.Service<RestoreSettings>()('RestoreSetting
           discard: true,
         }).pipe(
           Effect.match({
-            onSuccess: () => toasts.show({ message: keys.length === 1 ? 'Restored 1 setting to its default.' : `Restored ${keys.length} settings to their defaults.` }),
+            onSuccess: () =>
+              toasts.show({ message: keys.length === 1 ? 'Restored 1 setting to its default.' : `Restored ${keys.length} settings to their defaults.` }),
             onFailure: error => toasts.show({ message: `Restore defaults failed: ${describeError(error)} Reset each setting from its row.` }),
           }),
           Effect.as(Component.noop),

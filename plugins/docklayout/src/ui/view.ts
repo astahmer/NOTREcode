@@ -706,7 +706,11 @@ const styles = {
   // `web.sidebarLines: edge` draws t3code's line there instead.
   dockSplitterLeft: css.class(dockSplitterBase, {
     backgroundColor: 'bg-sidebar',
-    '[data-sidebar-lines="edge"] &': { backgroundColor: 'border', _hover: { backgroundColor: 'accent' }, '&:focus-visible, &[data-active="true"]': { backgroundColor: 'accent' } },
+    '[data-sidebar-lines="edge"] &': {
+      backgroundColor: 'border',
+      _hover: { backgroundColor: 'accent' },
+      '&:focus-visible, &[data-active="true"]': { backgroundColor: 'accent' },
+    },
   }),
   // An empty side's rail while something is dragged: as wide as a rail, so it is as easy to hit as the other side's.
   dockDrop: css.class({
@@ -1936,32 +1940,32 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                       pointer.button === 0 ? wrap(LayoutMessage.PressedFloating({ group: group.id, x: pointer.x, y: pointer.y })) : undefined,
                     )
                 ).children(
-                // Folded, the compact group leads the top-left strip: what used to be a padding that pushed the tabs past the
-                // open sidebar's width.
-                ...(lead === null ? [] : [lead]),
-                h.div
-                  .class(styles.stripArea)
-                  .attr('data-wb-strip', group.id)
-                  .children(
-                    h.div
-                      .attr('role', 'tablist')
-                      .class(styles.strip)
-                      .attr('data-wb-tabs', group.id)
-                      .attr('aria-label', 'Tabs')
-                      .style({ position: 'relative' })
-                      .children(
-                        group.panels.flatMap(id => {
-                          const entry = model.layout.panels[id]
-                          return entry === undefined ? [] : [tab(group, entry)]
-                        }),
-                      ),
-                    inputs.newTab !== false && newTabButton(group, false),
-                  ),
-                h.div
-                  .class(styles.actions)
-                  .on('pointerdown', focusOnly(group.id))
-                  .children(groupMenu(group, floating !== undefined), placement.bottom !== undefined && bottomControls(placement.bottom)),
-              ),
+                  // Folded, the compact group leads the top-left strip: what used to be a padding that pushed the tabs past the
+                  // open sidebar's width.
+                  ...(lead === null ? [] : [lead]),
+                  h.div
+                    .class(styles.stripArea)
+                    .attr('data-wb-strip', group.id)
+                    .children(
+                      h.div
+                        .attr('role', 'tablist')
+                        .class(styles.strip)
+                        .attr('data-wb-tabs', group.id)
+                        .attr('aria-label', 'Tabs')
+                        .style({ position: 'relative' })
+                        .children(
+                          group.panels.flatMap(id => {
+                            const entry = model.layout.panels[id]
+                            return entry === undefined ? [] : [tab(group, entry)]
+                          }),
+                        ),
+                      inputs.newTab !== false && newTabButton(group, false),
+                    ),
+                  h.div
+                    .class(styles.actions)
+                    .on('pointerdown', focusOnly(group.id))
+                    .children(groupMenu(group, floating !== undefined), placement.bottom !== undefined && bottomControls(placement.bottom)),
+                ),
           h.div
             .attr('role', 'tabpanel')
             .attr('id', `wb-panel-${group.id}`)

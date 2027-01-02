@@ -345,7 +345,8 @@ const keyOutcome = (event: KeyboardEvent, open: KeyListenerState, registry: Shel
   const bare = WebKeys.bareKeyOf(event)
   if (bare !== undefined && !event.defaultPrevented && !typing) {
     const custom = keymapEntryFor(open.keymap, bare, { ...open.context, ...webKeyTargetContext(event.target) }) !== undefined
-    if (custom) return { message: ShellMessage.PressedShortcut({ keys: bare, from: event.target instanceof HTMLElement ? event.target.id : '' }), prevent: true }
+    if (custom)
+      return { message: ShellMessage.PressedShortcut({ keys: bare, from: event.target instanceof HTMLElement ? event.target.id : '' }), prevent: true }
   }
   return undefined
 }

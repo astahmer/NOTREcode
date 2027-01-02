@@ -190,7 +190,9 @@ const styles = {
     '&[aria-selected="true"]': { backgroundColor: 'bg-active', fontWeight: 'medium' },
     phone: { minHeight: 'tap', fontSize: 'md' },
     // `web.settingsChrome: crumb`: t3code's list, a 36 px pitch and grey words until a row is chosen or pointed at.
-    '[data-settings-chrome="crumb"] &:not([data-phone] *)': { minHeight: '34px', color: 'fg-muted', _hover: { color: 'fg' }, '&[aria-selected="true"]': { color: 'fg' } },
+    '[data-settings-chrome="crumb"] &': {
+      '&:not([data-phone] *)': { minHeight: '34px', color: 'fg-muted', _hover: { color: 'fg' }, '&[aria-selected="true"]': { color: 'fg' } },
+    },
   }),
   rowIcon: css.class({
     flex: 'none',

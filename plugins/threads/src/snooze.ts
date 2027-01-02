@@ -92,8 +92,7 @@ const localDateAt = (base: Date, daysAhead: number, hour: number, minute: number
   new Date(base.getFullYear(), base.getMonth(), base.getDate() + daysAhead, hour, minute)
 
 /** A preset's stable id, also what a saved menu choice names: `after:60`, `at:tomorrow:09:00`. */
-export const snoozePresetId = (preset: SnoozePreset): string =>
-  preset.kind === 'after' ? `after:${preset.minutes}` : `at:${preset.day}:${preset.time}`
+export const snoozePresetId = (preset: SnoozePreset): string => (preset.kind === 'after' ? `after:${preset.minutes}` : `at:${preset.day}:${preset.time}`)
 
 const dayLabel = (day: SnoozePresetDay, daysAhead: number): string => {
   if (daysAhead === 0) return 'Later today'

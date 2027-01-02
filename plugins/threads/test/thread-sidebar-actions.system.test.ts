@@ -26,11 +26,9 @@ const presets = [
 ]
 
 /** A locator visible on the page, waited for a bounded time so a missing element names itself. */
-const visible = (page: Page, selector: string, timeout = 10_000) =>
-  Effect.promise(() => page.locator(selector).first().waitFor({ state: 'visible', timeout }))
+const visible = (page: Page, selector: string, timeout = 10_000) => Effect.promise(() => page.locator(selector).first().waitFor({ state: 'visible', timeout }))
 
-const attr = (page: Page, selector: string, name: string) =>
-  Effect.promise(() => page.locator(selector).first().getAttribute(name))
+const attr = (page: Page, selector: string, name: string) => Effect.promise(() => page.locator(selector).first().getAttribute(name))
 
 const openSnoozeSubmenu = (page: Page) =>
   Effect.promise(async () => {

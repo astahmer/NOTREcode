@@ -151,11 +151,10 @@ const styles = {
     minHeight: '28px',
     paddingLeft: 2,
     paddingRight: 1,
-    marginTop: '10px',
-    marginBottom: '10px',
+    $raw: { marginTop: '10px', marginBottom: '10px' },
     flex: 'none',
     // t3code's phone drawer: Search 4 px closer to the toggle, the first row 11 px higher than the wide page's spacing gives.
-    phoneLayout: { marginTop: '6px', marginBottom: '3px' },
+    phoneLayout: { $raw: { marginTop: '6px', marginBottom: '3px' } },
   }),
   searchField: css.class({
     flex: 1,
@@ -173,9 +172,9 @@ const styles = {
   glyph: css.class({ width: '16px', height: '16px', flex: 'none', color: 'fg-muted' }),
   searchGlyph: css.class({ color: 'fg' }),
   // t3code's filter sits 28 px left of the new-thread button; the icon buttons' own room put ours 10 px further off.
-  filter: css.class({ marginRight: '-10px', phoneLayout: { marginRight: 0 } }),
+  filter: css.class({ $raw: { marginRight: '-10px' }, phoneLayout: { marginRight: 0 } }),
   small: css.class({ width: '12px', height: '12px', flex: 'none' }),
-  list: css.class({ listStyle: 'none', margin: 0, paddingBlock: 0, paddingInline: 1, display: 'flex', flexDirection: 'column', gap: '5px' }),
+  list: css.class({ listStyle: 'none', margin: 0, paddingBlock: 0, paddingInline: 1, display: 'flex', flexDirection: 'column', $raw: { gap: '5px' } }),
   scroll: css.class({ flex: 1, minHeight: 0, overflowY: 'auto' }),
   item: css.class({ display: 'flex', alignItems: 'stretch', gap: 0.25, borderRadius: 'md' }),
   row: css.class({

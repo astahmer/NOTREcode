@@ -19,8 +19,7 @@ const Thread = Schema.Trimmed.check(Schema.isNonEmpty()).annotate({
 })
 
 /** What happened to one changed file, in the folder's working copy against its last commit. */
-export const FolderFileChange = Schema.Literals(['added', 'modified', 'deleted', 'renamed', 'untracked', 'conflicted'])
-export type FolderFileChange = typeof FolderFileChange.Type
+const FolderFileChange = Schema.Literals(['added', 'modified', 'deleted', 'renamed', 'untracked', 'conflicted'])
 
 export const FolderFile = Schema.Struct({
   /** Relative to the repository root, with `/` separators. */
@@ -36,8 +35,7 @@ export const FolderBusy = Schema.Literals(['rebase', 'merge', 'cherry-pick', 're
 export type FolderBusy = typeof FolderBusy.Type
 
 /** `clean` has nothing to commit, `changes` can be committed, `conflicts` and `busy` refuse every write. */
-export const FolderState = Schema.Literals(['clean', 'changes', 'conflicts', 'busy'])
-export type FolderState = typeof FolderState.Type
+const FolderState = Schema.Literals(['clean', 'changes', 'conflicts', 'busy'])
 
 export const FolderStatus = Schema.Struct({
   /** The repository root the thread's folder is in. */

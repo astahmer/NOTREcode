@@ -214,14 +214,25 @@ export const startContributions = ({ sql, jj, git, fs, path, base }: StartDepend
     })
 
   /** The branch the checkout itself is on: git's current one, or jj's newest bookmark at or under `@`. */
-  const checkoutOf = (vcs: 'jj' | 'git', cwd: string): Effect.Effect<string | null> =>
-    (vcs === 'jj'
-      ? jj.text(['log', '--no-graph', '-r', 'latest(::@ & bookmarks())', '-T', 'local_bookmarks.map(|b| b.name()).join("\\n")'], { cwd, ignoreWorkingCopy: true })
-      : git.text(['branch', '--show-current'], { cwd })
-    ).pipe(
-      Effect.map(text => text.split('\n').map(line => line.trim()).find(line => line.length > 0) ?? null),
+  const checkoutOf = (vcs: 'jj' | 'git', cwd: string): Effect.Effect<string | null> => {
+    const read: Effect.Effect<string, unknown> =
+      vcs === 'jj'
+        ? jj.text(['log', '--no-graph', '-r', 'latest(::@ & bookmarks())', '-T', 'local_bookmarks.map(|b| b.name()).join("\\n")'], {
+            cwd,
+            ignoreWorkingCopy: true,
+          })
+        : git.text(['branch', '--show-current'], { cwd })
+    return read.pipe(
+      Effect.map(
+        text =>
+          text
+            .split('\n')
+            .map(line => line.trim())
+            .find(line => line.length > 0) ?? null,
+      ),
       Effect.orElseSucceed(() => null),
     )
+  }
 
   const optionsOf = (requested: string | undefined): Effect.Effect<StartOptions, WorkspaceStorageFailure, Kernel> =>
     Effect.gen(function* () {

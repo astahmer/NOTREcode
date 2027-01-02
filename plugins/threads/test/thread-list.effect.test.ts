@@ -594,9 +594,7 @@ describe('the thread list tells the shell what was picked', () => {
     Effect.gen(function* () {
       const s = yield* loaded([thread('a', 2)])
       s.send(ThreadListMessage.StartedIn({ project: '/srv/app' })).emitted(IslandEvents.RunCommand({ command: 'thread.new', input: { project: '/srv/app' } }))
-      s.send(
-        ThreadListMessage.ReceivedKnownProjects({ paths: ['/srv/app', '/srv/docs'], pinned: ['/srv/app'], archived: ['/srv/docs'] }),
-      )
+      s.send(ThreadListMessage.ReceivedKnownProjects({ paths: ['/srv/app', '/srv/docs'], pinned: ['/srv/app'], archived: ['/srv/docs'] }))
       assert.deepStrictEqual(s.model.known, ['/srv/app', '/srv/docs'])
       assert.deepStrictEqual(s.model.knownPinned, ['/srv/app'])
       assert.deepStrictEqual(s.model.knownArchived, ['/srv/docs'])

@@ -1,13 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Schema } from 'effect'
-import {
-  DEFAULT_SNOOZE_PRESETS,
-  MAX_SNOOZE_PRESETS,
-  resolveSnoozePresets,
-  SnoozePreset,
-  SnoozePresetSettings,
-  snoozePresetId,
-} from '../src/snooze.ts'
+import { DEFAULT_SNOOZE_PRESETS, MAX_SNOOZE_PRESETS, resolveSnoozePresets, SnoozePreset, SnoozePresetSettings, snoozePresetId } from '../src/snooze.ts'
 
 const hour = 3_600_000
 const day = 24 * hour
@@ -68,13 +61,10 @@ describe('snooze presets', () => {
   })
 
   it('defaults to today’s two options and rejects out-of-range or malformed presets', () => {
-    assert.deepStrictEqual(
-      DEFAULT_SNOOZE_PRESETS,
-      [
-        { kind: 'after', minutes: 60 },
-        { kind: 'at', day: 'tomorrow', time: '09:00' },
-      ],
-    )
+    assert.deepStrictEqual(DEFAULT_SNOOZE_PRESETS, [
+      { kind: 'after', minutes: 60 },
+      { kind: 'at', day: 'tomorrow', time: '09:00' },
+    ])
     assert.deepStrictEqual(
       resolveSnoozePresets(DEFAULT_SNOOZE_PRESETS, local(2026, 7, 13, 10, 0)).map(entry => entry.id),
       ['after:60', 'at:tomorrow:09:00'],

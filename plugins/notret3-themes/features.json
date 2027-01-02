@@ -12,7 +12,7 @@
         {
           "kind": "unit",
           "file": "plugins/notret3-themes/test/catalog.test.ts",
-          "test": "ports t3code\\'s default look and its five palettes under notret3- ids, each with a light and a dark scheme"
+          "test": "ports t3code's default look and its five palettes under notret3- ids, each with a light and a dark scheme"
         },
         {
           "kind": "unit",
