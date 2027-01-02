@@ -536,7 +536,7 @@ export const statusRowsComponent = (item: RowsItem, extra?: Extra) => {
                 model.open &&
                 portal.children(
                   popover.backdrop(h.div.class(anchoredPanel.layer)),
-                  popover.positioner(h.div).children(
+                  popover.positioner(h.div.class(anchoredPanel.positioner)).children(
                     popover
                       .popup(h.div.class(classes(anchoredPanel.popup, styles.popup)))
                       .attr('data-status-rows', `${item.plugin}.${item.id}`)

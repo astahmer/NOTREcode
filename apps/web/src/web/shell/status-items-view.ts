@@ -279,7 +279,7 @@ export const StatusItemsView = StatusItemsDef.make({
             : [
                 portal.children(
                   popover.backdrop(h.div.class(anchoredPanel.layer)),
-                  popover.positioner(h.div.class(styles.positioner)).children(
+                  popover.positioner(h.div.class(classes(anchoredPanel.positioner, styles.positioner))).children(
                     popover
                       .popup(h.div)
                       .class(classes(anchoredPanel.popup, styles.popup))

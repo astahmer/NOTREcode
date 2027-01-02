@@ -3,6 +3,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { Popover, PopoverEvents } from '@effect/ui-kit'
 import { assert, describe, it } from '@effect/vitest'
+import { anchoredPanel } from '@notrecode/web-plugin/anchored-panel'
 import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
 import { Effect } from 'effect'
 import type { Invite } from '../src/contracts.ts'
@@ -849,6 +850,13 @@ describe('Share', () => {
         }),
       )
       s.resolve(CreateShareInvite, ShareMessage.ChangeFailed({ message: 'settled' }))
+    }),
+  )
+
+  it.effect('keeps the positioner hidden until the kit places it against the Share trigger', () =>
+    Effect.gen(function* () {
+      const s = yield* openSheet
+      s.expect(Locator.inside(Locator.attr('class', anchoredPanel.positioner), sheet)).toExist()
     }),
   )
 })

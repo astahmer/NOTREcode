@@ -404,7 +404,7 @@ export const MessageList = MessageListDef.make({
         return h.span.class(styles.host).children(
           portal.children(
             parts.backdrop(h.div.class(anchoredPanel.layer)),
-            parts.positioner(h.div).children(
+            parts.positioner(h.div.class(anchoredPanel.positioner)).children(
               parts
                 .popup(h.div.class(classes(anchoredPanel.popup, phoneTargets)))
                 .attr('data-part', 'messages')

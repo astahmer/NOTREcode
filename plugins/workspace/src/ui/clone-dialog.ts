@@ -352,7 +352,7 @@ export const CloneDialogNoDeps = CloneDialogDef.make({
         h.div.attr('data-clone-dialog', h.props.host === '' ? 'local' : h.props.host).children(
           popover.portal(h.dialog)?.children(
             popover.backdrop(h.div.class(anchoredPanel.layer)),
-            popover.positioner(h.div).children(
+            popover.positioner(h.div.class(anchoredPanel.positioner)).children(
               popover
                 .popup(h.div.class(classes(anchoredPanel.popup, phoneTargets)))
                 .attr('aria-labelledby', id('title'))

@@ -2292,7 +2292,7 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
           !(portal === undefined || !model.open) &&
             portal.children(
               popover.backdrop(h.div.class(anchoredPanel.layer)),
-              popover.positioner(h.div).children(
+              popover.positioner(h.div.class(anchoredPanel.positioner)).children(
                 popover
                   .popup(h.div.class(classes(anchoredPanel.popup, phoneTargets)))
                   .attr('data-share', 'sheet')

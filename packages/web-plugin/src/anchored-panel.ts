@@ -44,6 +44,18 @@ export const anchoredPanel = {
       paddingBottom: 1.5,
     },
   }),
+  /**
+   * The popup floats in the top layer; until the kit has placed it (`--anchor-width` written) it sits at the viewport's
+   * corner, so it stays see-through and lets presses pass until then (as `select-field.ts` and `tab-menu-view.ts` do).
+   * On a phone the popup is a fixed bottom sheet that never depends on the positioner's coordinates.
+   */
+  positioner: css.class({
+    '&:not([style*="--anchor-width"])': {
+      opacity: 0,
+      pointerEvents: 'none',
+      phone: { opacity: 1, pointerEvents: 'auto' },
+    },
+  }),
   popup: css.class({
     display: 'flex',
     flexDirection: 'column',
