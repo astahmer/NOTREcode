@@ -2132,14 +2132,18 @@ const styles = {
       alignSelf: 'stretch',
       flex: 1,
       color: 'fg',
+      position: 'relative',
       marginLeft: 0,
-      paddingInline: 0,
+      // t3code's `pt-1 pb-2 pe-0.5`, its words 3 px in from the column's edge.
+      paddingTop: '4px',
+      paddingBottom: '8px',
+      paddingLeft: '3px',
+      paddingRight: '2px',
       borderRadius: 0,
-      borderBottomWidth: '1px',
-      borderBottomStyle: 'solid',
-      borderBottomColor: 'border',
       _hover: { backgroundColor: 'transparent' },
       '& > [data-part="fold-end"]': { order: 2 },
+      // t3code's `border-border/60`: the line under the row, fainter than a border.
+      '&::after': { content: '""', position: 'absolute', left: 0, right: 0, bottom: 0, height: '1px', backgroundColor: 'border', opacity: 0.6, pointerEvents: 'none' },
     },
   }),
   /** The turn's end time, shown only by the `ruled` work row (`web.workRow`), at the row's end. */
