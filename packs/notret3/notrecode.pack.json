@@ -344,10 +344,6 @@
       "enabled": false
     },
     {
-      "id": "draft-names",
-      "enabled": false
-    },
-    {
       "id": "drafts",
       "enabled": false
     },
