@@ -31,7 +31,10 @@ const styles = {
   /** t3code draws these at the foreground colour, brighter than a muted header icon. */
   button: css.class({ '[data-part="notret3-header-toggles"] > &': { color: 'fg' } }),
   /** t3code's `data-pressed:bg-input/64`: the details toggle looks pressed while the details card shows. */
-  pressed: css.class({ ':root:has([data-part="context-column"]:not([data-folded])) [data-part="notret3-header-toggles"] > &': { backgroundColor: 'bg' } }),
+  pressed: css.class({
+    ':root:has([data-part="context-host"][data-context-slot="column"] [data-part="notret3-details"]:not([hidden])) [data-part="notret3-header-toggles"] > &':
+      { backgroundColor: 'bg-hover' },
+  }),
   /** With the right dock open, its own header carries the terminal and panel toggles, as t3code's diff panel does. */
   docked: css.class({ ':root:has([data-wb-dock-splitter="right"]) &': { display: 'none' } }),
 }
