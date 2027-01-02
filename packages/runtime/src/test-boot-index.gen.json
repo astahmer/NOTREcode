@@ -1976,7 +1976,7 @@
     "delegation.resolve": ["mcp","members","policies","self-improve","tracing"],
     "delegation.running": ["policies","tracing"],
     "delegation.settled": ["policies","tracing"],
-    "delegation.startSuggested": ["mcp","members","policies","relay","self-improve","tools","tracing"],
+    "delegation.startSuggested": ["mcp","members","policies","relay","self-improve","tracing"],
     "delegation.subagentsWatch": ["members","policies","relay","tracing"],
     "delegation.suggestTasks": ["mcp","members","policies","self-improve","tracing"],
     "delegation.suggestedState": ["members","policies","relay","tracing"],

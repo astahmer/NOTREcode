@@ -270,7 +270,7 @@ export const builtinContributors: Contributors = {
   "delegation.pageTurnChildren": ["members"],
   "delegation.report": ["mcp","members","self-improve","tools"],
   "delegation.resolve": ["mcp","members","self-improve"],
-  "delegation.startSuggested": ["mcp","members","self-improve","tools"],
+  "delegation.startSuggested": ["mcp","members","self-improve"],
   "delegation.subagentsWatch": ["members"],
   "delegation.suggestTasks": ["mcp","members","self-improve"],
   "delegation.suggestedState": ["members"],

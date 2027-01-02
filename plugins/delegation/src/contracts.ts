@@ -650,6 +650,10 @@ export const delegationStartSuggested = defineOperation({
   id: 'delegation.startSuggested',
   kind: 'mutation',
   exposure: ['ui'],
+  personOnly: {
+    step: 'press Start thread or Do it here on the suggested task card',
+    undo: 'archive the thread the task started; a prompt sent in this thread stays there',
+  },
   description:
     'Starts tasks from a suggested task card: `workspace` starts each in its own workspace under the parent thread and sends its prompt there; `here` sends the prompt into the thread as the person’s message. A task already started is skipped, so a second press does nothing. Runs only when the person pressed a button on the card.',
   input: Schema.Struct({

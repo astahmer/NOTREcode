@@ -7,7 +7,7 @@ import { ChildState } from './child-state.ts'
 import { entries as catalogRows } from './exposures.ts'
 import { SubagentFacts } from './thread-facts.ts'
 import { firstModelResponse, makeStagger, type StaggerOptions, UndoneWorkspace } from '@notrecode/fanout'
-import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { contribute } from '@notrecode/kernel/contribution'
 import { InvalidInput } from '@notrecode/kernel/errors'
 import { callerIsPerson, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { isLoaded, Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
@@ -4352,13 +4352,6 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         contribute(delegationCallSubagents).impl({ name: 'threads', run: callSubagents }),
         contribute(agentDelegate).impl({ name: 'threads', run: delegate }),
         contribute(delegationSuggestTasks).impl({ name: 'threads', run: suggestTasks }),
-        contribute(delegationStartSuggested).admit({
-          name: 'person-only',
-          guard: () =>
-            Effect.map(callerIsPerson, person =>
-              person ? Verdict.allow : Verdict.deny('Only a person can start a suggested task: press Start thread on the task card.'),
-            ),
-        }),
         contribute(delegationStartSuggested).impl({ name: 'threads', run: startSuggested }),
         contribute(delegationSuggestedState).impl({ name: 'threads', run: suggestedState }),
         contribute(delegationFill).impl({ name: 'threads', run: fill }),

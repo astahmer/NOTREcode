@@ -4,6 +4,7 @@ import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { human } from '@notrecode/kernel-test/invocation'
+import { personOnlyPlugin } from '@notrecode/runtime-contracts/person-only'
 import { HostLifetime } from '@notrecode/runtime-contracts/services'
 import { temporaryDatabase } from '@notrecode/storage-test/database'
 import { messagesList, threadsCreate, threadsGet, threadsList, threadsTree } from '@notrecode/threads/contracts'
@@ -81,6 +82,7 @@ const session = <A, E>(
       threadsPlugin,
       workspacePlugin({ command: jjExecutable, git: { command: gitExecutable }, environment: gitEnvironment, minFreeGb: 0, home }),
       delegationPlugin(),
+      personOnlyPlugin,
     ])
     const configured = ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } }))
 
@@ -228,7 +230,7 @@ describe('delegation.startSuggested', () => {
         const taskId = suggested.tasks[0]?.id ?? ''
         const refused = yield* Effect.flip(start(kernel, { thread: parent.id, message: suggested.messageId, taskIds: [taskId], where: 'workspace' }, lead))
         assert.strictEqual(refused._tag, 'OperationDenied')
-        assert.include(String('reason' in refused ? refused.reason : ''), 'Only a person')
+        assert.include(String('reason' in refused ? refused.reason : ''), 'on the suggested task card')
         assert.strictEqual((yield* kernel.invoke(threadsList, {}).pipe(withInvocation(alice))).threads.length, 1)
         assert.deepStrictEqual(yield* state(kernel, parent.id, suggested.messageId), { started: {} })
       }),
