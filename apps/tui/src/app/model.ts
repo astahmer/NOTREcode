@@ -38,6 +38,12 @@ interface FindState {
 
 export type SteerMode = 'next-step' | 'now'
 
+/** One plugin's texts in one language, as `texts.catalogue` answers them: what a screen renders its rows with. */
+export interface ScreenCatalogue {
+  readonly lang: string
+  readonly entries: Readonly<Record<string, string>>
+}
+
 /** A cell on the frame's grid (0-based), the unit of a mouse drag selection. */
 interface Cell {
   readonly x: number
@@ -336,6 +342,11 @@ export interface Model {
    */
   readonly dialogUnder: Overlay | null
   readonly unavailable: ReadonlyArray<Feature>
+  /**
+   * The texts each screen's plugin renders in, by plugin, fetched with the first read and kept until a setting under
+   * `texts.` changes or a generation lands; `null` is English (no catalogue, or no texts plugin answered).
+   */
+  readonly catalogues: Readonly<Record<string, ScreenCatalogue | null>>
   readonly quit: boolean
 }
 
@@ -402,6 +413,7 @@ const initialModel = (options: {
   overlay: { _tag: 'None' },
   dialogUnder: null,
   unavailable: [],
+  catalogues: {},
   quit: false,
 })
 
@@ -480,6 +492,8 @@ export type Msg =
     }
   /** The kernel swapped a plugin generation: what this TUI reads from the catalog may have changed. */
   | { readonly _tag: 'Generation'; readonly id: number }
+  /** A setting under `texts.` changed (a language, an override): every kept catalogue is stale. */
+  | { readonly _tag: 'TextsChanged' }
   /** The dialog host asked or settled a request: `dialog` is what the box shows now, `undefined` once nobody asks. */
   | { readonly _tag: 'DialogChanged'; readonly dialog: PendingDialog | undefined }
   /** The dialog `id` was answered: the box closes, and the overlay it covered comes back. */
@@ -499,6 +513,8 @@ export type Msg =
       readonly at: number
       readonly output: Schema.Json
       readonly extra?: Schema.Json | undefined
+      /** The texts the rows render in: the plugin and its catalogue in the reader's language, `null` for English. */
+      readonly texts?: { readonly plugin: string; readonly catalogue: ScreenCatalogue | null } | undefined
     }
   | { readonly _tag: 'ScreenFailed'; readonly id: string; readonly message: string; readonly query?: string | undefined }
   | {
@@ -619,6 +635,11 @@ export type Command =
        * read, so the answer carries the query back: one for a query the line no longer holds is stale and never drawn.
        */
       readonly query: string
+      /**
+       * The plugin whose texts the screen renders and its kept catalogue: without one, the read also asks `texts.reader`
+       * and fetches that plugin's catalogue in the reader's language.
+       */
+      readonly texts?: { readonly plugin: string; readonly kept?: ScreenCatalogue | null | undefined } | undefined
     }
   | {
       readonly _tag: 'ScreenAction'
@@ -657,6 +678,8 @@ export type Subscription =
   | { readonly _tag: 'Run'; readonly key: string; readonly runId: string }
   /** The kernel's plugin generations: absent from a connection that cannot see them, and then the stream ends at once. */
   | { readonly _tag: 'Generations'; readonly key: 'generations' }
+  /** Writes of settings under `texts.`: a language or an override changed, so the kept catalogues are dropped. */
+  | { readonly _tag: 'TextsChanges'; readonly key: 'texts' }
   /** One open result that re-reads its operation every `everyMs`: the log view a screen's action opened. */
   | {
       readonly _tag: 'Poll'
@@ -682,6 +705,7 @@ const subscriptions = (model: Model): ReadonlyArray<Subscription> => {
   const wanted: Array<Subscription> = [
     { _tag: 'Threads', key: 'threads' },
     { _tag: 'Generations', key: 'generations' },
+    { _tag: 'TextsChanges', key: 'texts' },
   ]
   if (model.selected !== null) {
     wanted.push({ _tag: 'Messages', key: `messages:${model.selected}`, thread: model.selected })

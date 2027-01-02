@@ -9,6 +9,7 @@ import { type FieldSpec, fieldsOf } from '@notrecode/runtime-contracts/schema-fi
 import type { Message, Thread, ThreadsEvent } from '@notrecode/threads/contracts'
 import { ThreadTitles } from '@notrecode/threads/contracts'
 import { ThreadFeed, type ThreadFeedState } from '@notrecode/runtime-contracts/thread-feed'
+import { makeCatalogue, type Reader, textsDefinition } from '@notrecode/runtime-contracts/texts'
 import { Match, type Schema } from 'effect'
 import type { InputEvent, KeyPress } from '../input/keys.ts'
 import { ApprovalAnswers } from './approval-answers.ts'
@@ -396,8 +397,22 @@ const queryOf = (model: Model): string => (model.overlay._tag === 'Screen' ? mod
 const filteredRows = (spec: ScreenSpec, overlay: Extract<Overlay, { _tag: 'Screen' }>, msg: Extract<Msg, { _tag: 'ScreenLoaded' }>) => {
   const { filter } = spec
   if (filter !== undefined && overlay.query.text.trim() !== '' && msg.extra !== undefined) return filter.rows(msg.extra)
-  return spec.rows(msg.output, msg.extra, { now: msg.at })
+  return spec.rows(msg.output, msg.extra, { now: msg.at, reader: screenReader(spec, msg) })
 }
+
+/**
+ * The reader a screen's rows render for: the server's catalogue over the screen's own declared texts. A text whose English
+ * differs from the one the server translated (another version) keeps its English.
+ */
+const screenReader = (spec: ScreenSpec, msg: Extract<Msg, { _tag: 'ScreenLoaded' }>): Reader | undefined => {
+  const catalogue = msg.texts?.catalogue
+  if (spec.texts === undefined || catalogue === undefined || catalogue === null) return undefined
+  const layer = { name: 'server', lang: catalogue.lang, entries: catalogue.entries }
+  return { lang: catalogue.lang, catalogue: makeCatalogue([spec.texts[textsDefinition]], [layer]) }
+}
+
+/** The plugin a screen renders the texts of, with its catalogue when one is kept. */
+const textsOf = (plugin: string, model: Model) => (Object.hasOwn(model.catalogues, plugin) ? { plugin, kept: model.catalogues[plugin] ?? null } : { plugin })
 
 /**
  * The one or two reads a screen names, with the open thread filled in; a reload after an action reuses it. A screen with
@@ -406,7 +421,14 @@ const filteredRows = (spec: ScreenSpec, overlay: Extract<Overlay, { _tag: 'Scree
 const screenLoad = (spec: ScreenSpec, model: Model): Command => {
   const query = queryOf(model)
   const context = { thread: model.selected, query }
-  const load: Command = { _tag: 'LoadScreen', id: spec.id, operation: spec.load.operation, input: spec.load.input(context), query }
+  const load: Command = {
+    _tag: 'LoadScreen',
+    id: spec.id,
+    operation: spec.load.operation,
+    input: spec.load.input(context),
+    query,
+    ...(spec.texts === undefined ? {} : { texts: textsOf(spec.texts[textsDefinition].plugin, model) }),
+  }
   if (spec.filter !== undefined && query !== '') return { ...load, also: { operation: spec.filter.operation, input: spec.filter.input(query, context) } }
   return spec.also === undefined
     ? load
@@ -1749,6 +1771,8 @@ const update = (model: Model, msg: Msg): Next => {
         unavailable: [],
         tools: null,
         pairing: null,
+        // A generation may bring other texts or overrides: each screen fetches its catalogue again on its next read.
+        catalogues: {},
         overlay: model.overlay._tag === 'Screen' ? { ...model.overlay, confirming: null } : model.overlay,
       }
       const commands: Array<Command> = []
@@ -1771,9 +1795,15 @@ const update = (model: Model, msg: Msg): Next => {
       if (model.overlay._tag === 'Screen') {
         // A screen the registry already holds reads its operation again; only one whose module never loaded is loaded first.
         const spec = ScreenRegistry.of(model.overlay.id)
-        commands.push(spec === undefined ? { _tag: 'LoadScreenSpec', id: model.overlay.id } : screenLoad(spec, model))
+        commands.push(spec === undefined ? { _tag: 'LoadScreenSpec', id: model.overlay.id } : screenLoad(spec, next))
       }
       return run(next, ...commands)
+    },
+    TextsChanged: (): Next => {
+      // A language or an override changed: drop every kept catalogue, and an open screen that renders texts reads again.
+      const next: Model = { ...model, catalogues: {} }
+      const spec = next.overlay._tag === 'Screen' ? ScreenRegistry.of(next.overlay.id) : undefined
+      return spec?.texts === undefined ? stay(next) : run(next, screenLoad(spec, next))
     },
     Threads: (msg): Next => {
       const gone = msg.event._tag === 'Removed' ? msg.event.thread : null
@@ -2035,6 +2065,10 @@ const update = (model: Model, msg: Msg): Next => {
         : run(model, firstLoad(spec, model, overlay.argument ?? ''))
     },
     ScreenLoaded: (msg): Next => {
+      // A fetched catalogue is kept whatever the screen shows now: the next read of any screen of that plugin reuses it.
+      const kept = msg.texts
+      if (kept !== undefined && model.catalogues[kept.plugin] !== kept.catalogue)
+        return update({ ...model, catalogues: { ...model.catalogues, [kept.plugin]: kept.catalogue } }, msg)
       const overlay = model.overlay
       if (overlay._tag !== 'Screen' || overlay.id !== msg.id) return stay(model)
       if (!answersCurrentQuery(overlay, msg.query)) return stay(model)
