@@ -172,6 +172,7 @@ Load the matching project skill (the `notrecode-skills` pack, `packs/notrecode-s
 22. `mockup` — asking a person to pick between drawn design options: decisions with lettered options and one recommendation on one interactive page (`questions.ask` with `mockup`), and what to build from the picks.
 23. `vocabulary` — before research, `replicate-best` or a council in a field you do not know well: fresh models list its terms of art by subdomain, each checked against a source, kept out of `ask-rephrased` round 1.
 24. `train-small-model` — before proposing, training, judging or shipping a small model of our own for one narrow job: a numeric goal, a blind judge on invented messages kept out of training, a pretrained start, confidence-filtered teacher labels, checks over the candidates, a guarded run on a shared card, and an export to the product runtime.
+25. `ux-wording` — before writing or changing any text a person or an agent reads (a label, button, empty state, error or hint, confirm dialog, toast, setting or operation description, CLI help, TUI line, onboarding step): three questions, the wording rules, real before/after pairs, how to pick between candidates, and how to refresh the generated files, recordings and tests that quote texts.
 
 ## Delegation and recovery
 
