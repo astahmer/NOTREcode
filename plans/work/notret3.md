@@ -57,6 +57,78 @@ must not be mapped onto each other. The pack disables about 70 NOTREcode-only pl
 | 4 | The ✗ rows the audit ranks highest (prompt links, theme editor N6, …), one plugin or setting each. | executors | first slice done 2026-12-31: prompt stash `mod+s` (`plugins/notret3-stash`), snooze presets and project pin/archive (`threads`); rest ^n3t3rx6v |
 | 5 | Visual review: the same screens in NOTREt3 and t3code side by side, desktop and phone, through `questions.ask` `review` (AGENTS baseline 16) and the `replicate-best` visual council. | lead | waits on 2–4 |
 
+## What we learned (for a replicate-harness-distribution skill)
+
+References used: the t3code source checkout (read-only, dated), its `docs/user/*.md` pages, and pictures of the real
+v0.1.18 app at 1280×800 and 390×844, shot with the same scripted fixture as ours.
+
+What worked:
+
+- **A pack and pack-only plugins, never a fork.** Every difference is a setting (`web.regions` hidden/order/shown/
+  destinations, `web.hiddenParts`, `threads.phoneHeader`, layout and keymap presets) or a `plugins/notret3-*` plugin the
+  pack turns on. The default NOTREcode look never moves; a layout attribute the pack's layout alone sets (the stripless
+  header) scopes the CSS.
+- **Read the reference's source, not its pictures.** Tailwind classes give exact numbers (`gap-3`, `size-8`,
+  `data-pressed:bg-input/64`, `tabular-nums`); the pictures only show where to look. Then measure ours with a DOM probe
+  (Playwright on the scratch) and compare pixels, not impressions.
+- **Pairs at the same size from the same fixture**, retaken after each batch (`shoot.sh` + `pair.mjs`), and one line per
+  remaining difference with its reason (fixture, missing feature, another worker's area).
+- **Split the surface between workers** (composer and model picker to NOTREcodex, header and sidebar here) so no two
+  change the same file; join helpers' work with `jj duplicate`.
+- Icons from an open set (Lucide, ISC) that t3code also uses; marks and names stay ours.
+
+What failed, and the check that catches it:
+
+- **Settings that match nothing do nothing, silently.** The rail-foot lists named `plugin:item` where regions match the
+  bare item id, and the pictures kept the extra buttons for a day. Probe the DOM after each settings change; a seam
+  idea: `web.regions` could report ids no region holds.
+- **Selectors keyed on parts the pack's layout never draws** (a `context-column` the floating card does not use), and a
+  pressed colour equal to its background. Check each look on the real layout, in dark and light.
+- **Same label, other meaning.** t3code's Settle is our mark done; its Done badge does not exist. Map the reference's
+  actions by what they do, not by their words.
+- **The fixture drifts.** A scratch without `--turns` has no reply; a thread in its own workspace shows `main` where
+  t3code shows a feature branch in a local checkout. Name those as fixture differences instead of changing the product.
+- Long mail chains between three agents hit the hop limit: report in the thread instead.
+
+Generic seams this work added to NOTREcode (usable by any distribution): `web.regions` order/hidden/shown/destinations per
+region, `shell.rail-foot` slot items from plugins, `web.hiddenParts`, the crumb phone header, the ruled Worked-for row,
+`web.answerActions`, layout and keymap presets, and settings sections a pack can arrange.
+
+Own view or only a style — the test used for each part:
+
+- **Style** when the reference draws the same elements in the same order and nesting as ours, and only sizes, gaps,
+  colours or icons differ: the pack's CSS keyed on `data-part` under the pack's layout attribute (header icons, Worked-for
+  row, tabular digits, answer row).
+- **Settings first** when the elements exist but sit elsewhere or too many show: `web.regions` (hide, order, move to
+  another region), `web.hiddenParts`, a preset. Probe the DOM afterwards: a wrong id matches nothing and says nothing.
+- **Own view** (a `plugins/notret3-*` plugin filling a region) when the structure differs: another element count,
+  hierarchy or reading order (two-line sidebar rows with snooze/settle footers, the floating details card, the crumb
+  header, the t3 settings sections). Restyling a structure that is not the reference's never converges; after two CSS
+  passes on one part that still reads different, build the view. The owner allows restyling or remaking any plugin for
+  the same feature when that is what matching takes.
+
+How the match was measured: the reference's source for exact numbers (Tailwind classes), then the same scripted fixture
+shot on both at 1280×800 and 390×844 (`shoot.sh`), joined side by side (`pair.mjs`), plus a Playwright DOM probe for
+sizes, gaps and colours; every remaining difference gets a line and a reason in `gaps.md`, retaken after each batch.
+
+What wasted time:
+
+- **A stale scratch server.** Plugin server code does not hot-reload in a scratch and the web client may already carry the
+  new schema, so a fix looks broken ("only Copy", "In the folder"). Rebuild the scratch after any server-side change
+  before judging a picture.
+- **Scratches dying under a wrapper.** `up` records its nearest caller as owner; run under `timeout` it is stopped when
+  `timeout` exits. Start it as a background command of the agent itself.
+- **Order of setup.** A pack install replaces each plugin's config unless merged, so seeding before the pack lost the
+  project scripts (the Dev row). Install the pack first, then seed.
+- **Scripted edits during a rebase.** A helper that applied a diff with string matching baked a diff block into a source
+  file; a three-way merge per revision against the pre-rebase commit is slower to write and never wrong.
+- **Chasing another stack's red.** Main's #247 red (approvals wrapped when not loaded) looked like ours for an hour. Run
+  the red test on main first.
+
+Seams found missing (and added or still open): the start options had no "branch the folder is on" (added `checkout`);
+the approvals wrap assumed its operation was loaded (now `whenLoaded`); still open: `web.regions` does not report ids no
+region holds, the scratch has no restart that reloads plugin server code, and a pack cannot say "merge" per plugin config.
+
 ## Open work
 
 - [x] Phase 3: `t3.json` actions (N7), layout and keybindings (N8); waits on the gap audit; starts when phase 0 reports (ask `aa4fegxm`); built on `keep/notret3-integration`, scoped tests and whole typecheck green 2026-12-31 ^n3t3jx7k
