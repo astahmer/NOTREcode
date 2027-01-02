@@ -1699,14 +1699,16 @@ const styles = {
       clipPath: 'none',
       display: 'flex',
       alignItems: 'center',
-      gap: 2,
+      // t3code's breadcrumb list: 12 px (`sm:gap-3`) between the project, its slash and the title.
+      gap: 1.5,
       fontWeight: 'medium',
     },
   }),
   /** The project before the title in a stripless header: its mark, its name and a slash; hidden where a tab names the thread. */
   crumb: css.class({
     display: 'none',
-    stripless: { display: 'inline-flex', alignItems: 'center', gap: 2, flex: 'none', maxWidth: '40%', color: 'fg-muted', fontWeight: 'normal' },
+    // t3code's project crumb: its mark 6 px from its name (`gap-1.5`).
+    stripless: { display: 'inline-flex', alignItems: 'center', gap: 0.75, flex: 'none', maxWidth: '40%', color: 'fg-muted', fontWeight: 'normal' },
     // `threads.phoneHeader: crumb`: a phone draws the crumb whatever its layout's tab strips are (t3code's phone header).
     // The project gives way before the title only past half the bar, and a space parts its slash from the title.
     '[data-phone-header="crumb"] &': {
@@ -1721,7 +1723,7 @@ const styles = {
     },
     '& > [data-project-mark]': { width: '16px', height: '16px', flex: 'none', borderRadius: 'sm', fontSize: 'xs' },
   }),
-  crumbSeparator: css.class({ color: 'fg-subtle', marginLeft: 1 }),
+  crumbSeparator: css.class({ color: 'fg-subtle', marginLeft: 1, stripless: { marginLeft: 0.75 } }),
   crumbTitle: css.class({ minWidth: 0 }),
   /** A phone header's Back button: a 44 px target at the bar's start. */
   phoneBack: css.class({
