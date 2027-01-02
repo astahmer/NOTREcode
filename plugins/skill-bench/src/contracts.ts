@@ -86,7 +86,7 @@ export const skillbenchDraft = defineOperation({
   id: 'skillbench.draft',
   kind: 'mutation',
   description:
-    'Drafts eval tasks for one skill with one model call (an API model, or a subscription account): tasks the skill should help with, each graded by a judge rubric, and trigger cases the skill should and should not be loaded for. Writes them as `skill-<name>-<id>.eval.json` task files for a person to read and edit before a paid run; never overwrites a file. Only the skill’s own files are sent, to that model or account. Spends one model call: runs only when a person starts it, never an agent, a trigger or a plan.',
+    'Drafts eval tasks for one skill with one model call (an API model, or a subscription account): tasks the skill should help with, each graded by a judge rubric, and trigger cases the skill should and should not be loaded for. Writes them as `skill-<name>-<id>.eval.json` task files for a person to read and edit before a paid run; never overwrites a file. Only the skill’s own files are sent, to that model or account. Spends one model call: runs only when the person starts it, never an agent, a trigger or a plan.',
   input: Schema.Struct({
     source: SkillSource,
     model: Schema.NonEmptyString.annotate({ description: 'The model that drafts (`notre models list`).' }),
@@ -393,7 +393,7 @@ export const skillbenchRun = defineOperation({
   id: 'skillbench.run',
   kind: 'mutation',
   description:
-    'Plays a skill match: skill A against B (another skill, another version of it, or no skill) on the same tasks, each run isolated through evals.run; then a judge compares each pair blind, in both orders. Stores and returns the score delta with a confidence interval, the win rate, trigger recall, cost and a verdict. With `more`, three to six skills play the same tasks in one contest: every duel is stored as a match, and the duel of the top two is returned with the ranking. Refused above `acceptTotalMicros` (see skillbench.estimate). Spends model tokens unless dry: runs only when a person starts it, never an agent, a trigger or a plan.',
+    'Plays a skill match: skill A against B (another skill, another version of it, or no skill) on the same tasks, each run isolated through evals.run; then a judge compares each pair blind, in both orders. Stores and returns the score delta with a confidence interval, the win rate, trigger recall, cost and a verdict. With `more`, three to six skills play the same tasks in one contest: every duel is stored as a match, and the duel of the top two is returned with the ranking. Refused above `acceptTotalMicros` (see skillbench.estimate). Spends model tokens unless dry: runs only when the person starts it, never an agent, a trigger or a plan.',
   input: Schema.Struct({ ...Plan, acceptTotalMicros: Count.annotate({ description: 'The estimated total the person accepted (skillbench.estimate).' }) }),
   output: Match,
   error: Schema.Union([SkillBenchRefused, SkillBenchFailure]),
